@@ -190,3 +190,12 @@ type User struct {
 	UpdatedAt       time.Time
 	Version         int64
 }
+
+// Deduplication and processing state of received provider webhooks (no payloads).
+type WebhookEvent struct {
+	Provider    string
+	EventID     string
+	EventType   string
+	ReceivedAt  time.Time
+	ProcessedAt *time.Time
+}

@@ -14,9 +14,9 @@ import (
 // CheckNoRepositoryFakes fails when a feature's Repository interface has a
 // hand-written implementation outside the feature's own repository package.
 //
-// The service owns its Repository interface so it does not depend on Postgres,
-// but that makes a fake easy to write, and a fake only proves the service
-// against itself. Tests use the real repository over a real database
+// The entity package owns the Repository interface (<m>/repository.go) so the
+// service does not depend on Postgres, but that makes a fake easy to write, and
+// a fake only proves the service against itself. Tests use the real repository over a real database
 // (testutil.NewDB). Third-party boundaries (the outbox, mail) may be faked: they
 // are not Repository interfaces.
 func CheckNoRepositoryFakes(root string) ([]Violation, error) {
@@ -31,9 +31,9 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 		if !e.IsDir() || !IsModuleName(e.Name()) {
 			continue
 		}
-		methods, err := repositoryMethods(filepath.Join(internal, e.Name(), "service.go"))
+		methods, err := repositoryMethods(filepath.Join(internal, e.Name(), "repository.go"))
 		if err != nil || len(methods) == 0 {
-			continue // no Repository interface (or no service.go): nothing to guard
+			continue // no Repository interface (or no repository.go): nothing to guard
 		}
 
 		err = filepath.WalkDir(internal, func(path string, d fs.DirEntry, err error) error {
@@ -52,10 +52,12 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 			if filepath.Base(path) == "repository" && filepath.Dir(path) != internal && IsModuleName(filepath.Base(filepath.Dir(path))) {
 				return nil
 			}
-			// A feature package's Service legitimately has the same method names as a
-			// Repository (Create, Get, ...): in any feature package only tests can
-			// hold a fake.
-			isFeaturePkg := filepath.Dir(path) == internal && IsModuleName(filepath.Base(path))
+			// A feature's Service legitimately has the same method names as a
+			// Repository (Create, Get, ...): in a feature's entity or service package
+			// only tests can hold a fake.
+			parent := filepath.Dir(path)
+			isFeaturePkg := parent == internal && IsModuleName(filepath.Base(path)) ||
+				filepath.Base(path) == "service" && filepath.Dir(parent) == internal && IsModuleName(filepath.Base(parent))
 			types, err := methodSets(path, isFeaturePkg)
 			if err != nil {
 				return err

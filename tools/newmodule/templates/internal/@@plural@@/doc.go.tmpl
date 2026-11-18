@@ -1,0 +1,25 @@
+// Package @@plural@@ is the reference feature: personal @@plural@@ owned by one user.
+//
+// Everything about a feature lives under its own folder, one package per layer:
+//
+//	@@plural@@/            the entity: @@Singular@@ and its rules (@@singular@@.go), domain errors
+//	                  (errors.go) and the Repository interface (repository.go)
+//	@@plural@@/service     the use cases, one file each (create.go, ...)
+//	@@plural@@/repository the Repository over Postgres (SQL, locking, row mapping)
+//	@@plural@@/handler     HTTP handlers (JSON <-> use case, nothing else)
+//	@@plural@@/events      the public event contract (other features may import it)
+//
+// Where do I write what?
+//
+//	a business rule                 -> @@singular@@.go (a method on the entity)
+//	a use case / sequence of steps  -> @@plural@@/service, its own file (create.go, ...)
+//	SQL, saving, locking            -> @@plural@@/repository and @@plural@@.sql
+//	JSON/HTTP mapping               -> @@plural@@/handler
+//	an API change                   -> api/*.yaml, then `make gen`
+//
+// The request flows handler -> service -> entity rules -> repository -> database.
+// This package is the entity layer: it holds rules and decides business meaning,
+// and imports only the standard library, platform/errs, platform/ids and its own
+// events. The service orchestrates (load, call the entity, save, say which events
+// happened) and never imports net/http, SQL or generated code.
+package @@plural@@

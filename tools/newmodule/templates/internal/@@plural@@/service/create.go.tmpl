@@ -1,8 +1,9 @@
-package @@plural@@
+package service
 
 import (
 	"context"
 
+	"example.com/go-backend/internal/@@plural@@"
 	"example.com/go-backend/internal/@@plural@@/events"
 	"example.com/go-backend/internal/platform/ids"
 )
@@ -14,9 +15,9 @@ type CreateInput struct {
 }
 
 // Create validates and stores a new @@singular@@ owned by owner.
-func (s *Service) Create(ctx context.Context, owner ids.ID, in CreateInput) (*@@Singular@@, error) {
+func (s *Service) Create(ctx context.Context, owner ids.ID, in CreateInput) (*@@plural@@.@@Singular@@, error) {
 	now := s.clock.Now()
-	n, err := New(ids.New(), owner, in.Title, in.Body, now)
+	n, err := @@plural@@.New(ids.New(), owner, in.Title, in.Body, now)
 	if err != nil {
 		return nil, err
 	}

@@ -1,7 +1,7 @@
 // Command newmodule scaffolds a business feature with the shape of the reference
-// feature (internal/notes): the feature package (entity and service), events,
-// repository and handler packages, a migration, sqlc queries, OpenAPI paths and
-// tests.
+// feature (internal/notes): the feature package (entity and Repository interface),
+// and its service, events, repository and handler packages, a migration, sqlc
+// queries, OpenAPI paths and tests.
 //
 //	go run ./tools/newmodule --name projects --singular project          # preview
 //	go run ./tools/newmodule --name projects --singular project --apply  # write
@@ -132,22 +132,23 @@ func nextSteps(modulePath string, n Names) string {
 	return fmt.Sprintf(`
 Written. Next:
 
- 1. Edit the migration and the domain so they describe your resource (the scaffold
-    is the notes example renamed: title/body/archive). Keep names and shapes
-    consistent: spec, SQL, domain and handlers must agree.
+ 1. Edit the migration, the entity (internal/%[1]s) and the use cases (internal/%[1]s/service)
+    so they describe your resource (the scaffold is the notes example renamed:
+    title/body/archive). Keep names and shapes consistent: spec, SQL, domain and
+    handlers must agree.
  2. make gen        # generates the API interface and typed SQL
  3. Wire the feature: add internal/bootstrap/wire_%[1]s.go (copy wire_notes.go):
 
       func wire%[4]s(d deps) *%[1]shandler.Handler {
-          svc := %[1]s.NewService(%[1]srepo.New(d.pool, d.publisher), d.clock)
+          svc := %[1]ssvc.New(%[1]srepo.New(d.pool, d.publisher), d.clock)
           return %[1]shandler.New(svc)
       }
 
     with these imports:
 
-          "%[2]s/internal/%[1]s"
           %[1]shandler "%[2]s/internal/%[1]s/handler"
           %[1]srepo    "%[2]s/internal/%[1]s/repository"
+          %[1]ssvc     "%[2]s/internal/%[1]s/service"
 
     then call it from internal/bootstrap/app.go:
 

@@ -19,6 +19,7 @@ import (
 // code must not assign its fields directly. The check is a name-based heuristic
 // (no type information): it flags assignments to a selector whose name is an
 // entity field, in non-test files of the feature's service and handler packages.
+// The entity itself lives in the feature's root package.
 func CheckEntityFieldWrites(root string) ([]Violation, error) {
 	internal := filepath.Join(root, "internal")
 	entries, err := os.ReadDir(internal)
@@ -40,7 +41,7 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 			continue
 		}
 
-		for _, dir := range []string{feature, filepath.Join(feature, "handler")} {
+		for _, dir := range []string{feature, filepath.Join(feature, "service"), filepath.Join(feature, "handler")} {
 			files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
 			for _, file := range files {
 				if strings.HasSuffix(file, "_test.go") || slices.Contains(entityFiles, file) {

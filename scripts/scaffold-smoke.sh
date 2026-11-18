@@ -27,14 +27,14 @@ open(p, "w").write(s)
 open("internal/bootstrap/wire_projects.go", "w").write(f"""package bootstrap
 
 import (
-	"{mod}/internal/projects"
 	projectshandler "{mod}/internal/projects/handler"
 	projectsrepo "{mod}/internal/projects/repository"
+	projectssvc "{mod}/internal/projects/service"
 )
 
 // wireProjects builds the projects feature: repository -> service -> handler.
 func wireProjects(d deps) *projectshandler.Handler {{
-	svc := projects.NewService(projectsrepo.New(d.pool, d.publisher), d.clock)
+	svc := projectssvc.New(projectsrepo.New(d.pool, d.publisher), d.clock)
 	return projectshandler.New(svc)
 }}
 """)
@@ -47,7 +47,7 @@ go build ./...
 echo "==> architecture rules"
 go test -count=1 ./internal/archtest/
 echo "==> generated entity tests (no Docker)"
-go test -count=1 -short ./internal/projects/
+go test -count=1 -short ./internal/projects/...
 if [ "${SKIP_DB:-}" != "1" ]; then
   echo "==> generated repository and use-case tests (real Postgres)"
   REQUIRE_DOCKER=1 go test -race -count=1 ./internal/projects/...

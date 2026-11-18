@@ -1,8 +1,9 @@
-package notes
+package service
 
 import (
 	"context"
 
+	"example.com/go-backend/internal/@@plural@@"
 	"example.com/go-backend/internal/platform/ids"
 	"example.com/go-backend/internal/platform/page"
 )
@@ -12,20 +13,20 @@ const (
 	maxPageSize     = 100
 )
 
-// ListInput pages through the caller's notes, newest first.
+// ListInput pages through the caller's @@plural@@, newest first.
 type ListInput struct {
 	Limit           *int   // nil = default
 	Cursor          string // opaque, from a previous ListPage
 	IncludeArchived bool
 }
 
-// ListPage is one page of notes.
+// ListPage is one page of @@plural@@.
 type ListPage struct {
-	Items      []*Note
+	Items      []*@@plural@@.@@Singular@@
 	NextCursor string // empty on the last page
 }
 
-// List returns a page of the owner's notes.
+// List returns a page of the owner's @@plural@@.
 func (s *Service) List(ctx context.Context, owner ids.ID, in ListInput) (ListPage, error) {
 	var after *ids.ID
 	if in.Cursor != "" {
@@ -38,7 +39,7 @@ func (s *Service) List(ctx context.Context, owner ids.ID, in ListInput) (ListPag
 
 	limit := page.Limit(in.Limit, defaultPageSize, maxPageSize)
 	// Ask for one extra row: its existence tells us there is a next page.
-	rows, err := s.repo.List(ctx, ListParams{
+	rows, err := s.repo.List(ctx, @@plural@@.ListParams{
 		Owner: owner, IncludeArchived: in.IncludeArchived, After: after, Limit: limit + 1,
 	})
 	if err != nil {

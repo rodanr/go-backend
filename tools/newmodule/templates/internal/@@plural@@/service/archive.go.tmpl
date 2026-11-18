@@ -1,8 +1,9 @@
-package @@plural@@
+package service
 
 import (
 	"context"
 
+	"example.com/go-backend/internal/@@plural@@"
 	"example.com/go-backend/internal/@@plural@@/events"
 	"example.com/go-backend/internal/platform/ids"
 )
@@ -10,7 +11,7 @@ import (
 // Archive archives the @@singular@@ on behalf of the actor.
 func (s *Service) Archive(ctx context.Context, actor, id ids.ID) error {
 	now := s.clock.Now()
-	_, err := s.repo.Update(ctx, id, func(n *@@Singular@@) ([]events.Event, error) {
+	_, err := s.repo.Update(ctx, id, func(n *@@plural@@.@@Singular@@) ([]events.Event, error) {
 		if err := n.Archive(actor, now); err != nil {
 			return nil, err
 		}

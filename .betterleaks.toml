@@ -1,0 +1,14 @@
+# Secret-scanner configuration (Betterleaks, gitleaks-compatible format).
+# Pass it explicitly with -c; the hooks and CI do.
+title = "go-backend secret scan"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Documented throwaway credentials for local development, CI service containers and tests"
+regexTarget = "line"
+regexes = [
+  '''postgres(ql)?://[A-Za-z0-9_]+:[A-Za-z0-9_]+@(localhost|127\.0\.0\.1|postgres)(:[0-9]+)?/''',
+  '''POSTGRES_PASSWORD:\s*postgres\s*$''',
+]

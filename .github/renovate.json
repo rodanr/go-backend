@@ -1,0 +1,17 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", ":semanticCommits", "helpers:pinGitHubActionDigests"],
+  "minimumReleaseAge": "7 days",
+  "gomod": { "fileMatch": ["(^|/)go\\.mod$", "(^|/)tools\\.mod$"] },
+  "packageRules": [
+    { "matchManagers": ["github-actions"], "groupName": "github actions" },
+    { "matchManagers": ["dockerfile", "docker-compose"], "groupName": "docker images", "pinDigests": true },
+    { "matchManagers": ["gomod"], "matchUpdateTypes": ["minor", "patch"], "groupName": "go dependencies" },
+    {
+      "description": "River upgrades need a vendored migration; never auto-merge",
+      "matchPackageNames": ["github.com/riverqueue/river", "github.com/riverqueue/river/**"],
+      "automerge": false,
+      "labels": ["needs-migration-review"]
+    }
+  ]
+}

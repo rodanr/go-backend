@@ -1,0 +1,139 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Least privilege by default; jobs add only what they need.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GOFLAGS: -mod=readonly
+  # Packages run in parallel against one Postgres; see internal/testutil.
+  TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+  REQUIRE_DOCKER: "1"
+
+jobs:
+  go:
+    name: go (fmt, vet, lint, test, vuln, tidy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          # Durability is irrelevant for throwaway test data.
+          POSTGRES_INITDB_ARGS: ""
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      # Actions are pinned to full commit SHAs (tags are mutable); Renovate bumps them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Tools
+        run: make bin/golangci-lint
+      - run: make fmt-check
+      - run: make vet
+      - run: make lint
+      - run: make test
+      - run: make vuln
+      - run: make tidy-check
+
+  image:
+    name: image (build and smoke)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: docker build --build-arg VERSION=ci -t app:ci .
+      - name: Runs as non-root
+        run: test "$(docker inspect app:ci --format '{{.Config.User}}')" = "65532:65532"
+      - name: Prints its version
+        run: docker run --rm app:ci version
+
+  secrets:
+    name: secret scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go tool -modfile=tools.mod betterleaks git -c .betterleaks.toml --redact --no-banner
+
+  commits:
+    name: commit messages
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Conventional Commits, no AI attribution
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -eu
+          for sha in $(git rev-list --no-merges "$BASE_SHA..$HEAD_SHA"); do
+            git log -1 --format=%B "$sha" > /tmp/msg
+            scripts/check-commit-msg.sh /tmp/msg || { echo "bad commit message in $sha"; exit 1; }
+          done
+
+  rename-smoke:
+    name: rename smoke (template stays renameable)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Rename a scratch copy, then build and run unit tests
+        run: |
+          set -eu
+          cp -r . /tmp/renamed && cd /tmp/renamed
+          go run ./tools/rename --name smoke-app --module github.com/example/smoke-app --apply --force
+          go build ./...
+          go test -short -count=1 ./...
+
+  # The only required status check: branch protection requires this one job,
+  # which fails if any job above failed or was cancelled.
+  ci-ok:
+    if: always()
+    needs: [go, image, secrets, commits, rename-smoke]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: All required jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "results: $RESULTS"
+          case "$RESULTS" in *failure*|*cancelled*) exit 1 ;; esac

@@ -1,0 +1,30 @@
+package errs
+
+// Stable error codes. Clients may switch on these, so a code is never renamed
+// or reused: add a new one and deprecate the old. Document every code in
+// docs/api.md. Modules add their own codes in their domain package using
+// this naming scheme: "<module>.<reason>".
+const (
+	CodeInternal        = "internal"
+	CodeInvalidRequest  = "request.invalid"
+	CodeUnauthenticated = "auth.unauthenticated"
+	CodeForbidden       = "auth.forbidden"
+	CodeNotFound        = "resource.not_found"
+	CodeConflict        = "resource.conflict"
+	CodeVersionMismatch = "resource.version_mismatch"
+	CodeRateLimited     = "request.rate_limited"
+	CodeUnavailable     = "service.unavailable"
+	CodeBodyTooLarge    = "request.body_too_large"
+)
+
+// Common sentinels. Return Wrap(ErrX, cause) when a cause should be kept.
+var (
+	ErrInternal        = New(KindInternal, CodeInternal, "internal error")
+	ErrUnauthenticated = New(KindUnauthenticated, CodeUnauthenticated, "authentication required")
+	ErrForbidden       = New(KindForbidden, CodeForbidden, "not allowed")
+	ErrNotFound        = New(KindNotFound, CodeNotFound, "resource not found")
+	ErrConflict        = New(KindConflict, CodeConflict, "resource conflicts with current state")
+	ErrVersionMismatch = New(KindConflict, CodeVersionMismatch, "resource was modified by someone else")
+	ErrRateLimited     = New(KindRateLimited, CodeRateLimited, "too many requests")
+	ErrUnavailable     = New(KindUnavailable, CodeUnavailable, "service temporarily unavailable")
+)

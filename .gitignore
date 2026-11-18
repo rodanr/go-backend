@@ -1,0 +1,25 @@
+# Build output
+/bin/
+/tmp/
+*.test
+*.out
+coverage.*
+
+# Local environment (only .env.example is committed)
+.env
+.env.*
+!.env.example
+
+# Editor / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Claude Code local state
+CLAUDE.local.md
+.claude/settings.local.json
+.claude/worktrees/
+.claude/.stop-stamp
+
+# Generated and rebuilt by `make gen` (bundled spec is a build artifact)
+/api/bundled.yaml

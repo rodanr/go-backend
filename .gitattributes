@@ -1,0 +1,7 @@
+* text=auto eol=lf
+
+# Generated code: collapsed in diffs and excluded from language stats
+internal/gen/** linguist-generated=true -diff
+go.sum linguist-generated=true -diff
+tools.sum linguist-generated=true -diff
+api/bundled.yaml linguist-generated=true -diff

@@ -1,0 +1,108 @@
+package httpx
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+
+	"example.com/go-backend/internal/platform/errs"
+)
+
+// ProblemContentType is the media type of RFC 9457 problem details.
+const ProblemContentType = "application/problem+json"
+
+// Problem is an RFC 9457 problem details object with the extensions this API
+// documents: a stable machine-readable code, a request id and field problems.
+type Problem struct {
+	Type      string            `json:"type"`
+	Title     string            `json:"title"`
+	Status    int               `json:"status"`
+	Detail    string            `json:"detail,omitempty"`
+	Code      string            `json:"code"`
+	RequestID string            `json:"request_id,omitempty"`
+	Errors    []errs.FieldError `json:"errors,omitempty"`
+}
+
+// Responder turns errors into problem responses. It is the only place where
+// error kinds become HTTP status codes.
+type Responder struct {
+	log *slog.Logger
+}
+
+// NewResponder returns a Responder that logs through log.
+func NewResponder(log *slog.Logger) *Responder { return &Responder{log: log} }
+
+// StatusFor maps an error kind to an HTTP status code.
+func StatusFor(k errs.Kind) int {
+	switch k {
+	case errs.KindInvalid:
+		return http.StatusUnprocessableEntity
+	case errs.KindUnauthenticated:
+		return http.StatusUnauthorized
+	case errs.KindForbidden:
+		return http.StatusForbidden
+	case errs.KindNotFound:
+		return http.StatusNotFound
+	case errs.KindConflict:
+		return http.StatusConflict
+	case errs.KindRateLimited:
+		return http.StatusTooManyRequests
+	case errs.KindUnavailable:
+		return http.StatusServiceUnavailable
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+// Error writes err as a problem response. Unexpected errors are logged with
+// their cause and answered with a generic body so internals never leak.
+func (r *Responder) Error(w http.ResponseWriter, req *http.Request, err error) {
+	e, ok := errs.As(err)
+	if !ok {
+		e = errs.Wrap(errs.ErrInternal, err)
+	}
+
+	status := StatusFor(e.Kind)
+	if status >= http.StatusInternalServerError {
+		r.log.ErrorContext(req.Context(), "request failed", "error", err, "code", e.Code)
+	} else {
+		r.log.DebugContext(req.Context(), "request rejected", "error", err, "code", e.Code)
+	}
+
+	r.write(w, req, Problem{
+		Type:   "about:blank",
+		Title:  http.StatusText(status),
+		Status: status,
+		Detail: e.Message,
+		Code:   e.Code,
+		Errors: e.Fields,
+	})
+}
+
+// Status writes a problem for a transport-level condition (bad JSON, body too
+// large, unknown route) that has no domain error behind it.
+func (r *Responder) Status(w http.ResponseWriter, req *http.Request, status int, code, detail string, fields ...errs.FieldError) {
+	r.write(w, req, Problem{
+		Type:   "about:blank",
+		Title:  http.StatusText(status),
+		Status: status,
+		Detail: detail,
+		Code:   code,
+		Errors: fields,
+	})
+}
+
+// NotFound is the fallback for routes that match nothing, so unknown paths get
+// the same problem+json shape as every other error.
+func (r *Responder) NotFound(w http.ResponseWriter, req *http.Request) {
+	r.Status(w, req, http.StatusNotFound, errs.CodeNotFound, "no such route")
+}
+
+func (r *Responder) write(w http.ResponseWriter, req *http.Request, p Problem) {
+	p.RequestID = RequestID(req.Context())
+	w.Header().Set("Content-Type", ProblemContentType)
+	w.WriteHeader(p.Status)
+	if err := json.NewEncoder(w).Encode(p); err != nil {
+		r.log.WarnContext(req.Context(), "write problem response", "error", err)
+	}
+}

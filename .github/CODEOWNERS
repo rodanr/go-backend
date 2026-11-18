@@ -1,0 +1,5 @@
+# Replace with the project's owners when starting a project.
+*            @OWNER
+/migrations/ @OWNER
+/.github/    @OWNER
+/api/        @OWNER

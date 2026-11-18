@@ -1,0 +1,108 @@
+SHELL := /bin/bash
+.DEFAULT_GOAL := help
+
+GO      ?= go
+BIN     := $(CURDIR)/bin
+# Dev tools (sqlc, goose, oapi-codegen, ...) are pinned in tools.mod and run with `go tool`.
+TOOL    := $(GO) tool -modfile=tools.mod
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+
+# Binaries that are installed rather than run via `go tool`; versions pinned here.
+GOLANGCI_LINT_VERSION := v2.15.0
+LEFTHOOK_VERSION      := v2.2.2
+
+.PHONY: help
+help: ## List targets
+	@awk 'BEGIN {FS = ":.*##"; printf "Usage: make \033[36m<target>\033[0m\n\n"} /^[a-zA-Z_-]+:.*##/ {printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+##@ Setup
+.PHONY: setup doctor
+setup: $(BIN)/golangci-lint $(BIN)/lefthook ## Install pinned tools and git hooks
+	$(BIN)/lefthook install
+	@test -f .env || cp .env.example .env
+	@echo "Setup complete. Next: make up && make migrate && make dev"
+
+doctor: ## Check the local toolchain
+	@scripts/doctor.sh
+
+$(BIN)/golangci-lint:
+	GOBIN=$(BIN) $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+
+$(BIN)/lefthook:
+	GOBIN=$(BIN) $(GO) install github.com/evilmartians/lefthook/v2@$(LEFTHOOK_VERSION)
+
+##@ Run
+.PHONY: up down reset-db dev run build migrate image
+up: ## Start Postgres and Mailpit
+	docker compose up -d --wait
+
+down: ## Stop local services
+	docker compose down
+
+reset-db: ## Destroy and recreate the local database
+	docker compose down -v
+	docker compose up -d --wait
+	$(MAKE) migrate
+
+dev: up ## Run with hot reload (loads .env)
+	@test -f .env || cp .env.example .env
+	@set -a; . ./.env; set +a; $(TOOL) air
+
+run: ## Run once without hot reload (loads .env)
+	@test -f .env || cp .env.example .env
+	@set -a; . ./.env; set +a; $(GO) run ./cmd/app serve
+
+build: ## Build bin/app
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags="-s -w -X main.version=$(VERSION)" -o $(BIN)/app ./cmd/app
+
+migrate: ## Apply database migrations (as the schema owner)
+	@test -f .env || cp .env.example .env
+	@set -a; . ./.env; set +a; $(GO) run ./cmd/app migrate
+
+image: ## Build the container image
+	docker build --build-arg VERSION=$(VERSION) -t go-backend:$(VERSION) .
+
+##@ Database
+.PHONY: migration
+migration: ## Create a migration: make migration name=add_notes
+	@test -n "$(name)" || (echo "usage: make migration name=<snake_case_name>"; exit 1)
+	@scripts/new-migration.sh $(name)
+
+##@ Quality
+.PHONY: fmt fmt-check vet lint test-unit test vuln tidy-check check
+fmt: $(BIN)/golangci-lint ## Format code
+	$(BIN)/golangci-lint fmt ./...
+
+fmt-check: $(BIN)/golangci-lint ## Fail if code is not formatted
+	@diff="$$($(BIN)/golangci-lint fmt --diff ./... 2>&1)"; \
+	if [ -n "$$diff" ]; then echo "$$diff"; echo "Run: make fmt"; exit 1; fi
+
+vet: ## go vet
+	$(GO) vet ./...
+
+lint: $(BIN)/golangci-lint ## Lint (includes architecture rules via the arch test)
+	$(BIN)/golangci-lint run ./...
+
+test-unit: ## Fast loop, no Docker: architecture rules + all non-database tests
+	$(GO) test -short -count=1 ./...
+
+test: ## Full suite with real Postgres (needs Docker); skipped DB tests fail
+	REQUIRE_DOCKER=1 $(GO) test -race -count=1 ./...
+
+vuln: ## Scan dependencies for known vulnerabilities
+	$(TOOL) govulncheck ./...
+
+tidy-check: ## Fail if go.mod/go.sum or tools.mod/tools.sum are not tidy
+	$(GO) mod tidy -diff
+	@# tools.mod is checked in an empty directory: tidying it in place would scan this repo's packages.
+	@tmp="$$(mktemp -d)" && cp tools.mod "$$tmp/go.mod" && cp tools.sum "$$tmp/go.sum" && \
+	  (cd "$$tmp" && $(GO) mod tidy -diff); rc=$$?; rm -rf "$$tmp"; exit $$rc
+
+check: fmt-check vet lint test vuln tidy-check ## Everything CI runs
+	@echo "All checks passed."
+
+##@ Template
+.PHONY: rename
+rename: ## Rename the project: make rename name=acme-api module=github.com/me/acme-api [apply=1]
+	@test -n "$(name)" -a -n "$(module)" || (echo "usage: make rename name=<project> module=<go module path> [apply=1]"; exit 1)
+	$(GO) run ./tools/rename --name $(name) --module $(module) $(if $(apply),--apply,)

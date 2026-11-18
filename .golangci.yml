@@ -1,0 +1,116 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+
+linters:
+  default: standard
+  enable:
+    - bodyclose      # unclosed HTTP response bodies
+    - contextcheck   # context not propagated
+    - depguard       # banned imports (see settings)
+    - errname        # ErrFoo / FooError naming
+    - errorlint      # errors.Is/As instead of == and type assertions
+    - exhaustive     # missing enum cases in switch
+    - forbidigo      # banned identifiers (see settings)
+    - gosec          # security checks
+    - nilerr         # returning nil when err != nil
+    - noctx          # HTTP requests without context
+    - nolintlint     # //nolint needs a reason and must be used
+    - revive         # style: exported docs, naming
+    - sloglint       # consistent log/slog usage
+    - tparallel      # t.Parallel misuse
+    - usestdlibvars  # http.StatusOK instead of 200
+  settings:
+    depguard:
+      rules:
+        banned:
+          list-mode: lax
+          files: ["$all"]
+          deny:
+            - pkg: github.com/google/uuid
+              desc: use internal/platform/ids (the standard library uuid)
+            - pkg: github.com/stretchr/testify/mock
+              desc: do not mock our own code; use real Postgres and fakes for third parties
+            - pkg: go.uber.org/mock
+              desc: do not mock our own code; use real Postgres and fakes for third parties
+            - pkg: github.com/golang/mock
+              desc: do not mock our own code; use real Postgres and fakes for third parties
+            - pkg: github.com/sirupsen/logrus
+              desc: use the standard library log/slog
+            - pkg: go.uber.org/zap
+              desc: use the standard library log/slog
+            - pkg: github.com/rs/zerolog
+              desc: use the standard library log/slog
+        pgtype-confined:
+          list-mode: lax
+          files: ["$all", "!**/postgres/mapping.go", "!$test"]
+          deny:
+            - pkg: github.com/jackc/pgx/v5/pgtype
+              desc: pgtype types must not leak out of <module>/postgres/mapping.go
+    exhaustive:
+      default-signifies-exhaustive: true
+    forbidigo:
+      forbid:
+        - pattern: ^http\.DefaultClient$
+          msg: build an http.Client with a timeout; the default client never times out
+        - pattern: ^http\.(Get|Head|Post|PostForm)$
+          msg: use http.NewRequestWithContext and a client with a timeout
+        - pattern: ^http\.Error$
+          msg: write problem responses through httpx.Responder
+        - pattern: ^fmt\.(Print|Printf|Println)$
+          msg: log with log/slog; write to an explicit io.Writer
+        - pattern: ^time\.Now$
+          msg: read time from a clock.Clock (domain/app code takes time.Time as a parameter)
+    gosec:
+      excludes:
+        - G104 # unchecked errors are covered by errcheck
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: error-return
+        - name: error-naming
+        - name: if-return
+        - name: increment-decrement
+        - name: var-declaration
+        - name: indent-error-flow
+        - name: errorf
+        - name: empty-block
+        - name: superfluous-else
+        - name: unused-parameter
+        - name: unreachable-code
+        - name: redefines-builtin-id
+    sloglint:
+      no-mixed-args: true
+      context: all
+      static-msg: true
+      key-naming-case: snake
+  exclusions:
+    generated: lax
+    paths:
+      - internal/gen
+    rules:
+      # time.Now is the clock's job; platform wiring, binaries and tests may use it.
+      - path: (_test\.go|internal/platform/|internal/testutil/|cmd/|tools/)
+        linters: [forbidigo]
+        text: time\.Now
+      # CLIs and tools print to stdout on purpose.
+      - path: (cmd/|tools/)
+        linters: [forbidigo]
+        text: fmt\.
+      - path: _test\.go
+        linters: [gosec, revive]
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - example.com/go-backend

@@ -1,0 +1,11 @@
+.git
+.github
+.claude
+.env
+.env.*
+!.env.example
+bin
+tmp
+docs
+*.md
+!README.md

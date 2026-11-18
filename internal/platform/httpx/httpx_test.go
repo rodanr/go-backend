@@ -1,0 +1,299 @@
+package httpx_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"example.com/go-backend/internal/platform/errs"
+	"example.com/go-backend/internal/platform/httpx"
+	"example.com/go-backend/internal/platform/ids"
+	"example.com/go-backend/internal/platform/logging"
+)
+
+func discardLogger() *slog.Logger {
+	return slog.New(slog.DiscardHandler)
+}
+
+func TestChainRunsFirstMiddlewareOutermost(t *testing.T) {
+	t.Parallel()
+
+	var order []string
+	mw := func(name string) httpx.Middleware {
+		return func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				order = append(order, name)
+				next.ServeHTTP(w, r)
+			})
+		}
+	}
+	h := httpx.Chain(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		order = append(order, "handler")
+	}), mw("a"), mw("b"))
+
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
+
+	if got := strings.Join(order, ","); got != "a,b,handler" {
+		t.Fatalf("order = %s", got)
+	}
+}
+
+func TestRequestID(t *testing.T) {
+	t.Parallel()
+
+	valid := ids.New().String()
+	tests := []struct {
+		name    string
+		inbound string
+		keep    bool
+	}{
+		{"valid inbound id is kept", valid, true},
+		{"missing id is generated", "", false},
+		{"malicious id is replaced", "x\nforged=log line", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var seen string
+			h := httpx.RequestIDMiddleware()(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				seen = httpx.RequestID(r.Context())
+			}))
+			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+			if tt.inbound != "" {
+				req.Header.Set(httpx.RequestIDHeader, tt.inbound)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			if _, err := ids.Parse(seen); err != nil {
+				t.Fatalf("request id %q is not a UUID", seen)
+			}
+			if tt.keep && seen != tt.inbound {
+				t.Fatalf("inbound id should be kept: %q", seen)
+			}
+			if !tt.keep && tt.inbound != "" && seen == tt.inbound {
+				t.Fatal("untrusted id must be replaced")
+			}
+			if rec.Header().Get(httpx.RequestIDHeader) != seen {
+				t.Fatal("response header must echo the request id")
+			}
+		})
+	}
+}
+
+func TestResponderMapsKindsToStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantCode   string
+	}{
+		{"not found", errs.ErrNotFound, http.StatusNotFound, errs.CodeNotFound},
+		{"unauthenticated", errs.ErrUnauthenticated, http.StatusUnauthorized, errs.CodeUnauthenticated},
+		{"forbidden", errs.ErrForbidden, http.StatusForbidden, errs.CodeForbidden},
+		{"conflict", errs.ErrVersionMismatch, http.StatusConflict, errs.CodeVersionMismatch},
+		{"rate limited", errs.ErrRateLimited, http.StatusTooManyRequests, errs.CodeRateLimited},
+		{"unavailable", errs.ErrUnavailable, http.StatusServiceUnavailable, errs.CodeUnavailable},
+		{"invalid", errs.Invalid("notes.title_empty", "title is required"), http.StatusUnprocessableEntity, "notes.title_empty"},
+		{"unknown error is internal", errors.New("db exploded"), http.StatusInternalServerError, errs.CodeInternal},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			resp := httpx.NewResponder(discardLogger())
+			rec := httptest.NewRecorder()
+			resp.Error(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil), tt.err)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if ct := rec.Header().Get("Content-Type"); ct != httpx.ProblemContentType {
+				t.Fatalf("content type = %q", ct)
+			}
+			var p httpx.Problem
+			if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+				t.Fatalf("invalid problem body: %v", err)
+			}
+			if p.Code != tt.wantCode || p.Status != tt.wantStatus {
+				t.Fatalf("problem = %+v", p)
+			}
+		})
+	}
+}
+
+func TestResponderNeverLeaksInternalCause(t *testing.T) {
+	t.Parallel()
+
+	resp := httpx.NewResponder(discardLogger())
+	rec := httptest.NewRecorder()
+	resp.Error(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil), errors.New("password=hunter2 in query"))
+
+	if strings.Contains(rec.Body.String(), "hunter2") {
+		t.Fatalf("internal cause leaked: %s", rec.Body.String())
+	}
+}
+
+func TestResponderIncludesRequestIDAndFields(t *testing.T) {
+	t.Parallel()
+
+	resp := httpx.NewResponder(discardLogger())
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil)
+	req = req.WithContext(httpx.WithRequestID(req.Context(), "req-42"))
+	rec := httptest.NewRecorder()
+
+	resp.Error(rec, req, errs.Invalid(errs.CodeInvalidRequest, "bad", errs.FieldError{Field: "email", Code: "format", Message: "invalid"}))
+
+	var p httpx.Problem
+	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.RequestID != "req-42" || len(p.Errors) != 1 || p.Errors[0].Field != "email" {
+		t.Fatalf("problem = %+v", p)
+	}
+}
+
+func TestRecoverReturns500AndLogsStack(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+	log := logging.New(&logs, logging.Options{Level: slog.LevelDebug})
+	h := httpx.Recover(log, httpx.NewResponder(log))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic("kaboom")
+	}))
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), "kaboom") {
+		t.Fatal("panic value must not reach the client")
+	}
+	if !strings.Contains(logs.String(), "kaboom") || !strings.Contains(logs.String(), "stack") {
+		t.Fatalf("panic should be logged with a stack: %s", logs.String())
+	}
+}
+
+func TestRecoverRepanicsOnAbortHandler(t *testing.T) {
+	t.Parallel()
+
+	h := httpx.Recover(discardLogger(), httpx.NewResponder(discardLogger()))(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic(http.ErrAbortHandler)
+	}))
+
+	defer func() {
+		if recover() != http.ErrAbortHandler { //nolint:errorlint // sentinel panic value
+			t.Fatal("ErrAbortHandler must propagate")
+		}
+	}()
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
+}
+
+func TestAccessLogUsesRoutePatternNotRawPath(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+	log := logging.New(&logs, logging.Options{Level: slog.LevelInfo, JSON: true})
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/notes/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	})
+	h := httpx.AccessLog(log)(mux)
+
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/notes/secret-id-123", nil))
+
+	var rec map[string]any
+	if err := json.Unmarshal(logs.Bytes(), &rec); err != nil {
+		t.Fatalf("log not JSON: %v: %s", err, logs.String())
+	}
+	if rec["route"] != "GET /v1/notes/{id}" || rec["status"] != float64(http.StatusTeapot) {
+		t.Fatalf("record = %v", rec)
+	}
+	if strings.Contains(logs.String(), "secret-id-123") {
+		t.Fatal("raw path leaked into the access log")
+	}
+}
+
+func TestMaxBodyRejectsOversizedBodies(t *testing.T) {
+	t.Parallel()
+
+	h := httpx.MaxBody(8)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, err := io.ReadAll(r.Body); err != nil {
+			if _, tooBig := errors.AsType[*http.MaxBytesError](err); tooBig {
+				w.WriteHeader(http.StatusRequestEntityTooLarge)
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	small := httptest.NewRecorder()
+	h.ServeHTTP(small, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", strings.NewReader("tiny")))
+	if small.Code != http.StatusNoContent {
+		t.Fatalf("small body status = %d", small.Code)
+	}
+
+	big := httptest.NewRecorder()
+	h.ServeHTTP(big, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", strings.NewReader(strings.Repeat("x", 64))))
+	if big.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("big body status = %d", big.Code)
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	httpx.SecurityHeaders()(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).
+		ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
+
+	if rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("headers = %v", rec.Header())
+	}
+}
+
+func TestClientIP(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		header  string
+		value   string
+		trusted string
+		want    string
+	}{
+		{"peer address by default", "", "", "", "192.0.2.1"},
+		{"forwarding header ignored when untrusted", "X-Forwarded-For", "203.0.113.9", "", "192.0.2.1"},
+		{"trusted header uses right-most entry", "X-Forwarded-For", "198.51.100.7, 203.0.113.9", "X-Forwarded-For", "203.0.113.9"},
+		{"garbage header falls back to peer", "X-Forwarded-For", "not-an-ip", "X-Forwarded-For", "192.0.2.1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+			req.RemoteAddr = "192.0.2.1:5555"
+			if tt.header != "" {
+				req.Header.Set(tt.header, tt.value)
+			}
+			if got := httpx.ClientIP(req, tt.trusted); got != tt.want {
+				t.Fatalf("ClientIP = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

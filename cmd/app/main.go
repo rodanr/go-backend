@@ -1,0 +1,128 @@
+// Command app is the server binary.
+//
+//	app serve        run the HTTP API and/or workers according to APP_ROLE (default)
+//	app migrate      apply database migrations as the schema owner, then exit
+//	app healthcheck  probe /livez on this instance; exit 0 if healthy (for container HEALTHCHECK)
+//	app version      print the build version
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"example.com/go-backend/internal/bootstrap"
+	"example.com/go-backend/internal/platform/config"
+	"example.com/go-backend/internal/platform/logging"
+	"example.com/go-backend/internal/platform/pg"
+)
+
+// version is set at build time: -ldflags "-X main.version=1.2.3".
+var version = "dev"
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	cmd := "serve"
+	if len(args) > 0 {
+		cmd = args[0]
+	}
+
+	var err error
+	switch cmd {
+	case "serve":
+		err = serve(ctx, stderr)
+	case "migrate":
+		err = migrate(ctx, stderr)
+	case "healthcheck":
+		err = healthcheck(ctx)
+	case "version":
+		_, err = fmt.Fprintln(stdout, version)
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown command %q\nusage: app [serve|migrate|healthcheck|version]\n", cmd)
+		return 2
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "%s: %v\n", cmd, err)
+		return 1
+	}
+	return 0
+}
+
+func serve(ctx context.Context, stderr io.Writer) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	log, err := newLogger(cfg, stderr)
+	if err != nil {
+		return err
+	}
+
+	opts := pg.DefaultPoolOptions()
+	pool, err := pg.Connect(ctx, cfg.DatabaseURL, opts)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	return bootstrap.New(cfg, log, pool).Run(ctx)
+}
+
+func migrate(ctx context.Context, stderr io.Writer) error {
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	log, err := newLogger(cfg, stderr)
+	if err != nil {
+		return err
+	}
+	return bootstrap.Migrate(ctx, cfg, log)
+}
+
+// healthcheck needs no database settings, so it reads only HTTP_ADDR.
+func healthcheck(ctx context.Context) error {
+	addr := os.Getenv("HTTP_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	if addr[0] == ':' {
+		addr = "127.0.0.1" + addr
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/livez", nil) //nolint:gosec // G704: addr is the operator-controlled HTTP_ADDR, probing our own listener
+	if err != nil {
+		return err
+	}
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req) //nolint:gosec // G704: request targets our own listener
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return errors.New("livez returned " + resp.Status)
+	}
+	return nil
+}
+
+func newLogger(cfg config.Config, w io.Writer) (*slog.Logger, error) {
+	level, err := config.ParseLogLevel(cfg.LogLevel)
+	if err != nil {
+		return nil, err
+	}
+	return logging.New(w, logging.Options{Level: level, JSON: cfg.IsProduction()}), nil
+}

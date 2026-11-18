@@ -1,0 +1,24 @@
+# Git hooks (installed by `make setup`). They give fast feedback; CI is the
+# authority, so every rule here is also enforced there.
+pre-commit:
+  parallel: true
+  commands:
+    format:
+      glob: "*.go"
+      run: bin/golangci-lint fmt {staged_files} && git add {staged_files}
+      stage_fixed: true
+    secrets:
+      # Scan only what is about to be committed.
+      run: go tool -modfile=tools.mod betterleaks git --staged -c .betterleaks.toml --redact --no-banner
+
+commit-msg:
+  commands:
+    conventional-commit:
+      run: scripts/check-commit-msg.sh {1}
+
+pre-push:
+  commands:
+    unit:
+      run: make test-unit
+    lint:
+      run: make lint

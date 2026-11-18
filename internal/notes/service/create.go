@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 
-	"example.com/go-backend/internal/notes"
+	"example.com/go-backend/internal/notes/domain"
 	"example.com/go-backend/internal/notes/events"
 	"example.com/go-backend/internal/platform/ids"
 )
@@ -15,9 +15,9 @@ type CreateInput struct {
 }
 
 // Create validates and stores a new note owned by owner.
-func (s *Service) Create(ctx context.Context, owner ids.ID, in CreateInput) (*notes.Note, error) {
+func (s *Service) Create(ctx context.Context, owner ids.ID, in CreateInput) (*domain.Note, error) {
 	now := s.clock.Now()
-	n, err := notes.New(ids.New(), owner, in.Title, in.Body, now)
+	n, err := domain.New(ids.New(), owner, in.Title, in.Body, now)
 	if err != nil {
 		return nil, err
 	}

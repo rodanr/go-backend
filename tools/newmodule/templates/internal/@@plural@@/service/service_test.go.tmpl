@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"example.com/go-backend/internal/@@plural@@"
+	"example.com/go-backend/internal/@@plural@@/domain"
 	"example.com/go-backend/internal/@@plural@@/repository"
 	"example.com/go-backend/internal/@@plural@@/service"
 	"example.com/go-backend/internal/platform/clock"
@@ -108,10 +108,10 @@ func TestArchiveThenEditConflicts(t *testing.T) {
 	if got := rec.Types(); !slices.Equal(got, []string{"@@plural@@.@@singular@@_created", "@@plural@@.@@singular@@_archived"}) {
 		t.Fatalf("events = %v, want creation then archive", got)
 	}
-	if err := svc.Archive(ctx, owner, n.ID); !errs.Is(err, @@plural@@.CodeAlreadyArchived) {
+	if err := svc.Archive(ctx, owner, n.ID); !errs.Is(err, domain.CodeAlreadyArchived) {
 		t.Fatalf("second archive: %v", err)
 	}
-	if _, err := svc.Update(ctx, owner, n.ID, service.UpdateInput{Title: "y"}); !errs.Is(err, @@plural@@.CodeArchived) {
+	if _, err := svc.Update(ctx, owner, n.ID, service.UpdateInput{Title: "y"}); !errs.Is(err, domain.CodeArchived) {
 		t.Fatalf("editing an archived @@singular@@: %v", err)
 	}
 	if err := svc.Archive(ctx, ids.New(), n.ID); !errs.Is(err, errs.CodeNotFound) {

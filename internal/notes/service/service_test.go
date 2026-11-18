@@ -8,7 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"example.com/go-backend/internal/notes"
+	"example.com/go-backend/internal/notes/domain"
 	"example.com/go-backend/internal/notes/repository"
 	"example.com/go-backend/internal/notes/service"
 	"example.com/go-backend/internal/platform/clock"
@@ -108,10 +108,10 @@ func TestArchiveThenEditConflicts(t *testing.T) {
 	if got := rec.Types(); !slices.Equal(got, []string{"notes.note_created", "notes.note_archived"}) {
 		t.Fatalf("events = %v, want creation then archive", got)
 	}
-	if err := svc.Archive(ctx, owner, n.ID); !errs.Is(err, notes.CodeAlreadyArchived) {
+	if err := svc.Archive(ctx, owner, n.ID); !errs.Is(err, domain.CodeAlreadyArchived) {
 		t.Fatalf("second archive: %v", err)
 	}
-	if _, err := svc.Update(ctx, owner, n.ID, service.UpdateInput{Title: "y"}); !errs.Is(err, notes.CodeArchived) {
+	if _, err := svc.Update(ctx, owner, n.ID, service.UpdateInput{Title: "y"}); !errs.Is(err, domain.CodeArchived) {
 		t.Fatalf("editing an archived note: %v", err)
 	}
 	if err := svc.Archive(ctx, ids.New(), n.ID); !errs.Is(err, errs.CodeNotFound) {

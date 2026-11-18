@@ -1,4 +1,4 @@
-package notes
+package domain
 
 import (
 	"strings"

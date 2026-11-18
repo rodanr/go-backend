@@ -13,13 +13,13 @@ import (
 // CheckEntityFieldWrites enforces "never assign entity fields outside the entity
 // file and repository/mapping.go".
 //
-// The entity (a struct with ID and Version fields in the feature package) has
+// The entity (a struct with ID and Version fields in the feature's domain package) has
 // exported fields so the repository can load and save it. Its rules are only
 // guaranteed if every change goes through its methods, so service and handler
 // code must not assign its fields directly. The check is a name-based heuristic
 // (no type information): it flags assignments to a selector whose name is an
 // entity field, in non-test files of the feature's service and handler packages.
-// The entity itself lives in the feature's root package.
+// The entity itself lives in the feature's domain package.
 func CheckEntityFieldWrites(root string) ([]Violation, error) {
 	internal := filepath.Join(root, "internal")
 	entries, err := os.ReadDir(internal)
@@ -41,7 +41,7 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 			continue
 		}
 
-		for _, dir := range []string{feature, filepath.Join(feature, "service"), filepath.Join(feature, "handler")} {
+		for _, dir := range []string{filepath.Join(feature, "service"), filepath.Join(feature, "handler")} {
 			files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
 			for _, file := range files {
 				if strings.HasSuffix(file, "_test.go") || slices.Contains(entityFiles, file) {
@@ -79,10 +79,11 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 	return out, nil
 }
 
-// entityFields finds structs in the feature package that look like entities (they
-// have both ID and Version fields) and returns their field names and files.
+// entityFields finds structs in the feature's domain package that look like
+// entities (they have both ID and Version fields) and returns their field names
+// and files.
 func entityFields(feature string) (fields, files []string, err error) {
-	paths, _ := filepath.Glob(filepath.Join(feature, "*.go"))
+	paths, _ := filepath.Glob(filepath.Join(feature, "domain", "*.go"))
 	for _, path := range paths {
 		if strings.HasSuffix(path, "_test.go") {
 			continue

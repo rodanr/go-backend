@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 
-	"example.com/go-backend/internal/notes"
+	"example.com/go-backend/internal/notes/domain"
 	"example.com/go-backend/internal/platform/ids"
 	"example.com/go-backend/internal/platform/page"
 )
@@ -22,7 +22,7 @@ type ListInput struct {
 
 // ListPage is one page of notes.
 type ListPage struct {
-	Items      []*notes.Note
+	Items      []*domain.Note
 	NextCursor string // empty on the last page
 }
 
@@ -39,7 +39,7 @@ func (s *Service) List(ctx context.Context, owner ids.ID, in ListInput) (ListPag
 
 	limit := page.Limit(in.Limit, defaultPageSize, maxPageSize)
 	// Ask for one extra row: its existence tells us there is a next page.
-	rows, err := s.repo.List(ctx, notes.ListParams{
+	rows, err := s.repo.List(ctx, domain.ListParams{
 		Owner: owner, IncludeArchived: in.IncludeArchived, After: after, Limit: limit + 1,
 	})
 	if err != nil {

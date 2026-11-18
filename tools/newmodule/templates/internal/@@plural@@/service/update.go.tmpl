@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 
-	"example.com/go-backend/internal/@@plural@@"
+	"example.com/go-backend/internal/@@plural@@/domain"
 	"example.com/go-backend/internal/@@plural@@/events"
 	"example.com/go-backend/internal/platform/ids"
 )
@@ -16,11 +16,11 @@ type UpdateInput struct {
 }
 
 // Update edits the @@singular@@. The entity decides whether the actor may.
-func (s *Service) Update(ctx context.Context, actor, id ids.ID, in UpdateInput) (*@@plural@@.@@Singular@@, error) {
+func (s *Service) Update(ctx context.Context, actor, id ids.ID, in UpdateInput) (*domain.@@Singular@@, error) {
 	// Read the clock outside the closure: the closure must be pure because it
 	// can run again after a deadlock retry.
 	now := s.clock.Now()
-	return s.repo.Update(ctx, id, func(n *@@plural@@.@@Singular@@) ([]events.Event, error) {
+	return s.repo.Update(ctx, id, func(n *domain.@@Singular@@) ([]events.Event, error) {
 		return nil, n.Edit(actor, in.Title, in.Body, now, in.IfVersion)
 	})
 }

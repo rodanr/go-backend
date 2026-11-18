@@ -1,4 +1,4 @@
-package notes
+package domain
 
 import "example.com/go-backend/internal/platform/errs"
 

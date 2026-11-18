@@ -14,14 +14,14 @@ import (
 // CheckNoRepositoryFakes fails when a feature's Repository interface has a
 // hand-written implementation outside the feature's own repository package.
 //
-// The entity package owns the Repository interface (<m>/repository.go) so the
+// The domain package owns the Repository interface (<m>/domain/repository.go) so the
 // service does not depend on Postgres, but that makes a fake easy to write, and
 // a fake only proves the service against itself. Tests use the real repository
 // over a real database (testutil.NewDB). Third-party boundaries (the outbox,
 // mail) may be faked: they are not Repository interfaces.
 //
 // A feature that has a repository package must declare its Repository interface
-// in <m>/repository.go; otherwise the guard would silently skip the feature.
+// in <m>/domain/repository.go; otherwise the guard would silently skip the feature.
 func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 	internal := filepath.Join(root, "internal")
 	entries, err := os.ReadDir(internal)
@@ -34,7 +34,7 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 		if !e.IsDir() || !IsModuleName(e.Name()) {
 			continue
 		}
-		methods, err := repositoryMethods(filepath.Join(internal, e.Name(), "repository.go"))
+		methods, err := repositoryMethods(filepath.Join(internal, e.Name(), "domain", "repository.go"))
 		if err != nil && !os.IsNotExist(err) {
 			return nil, err
 		}
@@ -43,8 +43,8 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 				out = append(out, Violation{
 					Package: e.Name(),
 					Import:  "(missing Repository interface)",
-					Rule:    "a feature with a repository package must declare `type Repository interface` in <m>/repository.go",
-					Fix:     "declare the interface in the entity package, next to the data types it uses; <m>/repository implements it and <m>/service consumes it",
+					Rule:    "a feature with a repository package must declare `type Repository interface` in <m>/domain/repository.go",
+					Fix:     "declare the interface in <m>/domain, next to the data types it uses; <m>/repository implements it and <m>/service consumes it",
 				})
 			}
 			continue
@@ -67,12 +67,12 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 				return nil
 			}
 			// A feature's Service legitimately has the same method names as a
-			// Repository (Create, Get, ...), so in the feature's entity and service
+			// Repository (Create, Get, ...), so in the feature's domain and service
 			// packages that one receiver is exempt; any other type there, in a test
 			// or not, is checked.
 			parent := filepath.Dir(path)
-			isFeaturePkg := parent == internal && IsModuleName(filepath.Base(path)) ||
-				filepath.Base(path) == "service" && filepath.Dir(parent) == internal && IsModuleName(filepath.Base(parent))
+			isFeaturePkg := (filepath.Base(path) == "domain" || filepath.Base(path) == "service") &&
+				filepath.Dir(parent) == internal && IsModuleName(filepath.Base(parent))
 			types, err := methodSets(path, false)
 			if err != nil {
 				return err

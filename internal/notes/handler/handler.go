@@ -10,7 +10,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"example.com/go-backend/internal/gen/api"
-	"example.com/go-backend/internal/notes"
+	"example.com/go-backend/internal/notes/domain"
 	"example.com/go-backend/internal/notes/service"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/httpx"
@@ -112,7 +112,7 @@ func (h *Handler) ArchiveNote(ctx context.Context, req api.ArchiveNoteRequestObj
 	return api.ArchiveNote204Response{}, nil
 }
 
-func toNote(n *notes.Note) api.Note {
+func toNote(n *domain.Note) api.Note {
 	return api.Note{
 		Id: openapi_types.UUID(n.ID), Title: n.Title, Body: n.Body, Archived: n.Archived(), ArchivedAt: n.ArchivedAt,
 		CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt, Version: n.Version,

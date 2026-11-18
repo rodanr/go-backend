@@ -3,11 +3,11 @@ package service
 import (
 	"context"
 
-	"example.com/go-backend/internal/@@plural@@"
+	"example.com/go-backend/internal/@@plural@@/domain"
 	"example.com/go-backend/internal/platform/ids"
 )
 
 // Get returns the @@singular@@, or not found if it is missing or owned by someone else.
-func (s *Service) Get(ctx context.Context, owner, id ids.ID) (*@@plural@@.@@Singular@@, error) {
+func (s *Service) Get(ctx context.Context, owner, id ids.ID) (*domain.@@Singular@@, error) {
 	return s.repo.Get(ctx, id, owner)
 }

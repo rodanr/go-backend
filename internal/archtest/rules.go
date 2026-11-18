@@ -6,15 +6,16 @@
 // reader is often an AI agent that needs to know what to do next.
 //
 // Layout (see docs/architecture.md): package by feature, one sub-package per
-// layer, handler -> service -> entity <- repository.
+// layer, handler -> service -> domain <- repository. A feature's own folder holds
+// only sub-packages, no Go files.
 //
-//	internal/<m>            entity: rules, value types, errors and the Repository
+//	internal/<m>/domain     entity: rules, value types, errors and the Repository
 //	                        interface; stdlib, platform/errs, platform/ids and its
 //	                        own events only
 //	internal/<m>/service    use cases; no net/http, no SQL, no generated code;
-//	                        talks to storage through <m>.Repository
+//	                        talks to storage through domain.Repository
 //	internal/<m>/events     public event contract: stdlib + platform/ids only
-//	internal/<m>/repository implements <m>.Repository; the only importer of
+//	internal/<m>/repository implements domain.Repository; the only importer of
 //	                        internal/gen/db/<m>; never imports service
 //	internal/<m>/handler    calls service; the only importer of internal/gen/api
 package archtest
@@ -200,10 +201,10 @@ func stdlibRules(pkg string, from loc, imp string) []Violation {
 	if from.kind != kindModule {
 		return nil
 	}
-	if (from.sub == "" || from.sub == "service") && (imp == "net/http" || strings.HasPrefix(imp, "net/http/")) {
+	if (from.sub == "domain" || from.sub == "service") && (imp == "net/http" || strings.HasPrefix(imp, "net/http/")) {
 		return []Violation{{
 			Package: pkg, Import: imp,
-			Rule: "a feature's entity and service packages must not import net/http",
+			Rule: "a feature's domain and service packages must not import net/http",
 			Fix:  "keep transport concerns in <m>/handler; the service works with plain inputs and errs",
 		}}
 	}
@@ -218,15 +219,17 @@ func moduleRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 	sameModule := to.kind == kindModule && to.module == from.module
 
 	switch from.sub {
-	case "": // entity
+	case "": // a Go package directly in the feature folder; CheckRequired reports it once
+		return nil
+	case "domain":
 		if inTest {
 			return nil
 		}
 		allowed := to.kind == kindPlatform && (to.sub == "errs" || to.sub == "ids") ||
 			to.kind == kindModule && sameModule && to.sub == "events"
 		if !allowed {
-			add("a feature's entity package may import only the standard library, platform/errs, platform/ids and its own events",
-				"use cases and their dependencies belong in <m>/service; the entity only holds rules, value types, errors and the Repository interface")
+			add("a feature's domain package may import only the standard library, platform/errs, platform/ids and its own events",
+				"use cases and their dependencies belong in <m>/service; the domain only holds rules, value types, errors and the Repository interface")
 		}
 	case "service":
 		if inTest {
@@ -243,10 +246,10 @@ func moduleRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 			add("a feature's service package must not import bootstrap", "bootstrap wires features, not the other way round")
 		case to.kind == kindPlatform && (to.sub == "pg" || to.sub == "httpx"):
 			add("a feature's service package must not import platform/"+to.sub,
-				"database access belongs to <m>/repository and HTTP mapping to <m>/handler; the service uses <m>.Repository")
+				"database access belongs to <m>/repository and HTTP mapping to <m>/handler; the service uses domain.Repository")
 		case to.kind == kindModule && sameModule && (to.sub == "repository" || to.sub == "handler"):
 			add("a feature's service package must not import its own "+to.sub,
-				"dependencies point inward: handler -> service -> entity; storage is reached through the <m>.Repository interface")
+				"dependencies point inward: handler -> service -> domain; storage is reached through the domain.Repository interface")
 		case to.kind == kindModule && !sameModule && to.sub != "events":
 			add("a feature may import another feature only through its events package",
 				"declare a small interface in <m>/service/ports.go that the other feature's Service satisfies; wire it in bootstrap")
@@ -268,7 +271,7 @@ func moduleRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 		}
 		if sameModule && to.sub == "service" {
 			add("repository must not import service",
-				"implement <m>.Repository from the entity package; the service depends on storage, not the other way round")
+				"implement domain.Repository from <m>/domain; the service depends on storage, not the other way round")
 		}
 		if to.kind == kindIntegration {
 			add("repository must not import integrations", "storage code does not call third parties")
@@ -284,16 +287,18 @@ func moduleRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 			add("handler must not import integrations", "handlers call service use cases")
 		}
 	default:
-		add("a feature has only the sub-packages service, handler, repository and events",
-			"put entity code in the feature package and use cases in <m>/service; split a large feature into sub-features instead of adding layers")
+		add("a feature has only the sub-packages domain, service, handler, repository and events",
+			"put entity code in <m>/domain and use cases in <m>/service; split a large feature into sub-features instead of adding layers")
 	}
 	return out
 }
 
 // RequiredSubpackages lists the packages every business module must have.
-var RequiredSubpackages = []string{"", "service", "handler"}
+var RequiredSubpackages = []string{"domain", "service", "handler"}
 
-// CheckRequired reports business modules that lack a required sub-package.
+// CheckRequired reports business modules that lack a required sub-package, and
+// Go packages sitting directly in a feature folder (a feature holds only
+// sub-packages).
 func CheckRequired(modulePath string, pkgs []Package) []Violation {
 	present := map[string]map[string]bool{} // module -> sub-package -> exists
 	for _, p := range pkgs {
@@ -309,16 +314,20 @@ func CheckRequired(modulePath string, pkgs []Package) []Violation {
 
 	var out []Violation
 	for module, subs := range present {
+		if subs[""] {
+			out = append(out, Violation{
+				Package: modulePath + "/internal/" + module,
+				Import:  "(Go files in the feature folder)",
+				Rule:    "a feature's top-level folder holds only sub-packages",
+				Fix:     "entity code belongs in <m>/domain and use cases in <m>/service; describe the folders in <m>/README.md instead of a doc.go",
+			})
+		}
 		for _, need := range RequiredSubpackages {
 			if !subs[need] {
-				label := need
-				if label == "" {
-					label = "the feature package itself"
-				}
 				out = append(out, Violation{
 					Package: modulePath + "/internal/" + module,
-					Import:  "(missing " + label + ")",
-					Rule:    "every feature needs its own package (entity), a service package and a handler package",
+					Import:  "(missing " + need + ")",
+					Rule:    "every feature needs a domain package, a service package and a handler package",
 					Fix:     "scaffold with `go run ./tools/newmodule " + module + "` or add the package",
 				})
 			}

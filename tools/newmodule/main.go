@@ -1,7 +1,7 @@
 // Command newmodule scaffolds a business feature with the shape of the reference
-// feature (internal/notes): the feature package (entity and Repository interface),
-// and its service, events, repository and handler packages, a migration, sqlc
-// queries, OpenAPI paths and tests.
+// feature (internal/notes): the domain package (entity and Repository interface),
+// and its service, events, repository and handler packages, a README, a
+// migration, sqlc queries, OpenAPI paths and tests.
 //
 //	go run ./tools/newmodule --name projects --singular project          # preview
 //	go run ./tools/newmodule --name projects --singular project --apply  # write
@@ -132,7 +132,7 @@ func nextSteps(modulePath string, n Names) string {
 	return fmt.Sprintf(`
 Written. Next:
 
- 1. Edit the migration, the entity (internal/%[1]s) and the use cases (internal/%[1]s/service)
+ 1. Edit the migration, the entity (internal/%[1]s/domain) and the use cases (internal/%[1]s/service)
     so they describe your resource (the scaffold is the notes example renamed:
     title/body/archive). Keep names and shapes consistent: spec, SQL, domain and
     handlers must agree.

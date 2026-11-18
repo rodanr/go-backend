@@ -1,4 +1,4 @@
-package notes
+package domain
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"example.com/go-backend/internal/platform/ids"
 )
 
-// Repository is what the use cases need from storage. The entity package owns
+// Repository is what the use cases need from storage. The domain package owns
 // this interface (the domain defines what it needs); notes/repository implements
 // it over Postgres and notes/service consumes it. Tests use the real
 // implementation, never a hand-written fake.

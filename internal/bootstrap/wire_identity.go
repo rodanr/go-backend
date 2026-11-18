@@ -6,6 +6,7 @@ import (
 	identityhandler "example.com/go-backend/internal/identity/handler"
 	identityrepo "example.com/go-backend/internal/identity/repository"
 	identitysvc "example.com/go-backend/internal/identity/service"
+	identityworker "example.com/go-backend/internal/identity/worker"
 	"example.com/go-backend/internal/platform/config"
 	"example.com/go-backend/internal/platform/mail"
 	"example.com/go-backend/internal/platform/password"
@@ -23,7 +24,6 @@ func wireIdentity(d deps) (*identitysvc.Service, *identityhandler.Handler) {
 		password.NewHasher(password.Default(), min(4, runtime.NumCPU())),
 		identityMailer{q: mail.NewQueue(d.jobClient)}, d.limiter, d.jobClient, d.clock, d.log, cfg,
 	)
-	svc.RegisterSubscribers(d.evReg)
-	svc.RegisterJobs(d.jobReg)
+	identityworker.Register(d.jobReg, d.evReg, svc)
 	return svc, identityhandler.New(svc)
 }

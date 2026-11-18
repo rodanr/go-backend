@@ -41,7 +41,7 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 			continue
 		}
 
-		for _, dir := range []string{filepath.Join(feature, "service"), filepath.Join(feature, "handler")} {
+		for _, dir := range []string{filepath.Join(feature, "service"), filepath.Join(feature, "worker"), filepath.Join(feature, "handler")} {
 			files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
 			for _, file := range files {
 				if strings.HasSuffix(file, "_test.go") || slices.Contains(entityFiles, file) {

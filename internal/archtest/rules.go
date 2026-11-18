@@ -18,6 +18,8 @@
 //	internal/<m>/repository implements domain.Repository; the only importer of
 //	                        internal/gen/db/<m>; never imports service
 //	internal/<m>/handler    calls service; the only importer of internal/gen/api
+//	internal/<m>/worker     optional: job workers and event subscribers; calls
+//	                        service, like handler does for HTTP
 package archtest
 
 import (
@@ -209,10 +211,10 @@ func stdlibRules(pkg string, from loc, imp string) []Violation {
 	if from.kind != kindModule {
 		return nil
 	}
-	if (from.sub == "domain" || from.sub == "service") && (imp == "net/http" || strings.HasPrefix(imp, "net/http/")) {
+	if (from.sub == "domain" || from.sub == "service" || from.sub == "worker") && (imp == "net/http" || strings.HasPrefix(imp, "net/http/")) {
 		return []Violation{{
 			Package: pkg, Import: imp,
-			Rule: "a feature's domain and service packages must not import net/http",
+			Rule: "a feature's domain, service and worker packages must not import net/http",
 			Fix:  "keep transport concerns in <m>/handler; the service works with plain inputs and errs",
 		}}
 	}
@@ -255,9 +257,32 @@ func moduleRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 		case to.kind == kindPlatform && (to.sub == "pg" || to.sub == "httpx"):
 			add("a feature's service package must not import platform/"+to.sub,
 				"database access belongs to <m>/repository and HTTP mapping to <m>/handler; the service uses domain.Repository")
-		case to.kind == kindModule && sameModule && (to.sub == "repository" || to.sub == "handler"):
+		case to.kind == kindModule && sameModule && (to.sub == "repository" || to.sub == "handler" || to.sub == "worker"):
 			add("a feature's service package must not import its own "+to.sub,
 				"dependencies point inward: handler -> service -> domain; storage is reached through the domain.Repository interface")
+		case to.kind == kindModule && !sameModule && to.sub != "events":
+			add("a feature may import another feature only through its events package",
+				"declare a small interface in <m>/service/ports.go that the other feature's Service satisfies; wire it in bootstrap")
+		}
+	case "worker":
+		if inTest {
+			return nil
+		}
+		switch {
+		case to.kind == kindIntegration:
+			add("a feature's worker package must not import integrations",
+				"call a service use case; the service reaches third parties through its ports")
+		case to.kind == kindGen:
+			add("a feature's worker package must not import generated code",
+				"generated database code belongs to <m>/repository, generated API code to <m>/handler")
+		case to.kind == kindBootstrap:
+			add("a feature's worker package must not import bootstrap", "bootstrap wires features, not the other way round")
+		case to.kind == kindPlatform && (to.sub == "pg" || to.sub == "httpx"):
+			add("a feature's worker package must not import platform/"+to.sub,
+				"a worker calls service use cases; storage belongs to <m>/repository and HTTP to <m>/handler")
+		case to.kind == kindModule && sameModule && (to.sub == "repository" || to.sub == "handler"):
+			add("a feature's worker package must not import its own "+to.sub,
+				"a worker calls <m>/service use cases; storage and HTTP are other layers")
 		case to.kind == kindModule && !sameModule && to.sub != "events":
 			add("a feature may import another feature only through its events package",
 				"declare a small interface in <m>/service/ports.go that the other feature's Service satisfies; wire it in bootstrap")
@@ -277,6 +302,9 @@ func moduleRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 		if sameModule && to.sub == "handler" {
 			add("repository must not import handler", "return entities from the Repository; HTTP types belong to handler")
 		}
+		if sameModule && to.sub == "worker" {
+			add("repository must not import worker", "a worker calls service use cases; the repository only stores")
+		}
 		if sameModule && to.sub == "service" {
 			add("repository must not import service",
 				"implement domain.Repository from <m>/domain; the service depends on storage, not the other way round")
@@ -288,6 +316,9 @@ func moduleRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 		if to.kind == kindModule && !sameModule && to.sub != "events" {
 			add("handler must not import other features", "call your own feature's Service only")
 		}
+		if sameModule && to.sub == "worker" && !inTest {
+			add("handler must not import worker", "handlers and workers are separate entry points; both call <m>/service")
+		}
 		if sameModule && to.sub == "repository" && !inTest {
 			add("handler must not import repository", "handlers call service use cases; they never touch storage")
 		}
@@ -295,7 +326,7 @@ func moduleRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 			add("handler must not import integrations", "handlers call service use cases")
 		}
 	default:
-		add("a feature has only the sub-packages domain, service, handler, repository and events",
+		add("a feature has only the sub-packages domain, service, handler, repository, events and worker",
 			"put entity code in <m>/domain and use cases in <m>/service; split a large feature into sub-features instead of adding layers")
 	}
 	return out

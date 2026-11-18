@@ -117,12 +117,6 @@ func (s *Service) RequestPasswordReset(ctx context.Context, rawEmail string) err
 	return s.jobs.Insert(ctx, PasswordResetArgs{Email: email.String()}, nil)
 }
 
-type passwordResetWorker struct{ svc *Service }
-
-func (w passwordResetWorker) Work(ctx context.Context, a PasswordResetArgs) error {
-	return w.svc.HandlePasswordReset(ctx, a.Email)
-}
-
 // HandlePasswordReset does the work of a reset request: if the address has an
 // account, create a single-use token (superseding earlier ones) and email it.
 // Unknown addresses are a quiet no-op. It is idempotent enough to retry.

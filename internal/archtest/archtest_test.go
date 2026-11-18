@@ -150,15 +150,43 @@ func TestRepositoryFakesAreRejected(t *testing.T) {
 	write(t, root, "internal/projects/repository/repository.go", "package repository\n\ntype Repository struct{}\n\nfunc (*Repository) Get(string) (string, error) { return \"\", nil }\nfunc (*Repository) Save(string) error { return nil }\n")
 	write(t, root, "internal/projects/service/service_test.go", "package service_test\n\ntype fakeRepo struct{}\n\nfunc (fakeRepo) Get(string) (string, error) { return \"\", nil }\nfunc (fakeRepo) Save(string) error { return nil }\n")
 	// Another feature's real repository has the same method names: not a fake.
+	write(t, root, "internal/tasks/repository.go", "package tasks\n\ntype Repository interface{ Fetch(string) error }\n")
 	write(t, root, "internal/tasks/repository/repository.go", "package repository\n\ntype Repository struct{}\n\nfunc (*Repository) Get(string) (string, error) { return \"\", nil }\nfunc (*Repository) Save(string) error { return nil }\n")
+	// A non-test fake in the service package is caught; the real Service is exempt.
+	write(t, root, "internal/projects/service/memrepo.go", "package service\n\ntype memRepo struct{}\n\nfunc (memRepo) Get(string) (string, error) { return \"\", nil }\nfunc (memRepo) Save(string) error { return nil }\n")
 	write(t, root, "internal/projects/service/outbox_test.go", "package service_test\n\ntype recorder struct{}\n\nfunc (recorder) Publish() error { return nil }\n")
 
 	got, err := archtest.CheckNoRepositoryFakes(root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || !strings.Contains(got[0].Import, "fakeRepo") || got[0].Fix == "" {
-		t.Fatalf("want exactly the fakeRepo violation (the real repository and the outbox recorder are fine), got %v", got)
+	names := map[string]bool{}
+	for _, v := range got {
+		names[v.Import] = true
+		if v.Fix == "" {
+			t.Fatalf("violation without a fix: %+v", v)
+		}
+	}
+	if len(got) != 2 || !names["type fakeRepo"] || !names["type memRepo"] {
+		t.Fatalf("want the fakeRepo and memRepo violations (the real repository, the Service and the outbox recorder are fine), got %v", got)
+	}
+}
+
+func TestMissingRepositoryInterfaceIsReported(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	// A feature with a repository package but its Repository interface declared elsewhere.
+	write(t, root, "internal/projects/service/ports.go", "package service\n\ntype Repository interface{ Get(string) error }\n")
+	write(t, root, "internal/projects/repository/repository.go", "package repository\n\ntype Repository struct{}\n")
+	// A feature without a repository package is not judged.
+	write(t, root, "internal/tasks/task.go", "package tasks\n")
+
+	got, err := archtest.CheckNoRepositoryFakes(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Package != "projects" || !strings.Contains(got[0].Rule, "repository.go") {
+		t.Fatalf("want one missing-interface violation for projects, got %v", got)
 	}
 }
 

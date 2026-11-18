@@ -20,7 +20,7 @@ internal/<m>/events/      public, versioned event contract; the only thing other
 ```
 
 - The entity has exported fields so the repository can load and save it; its rules live in methods and constructors, and nothing outside the entity file and `repository/mapping.go` assigns its fields (architecture test). No public use case returns the identity `User`, so the password hash cannot leak; `Account` is the read model.
-- The service owns the `Repository` interface. Tests still run against real Postgres; a hand-written fake of a `Repository` fails the architecture test (this replaces the old "app uses the concrete Store" rule, which the package merge made impossible because of an import cycle).
+- The service owns the `Repository` interface (moved to the entity package by [0011](0011-layer-subpackages.md)). Tests still run against real Postgres; a hand-written fake of a `Repository` fails the architecture test (this replaces the old "app uses the concrete Store" rule, which the package merge made impossible because of an import cycle).
 - `Repository.Update(ctx, id, fn)` keeps ADR 0005's guarantees (row lock `FOR NO KEY UPDATE`, pure re-runnable closure, deadlock retry, outbox in the same transaction). The closure now returns the events the change caused instead of the entity recording them (`PullEvents`); the repository publishes them. An unmapped event fails the write.
 - No CQRS vocabulary. A separate read model can be added inside one feature when reads and writes genuinely diverge (see `docs/extending.md`).
 - Scale: past roughly 15 files or 3,000 lines a feature is split into sub-features (`billing/invoices`, `billing/subscriptions`), each with the same layers; the architecture rules are extended to cover nested features when that first happens. Features interact only through events and small consumer-side interfaces, so a feature can become a service later.
@@ -28,7 +28,7 @@ internal/<m>/events/      public, versioned event contract; the only thing other
 
 ## Consequences
 
-About three packages per feature and one file per use case. The entity and the service share a package, so the architecture test checks imports at the package level and adds source checks (no Repository fakes, no entity field writes outside the entity). `State`/`Rehydrate` and `View` are gone: one `Note` type serves reads and writes. Wiring lives in one `internal/bootstrap/wire_<m>.go` per feature.
+About three packages per feature and one file per use case. The entity and the service share a package (split by [0011](0011-layer-subpackages.md)), so the architecture test checks imports at the package level and adds source checks (no Repository fakes, no entity field writes outside the entity). `State`/`Rehydrate` and `View` are gone: one `Note` type serves reads and writes. Wiring lives in one `internal/bootstrap/wire_<m>.go` per feature.
 
 ## Alternatives considered
 

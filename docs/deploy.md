@@ -24,7 +24,7 @@ Use SCRAM passwords and TLS (`sslmode=require` or stricter); production rejects 
 
 ## Configuration
 
-Environment variables, documented in `.env.example`. Secrets can be mounted as files with `<NAME>_FILE`. Important ones: `DATABASE_URL`, `DATABASE_DIRECT_URL` (session mode, for workers and migrations), `MIGRATE_DATABASE_URL` (schema owner), `APP_ROLE`, `SHUTDOWN_GRACE`, `DRAIN_DELAY`, `TRUSTED_PROXY_HEADER`.
+Environment variables, documented in `.env.example`. Secrets can be mounted as files with `<NAME>_FILE`. Important ones: `JOB_WORKERS`, `SMTP_ADDR`/`SMTP_FROM`/`SMTP_REQUIRE_TLS` (required in production for email), `DATABASE_URL`, `DATABASE_DIRECT_URL` (session mode, for workers and migrations), `MIGRATE_DATABASE_URL` (schema owner), `APP_ROLE`, `SHUTDOWN_GRACE`, `DRAIN_DELAY`, `TRUSTED_PROXY_HEADER`.
 
 ## First account
 
@@ -41,4 +41,4 @@ With invite-only signup (default) nobody can register until an operator acts. On
 
 - **VM / Docker:** run the image with `--restart unless-stopped`; put a TLS-terminating proxy in front and set `TRUSTED_PROXY_HEADER`.
 - **PaaS (Fly, Railway, Render, …):** use the migrate command as the release/pre-deploy command; one small always-on instance is enough.
-- **Cloud Run / scale-to-zero:** background workers (River, added with the jobs step) need CPU always allocated and at least one instance; run migrations as a Cloud Run job. A pooler is fine for the API role but not for workers.
+- **Cloud Run / scale-to-zero:** background workers (River) need CPU always allocated and at least one instance; run migrations as a Cloud Run job. A pooler is fine for the API role but not for workers.

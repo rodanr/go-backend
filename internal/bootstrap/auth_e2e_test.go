@@ -5,7 +5,10 @@ package bootstrap_test
 import (
 	"context"
 	"net/http"
+	"regexp"
+	"strings"
 	"testing"
+	"time"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
@@ -229,5 +232,106 @@ func TestAuthEndpointsAreRateLimitedPerClient(t *testing.T) {
 	// Throttling is for credential endpoints only: the rest of the API is unaffected.
 	if res, _ := e.as("alice-token").ListNotesWithResponse(ctx, &apiclient.ListNotesParams{}); res.StatusCode() != http.StatusOK {
 		t.Fatalf("notes must not be rate limited by auth attempts: %d", res.StatusCode())
+	}
+}
+
+var emailToken = regexp.MustCompile(`et_[A-Za-z0-9_-]{43}`)
+
+// eventually polls cond until it holds or the deadline passes.
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+func TestOpenSignupDeliversEmailThroughTheJobQueueAndFillsTheAuditLog(t *testing.T) {
+	t.Parallel()
+	e := newJobsEnv(t, map[string]string{"SIGNUP_MODE": "open"})
+	ctx := context.Background()
+	anon := e.as("")
+
+	signup, err := anon.SignupWithResponse(ctx, apiclient.SignupJSONRequestBody{
+		Email: openapi_types.Email("dora@example.com"), Password: str(testPassword),
+	})
+	if err != nil || signup.StatusCode() != http.StatusAccepted {
+		t.Fatalf("signup: %v %d %s", err, signup.StatusCode(), signup.Body)
+	}
+
+	// Signup returned immediately; the email arrives via the River worker.
+	var token string
+	eventually(t, "the verification email", func() bool {
+		for _, m := range e.mail.Sent() {
+			if m.To == "dora@example.com" {
+				token = emailToken.FindString(m.Text)
+			}
+		}
+		return token != ""
+	})
+
+	if res, _ := anon.LoginWithResponse(ctx, loginBody("dora@example.com", testPassword)); res.StatusCode() != http.StatusForbidden {
+		t.Fatalf("an unverified account must not sign in: %d %s", res.StatusCode(), res.Body)
+	}
+	if res, _ := anon.VerifyEmailWithResponse(ctx, apiclient.EmailTokenInput{Token: token}); res.StatusCode() != http.StatusNoContent {
+		t.Fatalf("verify: %d %s", res.StatusCode(), res.Body)
+	}
+	if res, _ := anon.LoginWithResponse(ctx, loginBody("dora@example.com", testPassword)); res.JSON200 == nil {
+		t.Fatalf("login after verification: %d %s", res.StatusCode(), res.Body)
+	}
+
+	// The audit log is written by an event subscriber, not inline in the requests.
+	eventually(t, "audit entries", func() bool {
+		rows, err := e.pool.Query(ctx, `
+			SELECT event_type FROM auth_audit_log
+			WHERE user_id = (SELECT id FROM users WHERE email = 'dora@example.com')`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		seen := map[string]bool{}
+		for rows.Next() {
+			var typ string
+			if err := rows.Scan(&typ); err != nil {
+				t.Fatal(err)
+			}
+			seen[typ] = true
+		}
+		return seen["identity.user_registered"] && seen["identity.email_verified"] && seen["identity.login_succeeded"]
+	})
+}
+
+func TestPasswordResetEmailIsQueuedAndTheResetWorks(t *testing.T) {
+	t.Parallel()
+	e := newJobsEnv(t, nil)
+	ctx := context.Background()
+	anon := e.as("")
+
+	if res, _ := anon.RequestPasswordResetWithResponse(ctx, apiclient.PasswordResetRequest{Email: "alice@example.com"}); res.StatusCode() != http.StatusAccepted {
+		t.Fatalf("request: %d", res.StatusCode())
+	}
+	var token string
+	eventually(t, "the reset email", func() bool {
+		for _, m := range e.mail.Sent() {
+			if m.To == "alice@example.com" && strings.Contains(m.Subject, "Reset") {
+				token = emailToken.FindString(m.Text)
+			}
+		}
+		return token != ""
+	})
+
+	newPassword := "a brand new long passphrase"
+	if res, _ := anon.ConfirmPasswordResetWithResponse(ctx, apiclient.PasswordResetConfirm{Token: token, NewPassword: &newPassword}); res.StatusCode() != http.StatusNoContent {
+		t.Fatalf("confirm: %d %s", res.StatusCode(), res.Body)
+	}
+	if res, _ := e.as("alice-token").GetMeWithResponse(ctx); res.StatusCode() != http.StatusUnauthorized {
+		t.Fatalf("a reset must end the existing sessions, got %d", res.StatusCode())
+	}
+	if res, _ := anon.LoginWithResponse(ctx, loginBody("alice@example.com", newPassword)); res.JSON200 == nil {
+		t.Fatalf("login with the new password: %d", res.StatusCode())
 	}
 }

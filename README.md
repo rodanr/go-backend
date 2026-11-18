@@ -2,7 +2,7 @@
 
 A minimal, production-minded template for an **API-only Go server**: modular monolith, Postgres 18, spec-first OpenAPI, free and open-source tooling only. It is the starting point for new projects, built to be extended by people and AI agents without the code turning into spaghetti.
 
-> Status: foundation, the `notes` reference module and the first-party `identity` module (signup, sign-in, rotating refresh tokens, logout, password change and reset, email verification) are in place, with an OpenAPI 3.1 + sqlc generation pipeline, contract validation, architecture tests, Docker, CI and Claude Code setup. Next: events/outbox with River jobs, webhooks and SMTP email delivery (until then outgoing email is only logged in development and fails closed in production). See `docs/architecture.md`.
+> Status: foundation, the `notes` reference module, the first-party `identity` module, River-backed background jobs with a transactional event outbox, queued email (SMTP adapter + fake) and a generic webhook receiver are in place, with an OpenAPI 3.1 + sqlc pipeline, contract validation, architecture tests, Docker, CI and Claude Code setup. Next: `tools/newmodule`, the remaining Claude skills and agents, and docs polish. See `docs/architecture.md`.
 
 ## Quickstart (about 5 minutes)
 

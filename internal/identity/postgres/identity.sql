@@ -102,3 +102,40 @@ WHERE code_hash = @code_hash
   AND used_at IS NULL
   AND expires_at > @now
 RETURNING email;
+
+-- ------------------------------------------------------------ audit log
+
+-- name: InsertAuditEntry :exec
+-- Idempotent: events are delivered at least once, event_id is unique.
+INSERT INTO auth_audit_log (id, event_id, user_id, event_type, occurred_at, details)
+VALUES (@id, @event_id, @user_id, @event_type, @occurred_at, @details)
+ON CONFLICT (event_id) DO NOTHING;
+
+-- name: ListAuditEntries :many
+SELECT * FROM auth_audit_log WHERE user_id = @user_id ORDER BY occurred_at DESC, id DESC LIMIT @row_limit;
+
+-- ---------------------------------------------------------------- cleanup
+
+-- name: DeleteExpiredAccessTokens :execrows
+DELETE FROM access_tokens WHERE token_hash IN (
+    SELECT x.token_hash FROM access_tokens x WHERE x.expires_at < @cutoff LIMIT @batch);
+
+-- name: DeleteExpiredRefreshTokens :execrows
+DELETE FROM refresh_tokens WHERE token_hash IN (
+    SELECT x.token_hash FROM refresh_tokens x WHERE x.expires_at < @cutoff LIMIT @batch);
+
+-- name: DeleteExpiredEmailTokens :execrows
+DELETE FROM email_tokens WHERE token_hash IN (
+    SELECT x.token_hash FROM email_tokens x WHERE x.expires_at < @cutoff LIMIT @batch);
+
+-- name: DeleteExpiredInvites :execrows
+DELETE FROM invites WHERE code_hash IN (
+    SELECT x.code_hash FROM invites x WHERE x.expires_at < @cutoff LIMIT @batch);
+
+-- name: DeleteRevokedSessions :execrows
+DELETE FROM sessions WHERE id IN (
+    SELECT x.id FROM sessions x WHERE x.revoked_at < @cutoff LIMIT @batch);
+
+-- name: DeleteOldAuditEntries :execrows
+DELETE FROM auth_audit_log WHERE id IN (
+    SELECT x.id FROM auth_audit_log x WHERE x.occurred_at < @cutoff LIMIT @batch);

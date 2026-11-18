@@ -6,7 +6,7 @@ The template ships foundations only (ADR 0008). Each project adds what it needs,
 | --- | --- | --- |
 | New business module | `go run ./tools/newmodule <m>` (Step 5) then `docs/adding-a-module.md` | One fixed shape; archtest enforces it |
 | Third-party API (Stripe, LlamaParse, ...) | Port in `<m>/app/ports.go`, adapter in `internal/integrations/<p>` with timeouts and `fake.go`, wired in `bootstrap` | Never call from inside a transaction; use a job or event |
-| Webhook from a provider | `platform/webhook` receiver (Step 4): verify signature, dedupe on `(provider, event_id)`, enqueue a job | Handlers are idempotent and re-fetch provider state |
+| Webhook from a provider | `platform/webhook` (built): add a `Verifier` and handlers to a `webhook.Registry`, pass it with `bootstrap.WithWebhooks` | Handlers are idempotent and re-fetch provider state; see below |
 | Durable workflows / concurrency limits | Inngest behind a `Workflows` port, or River Pro if the project accepts the cost | Not in the template; free River covers jobs and the outbox |
 | OpenTelemetry | `otelhttp` in the middleware chain, `otelpgx` on the pool, `otelriver` on the job client, `trace_id` in the slog context handler | Exporter off by default |
 | Idempotency keys | `idempotency_keys` table + middleware on opted-in POSTs, 24h retention | Add a spec header parameter per operation |
@@ -19,3 +19,28 @@ The template ships foundations only (ADR 0008). Each project adds what it needs,
 | Scheduled security scan | Weekly workflow: govulncheck, image scan | |
 | Schema docs | tbls generating `docs/schema/` | |
 | Claude GitHub workflows | `anthropics/claude-code-action` for PR review | Needs a paid API key, so not included |
+
+## Recipes
+
+### A webhook provider (Stripe example)
+
+1. Write a `Verifier` for the provider's scheme in `internal/integrations/<provider>` (Stripe signs `timestamp.body` with HMAC-SHA256 and a replay tolerance; use the provider's official verification helper if it has one). It returns `webhook.Event{ID, Type}`.
+2. In the project's wiring, build a `webhook.Registry`: `reg.Add("stripe", verifier)` and `reg.Handle("stripe", "invoice.paid", handler)`. Handlers get only the event id and type: fetch the current object from the provider API by id (never trust arrival order) and make the effect idempotent.
+3. Pass the registry to `bootstrap.New` with `bootstrap.WithWebhooks(reg)`. The route is `POST /webhooks/stripe`. Test with a signed request like `internal/platform/webhook/webhook_test.go`.
+4. Configure the provider's webhook secret as an environment variable or `*_FILE` secret; add it to `config` and `.env.example`.
+
+### A new event subscriber
+
+Import the producing module's public `events` package, then in your module's `app`: `events.Subscribe(reg, "<module>.<purpose>", events.TypeX, 1, func(ctx, env, payload events.XV1) error {...})`, called from a `RegisterSubscribers` method that `bootstrap` invokes before building the job runner. Handlers must be idempotent (delivery is at least once); use the event id as the idempotency key.
+
+### A new background job
+
+Define args (ids only) with a stable `Kind()`, implement `jobs.Worker[Args]`, register it with `jobs.Register` (and `jobs.RegisterPeriodic` for housekeeping) in the module's `RegisterJobs`, and enqueue with `Client.InsertTx` inside the transaction that makes the job necessary.
+
+### Upgrading River
+
+River's SQL is vendored (`migrations/00005_river.sql`). To upgrade: bump the `river` modules, run `river migrate-get --version <N>[,<M>] --up --line main` for only the new versions, put the output in a NEW goose migration (never edit 00005), append `INSERT INTO river_migration (line, version)` rows for those versions, run `make db-update`, and run the full test suite. Renovate labels River bumps `needs-migration-review` and never auto-merges them.
+
+### Sending email through a provider
+
+The SMTP adapter works with any provider's SMTP relay (set `SMTP_ADDR`, `SMTP_USERNAME`, `SMTP_PASSWORD_FILE`, `SMTP_FROM`, `SMTP_REQUIRE_TLS=true`). For an HTTP API provider, add an adapter implementing `mail.Sender` in `internal/integrations/<provider>` and pass it with `bootstrap.WithSender`.

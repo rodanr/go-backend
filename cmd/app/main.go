@@ -80,7 +80,20 @@ func serve(ctx context.Context, stderr io.Writer) error {
 	}
 	defer pool.Close()
 
-	app, err := bootstrap.New(cfg, log, pool)
+	// Workers listen for notifications, which needs a session-mode connection. If
+	// DATABASE_URL points at a transaction pooler, DATABASE_DIRECT_URL differs and
+	// the job runner gets its own pool.
+	var appOpts []bootstrap.Option
+	if cfg.RunsWorkers() && cfg.DatabaseDirectURL != cfg.DatabaseURL {
+		direct, err := pg.Connect(ctx, cfg.DatabaseDirectURL, pg.PoolOptions{MaxConns: int32(cfg.JobWorkers) + 2, MaxConnLifetime: opts.MaxConnLifetime, MaxConnIdleTime: opts.MaxConnIdleTime}) //nolint:gosec // JobWorkers is a small validated count
+		if err != nil {
+			return err
+		}
+		defer direct.Close()
+		appOpts = append(appOpts, bootstrap.WithJobsPool(direct))
+	}
+
+	app, err := bootstrap.New(cfg, log, pool, appOpts...)
 	if err != nil {
 		return err
 	}

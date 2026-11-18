@@ -31,9 +31,12 @@ import (
 	"example.com/go-backend/internal/platform/events"
 	"example.com/go-backend/internal/platform/health"
 	"example.com/go-backend/internal/platform/httpx"
+	"example.com/go-backend/internal/platform/jobs"
 	"example.com/go-backend/internal/platform/lifecycle"
+	"example.com/go-backend/internal/platform/mail"
 	"example.com/go-backend/internal/platform/password"
 	"example.com/go-backend/internal/platform/pg"
+	"example.com/go-backend/internal/platform/webhook"
 	"example.com/go-backend/migrations"
 )
 
@@ -49,6 +52,7 @@ type App struct {
 	health  *health.Handler
 	handler http.Handler
 	admin   *Admin
+	runner  *jobs.Runner
 }
 
 // Option customises New. Production wiring uses the defaults; tests and
@@ -59,7 +63,27 @@ type options struct {
 	authn     authctx.Authenticator
 	publisher events.Publisher
 	clock     clock.Clock
+	sender    mail.Sender
+	jobsPool  *pgxpool.Pool
+	jobPoll   time.Duration
+	webhooks  *webhook.Registry
 }
+
+// WithWebhooks accepts provider webhooks at POST /webhooks/<provider> for every
+// provider in reg, and registers their processing jobs. None are accepted by
+// default: a project adds providers (see docs/extending.md).
+func WithWebhooks(reg *webhook.Registry) Option { return func(o *options) { o.webhooks = reg } }
+
+// WithSender sets the email delivery adapter (tests use a fake).
+func WithSender(s mail.Sender) Option { return func(o *options) { o.sender = s } }
+
+// WithJobsPool sets the session-mode pool the job runner uses. River listens for
+// notifications, which does not work through a transaction pooler, so a process
+// whose DATABASE_URL points at one passes a direct pool here.
+func WithJobsPool(p *pgxpool.Pool) Option { return func(o *options) { o.jobsPool = p } }
+
+// WithJobPollInterval shortens how often idle workers poll (tests).
+func WithJobPollInterval(d time.Duration) Option { return func(o *options) { o.jobPoll = d } }
 
 // WithAuthenticator sets how bearer tokens become principals. The default
 // rejects every token until the identity module is wired.
@@ -92,7 +116,7 @@ var _ api.StrictServerInterface = apiHandlers{}
 // New wires the application. The pool is created by the caller so tests can
 // supply a cloned database.
 func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option) (*App, error) {
-	o := options{publisher: events.Discard{}, clock: clock.System{}}
+	o := options{clock: clock.System{}}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -105,25 +129,53 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 
 	resp := httpx.NewResponder(log)
 
-	// Modules: construct each one here, explicitly.
-	var mailer identityapp.Mailer = unconfiguredMailer{}
-	if !cfg.IsProduction() {
-		mailer = devMailer{log: log}
+	// Background plumbing. The job client is created unbound and bound when the
+	// runner is built below, because stores (which publish events) and the mail
+	// queue must exist before the workers that depend on them are registered.
+	evReg := events.NewRegistry()
+	jobReg := jobs.NewRegistry()
+	jobClient := jobs.NewClient()
+	if o.publisher == nil {
+		o.publisher = events.NewOutbox(evReg, jobClient)
 	}
+	if o.sender == nil {
+		o.sender = newSender(cfg, log, o.clock)
+	}
+	if o.jobsPool == nil {
+		o.jobsPool = pool
+	}
+
+	// Modules: construct each one here, explicitly.
 	identityCfg := identityapp.DefaultConfig()
 	identityCfg.OpenSignup = cfg.SignupMode == config.SignupOpen
 	identitySvc := identityapp.NewService(
 		identitypg.NewStore(pool, o.publisher),
 		// At most min(4, CPUs) concurrent hashes bounds memory on small hosts.
 		password.NewHasher(password.Default(), min(4, runtime.NumCPU())),
-		mailer, o.clock, log, identityCfg,
+		identityMailer{q: mail.NewQueue(jobClient)}, o.clock, log, identityCfg,
 	)
+	identitySvc.RegisterSubscribers(evReg)
+	identitySvc.RegisterJobs(jobReg)
 	if o.authn == nil {
 		o.authn = identitySvc // bearer tokens are resolved by the identity module
 	}
 
 	notesSvc := notesapp.NewService(notespg.NewStore(pool, o.publisher), o.clock)
 	handlers := apiHandlers{identityAPI: identityhttp.New(identitySvc), notesAPI: noteshttp.New(notesSvc)}
+
+	events.RegisterWorker(jobReg, evReg)
+	mail.RegisterWorker(jobReg, o.sender)
+	if o.webhooks != nil {
+		o.webhooks.RegisterJobs(jobReg, pool, log)
+	}
+	workers := 0
+	if cfg.RunsWorkers() {
+		workers = cfg.JobWorkers
+	}
+	runner, err := jobs.New(o.jobsPool, jobClient, jobReg, jobs.Config{Log: log, Workers: workers, PollInterval: o.jobPoll})
+	if err != nil {
+		return nil, err
+	}
 
 	spec, err := api.GetSpec()
 	if err != nil {
@@ -155,6 +207,10 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		authctx.Middleware(), // outermost: installs the principal holder
 		httpx.ValidateAndAuthenticate(spec, o.authn, resp), // security first, then the contract
 	))
+	if o.webhooks != nil {
+		// Outside the OpenAPI contract: signatures are verified over the raw body.
+		o.webhooks.Mount(mux, pool, jobClient, resp, log)
+	}
 	mux.HandleFunc("/", resp.NotFound) // lowest priority: anything unmatched
 
 	handler := httpx.Chain(mux,
@@ -165,8 +221,12 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		httpx.MaxBody(maxBodyBytes),
 	)
 
-	return &App{cfg: cfg, log: log, health: hh, handler: handler, admin: &Admin{svc: identitySvc}}, nil
+	return &App{cfg: cfg, log: log, health: hh, handler: handler, admin: &Admin{svc: identitySvc}, runner: runner}, nil
 }
+
+// Jobs returns the background job runner as a lifecycle service, for tests that
+// need workers without running the whole process.
+func (a *App) Jobs() lifecycle.Service { return a.runner.Service() }
 
 // Admin returns operator-level actions (invitations, account creation, session
 // revocation) for the `app admin` command and for tests.
@@ -184,8 +244,7 @@ func (a *App) Run(ctx context.Context) error {
 		services = append(services, lifecycle.HTTPServer("http", srv))
 	}
 	if a.cfg.RunsWorkers() {
-		// The job runner is added here when jobs land (docs/extending.md).
-		a.log.InfoContext(ctx, "no background workers configured")
+		services = append(services, a.runner.Service())
 	}
 	if len(services) == 0 {
 		return errors.New("nothing to run for APP_ROLE=" + string(a.cfg.Role))

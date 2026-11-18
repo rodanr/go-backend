@@ -45,7 +45,7 @@ Domain and app return `*errs.Error` (kind, stable code, safe message, optional f
 
 ## What exists today
 
-Platform packages, bootstrap, health, migrations, test database tooling, architecture tests, the OpenAPI/sqlc pipeline and the `notes` reference module with end-to-end tests. `identity` (auth), events/jobs (River outbox) and webhooks are next; the intended shape above is updated as they land.
+Platform packages, bootstrap, health, migrations, test database tooling, architecture tests, the OpenAPI/sqlc pipeline, the `notes` reference module, the `identity` module, River-backed jobs and the transactional event outbox, queued email with an SMTP adapter, and a generic webhook receiver, all with end-to-end tests. Still to come: `tools/newmodule`, the remaining Claude skills and agents.
 
 ## Verified in the build (spikes)
 

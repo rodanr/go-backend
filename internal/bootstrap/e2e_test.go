@@ -18,11 +18,13 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/legacy"
+	"github.com/jackc/pgx/v5/pgxpool"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"example.com/go-backend/internal/bootstrap"
 	"example.com/go-backend/internal/gen/api"
 	"example.com/go-backend/internal/gen/apiclient"
+	"example.com/go-backend/internal/integrations/smtp"
 	"example.com/go-backend/internal/platform/config"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
@@ -75,6 +77,8 @@ type env struct {
 	server *httptest.Server
 	router routers.Router
 	admin  *bootstrap.Admin
+	pool   *pgxpool.Pool
+	mail   *smtp.Fake
 	// tokens maps the friendly names tests use ("alice-token") to the real
 	// access tokens issued by signing in through the API.
 	tokens map[string]string
@@ -84,10 +88,20 @@ const testPassword = "correct horse battery staple"
 
 func newEnv(t *testing.T) *env { return newEnvWith(t, nil) }
 
+// newJobsEnv is newEnvWith plus running background workers and a fake mail
+// sender, for tests that follow an effect through the job queue.
+func newJobsEnv(t *testing.T, vars map[string]string) *env {
+	t.Helper()
+	return newEnvWith(t, vars, withWorkers)
+}
+
+// withWorkers marks an env to run the job runner; see newEnvWith.
+var withWorkers = bootstrap.WithJobPollInterval(200 * time.Millisecond)
+
 // newEnvWith starts the real application against a fresh database. alice and bob
 // are created through the admin path and signed in through the real API, so
 // every notes test exercises the real identity module.
-func newEnvWith(t *testing.T, extra map[string]string) *env {
+func newEnvWith(t *testing.T, extra map[string]string, opts ...bootstrap.Option) *env {
 	t.Helper()
 	vars := map[string]string{"DATABASE_URL": "postgres://app:app@localhost:5432/app?sslmode=disable"}
 	maps.Copy(vars, extra)
@@ -95,9 +109,29 @@ func newEnvWith(t *testing.T, extra map[string]string) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	app, err := bootstrap.New(cfg, slog.New(slog.DiscardHandler), testutil.NewDB(t))
+	pool := testutil.NewDB(t)
+	fake := &smtp.Fake{}
+	opts = append(opts, bootstrap.WithSender(fake))
+	app, err := bootstrap.New(cfg, slog.New(slog.DiscardHandler), pool, opts...)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(opts) > 1 { // any option beyond the sender means the caller wants workers
+		svc := app.Jobs()
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- svc.Start(ctx) }()
+		t.Cleanup(func() {
+			cancel()
+			stopCtx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+			defer stop()
+			if err := svc.Stop(stopCtx); err != nil {
+				t.Errorf("stop jobs: %v", err)
+			}
+			if err := <-done; err != nil {
+				t.Errorf("jobs service exited with error: %v", err)
+			}
+		})
 	}
 	srv := httptest.NewServer(app.Handler())
 	t.Cleanup(srv.Close)
@@ -111,7 +145,7 @@ func newEnvWith(t *testing.T, extra map[string]string) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, server: srv, router: router, admin: app.Admin(), tokens: map[string]string{}}
+	e := &env{t: t, server: srv, router: router, admin: app.Admin(), pool: pool, mail: fake, tokens: map[string]string{}}
 	for _, name := range []string{"alice", "bob"} {
 		e.tokens[name+"-token"] = e.signIn(name + "@example.com")
 	}

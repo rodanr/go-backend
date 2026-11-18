@@ -230,6 +230,86 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) error {
 	return err
 }
 
+const deleteExpiredAccessTokens = `-- name: DeleteExpiredAccessTokens :execrows
+
+DELETE FROM access_tokens WHERE token_hash IN (
+    SELECT x.token_hash FROM access_tokens x WHERE x.expires_at < $1 LIMIT $2)
+`
+
+// ---------------------------------------------------------------- cleanup
+func (q *Queries) DeleteExpiredAccessTokens(ctx context.Context, cutoff time.Time, batch int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredAccessTokens, cutoff, batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteExpiredEmailTokens = `-- name: DeleteExpiredEmailTokens :execrows
+DELETE FROM email_tokens WHERE token_hash IN (
+    SELECT x.token_hash FROM email_tokens x WHERE x.expires_at < $1 LIMIT $2)
+`
+
+func (q *Queries) DeleteExpiredEmailTokens(ctx context.Context, cutoff time.Time, batch int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredEmailTokens, cutoff, batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteExpiredInvites = `-- name: DeleteExpiredInvites :execrows
+DELETE FROM invites WHERE code_hash IN (
+    SELECT x.code_hash FROM invites x WHERE x.expires_at < $1 LIMIT $2)
+`
+
+func (q *Queries) DeleteExpiredInvites(ctx context.Context, cutoff time.Time, batch int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredInvites, cutoff, batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteExpiredRefreshTokens = `-- name: DeleteExpiredRefreshTokens :execrows
+DELETE FROM refresh_tokens WHERE token_hash IN (
+    SELECT x.token_hash FROM refresh_tokens x WHERE x.expires_at < $1 LIMIT $2)
+`
+
+func (q *Queries) DeleteExpiredRefreshTokens(ctx context.Context, cutoff time.Time, batch int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredRefreshTokens, cutoff, batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOldAuditEntries = `-- name: DeleteOldAuditEntries :execrows
+DELETE FROM auth_audit_log WHERE id IN (
+    SELECT x.id FROM auth_audit_log x WHERE x.occurred_at < $1 LIMIT $2)
+`
+
+func (q *Queries) DeleteOldAuditEntries(ctx context.Context, cutoff time.Time, batch int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldAuditEntries, cutoff, batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteRevokedSessions = `-- name: DeleteRevokedSessions :execrows
+DELETE FROM sessions WHERE id IN (
+    SELECT x.id FROM sessions x WHERE x.revoked_at < $1 LIMIT $2)
+`
+
+func (q *Queries) DeleteRevokedSessions(ctx context.Context, cutoff *time.Time, batch int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteRevokedSessions, cutoff, batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getRefreshTokenState = `-- name: GetRefreshTokenState :one
 SELECT session_id, used_at FROM refresh_tokens WHERE token_hash = $1
 `
@@ -311,6 +391,36 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id uuid.UUID) (User, err
 	return i, err
 }
 
+const insertAuditEntry = `-- name: InsertAuditEntry :exec
+
+INSERT INTO auth_audit_log (id, event_id, user_id, event_type, occurred_at, details)
+VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (event_id) DO NOTHING
+`
+
+type InsertAuditEntryParams struct {
+	ID         uuid.UUID
+	EventID    uuid.UUID
+	UserID     *uuid.UUID
+	EventType  string
+	OccurredAt time.Time
+	Details    []byte
+}
+
+// ------------------------------------------------------------ audit log
+// Idempotent: events are delivered at least once, event_id is unique.
+func (q *Queries) InsertAuditEntry(ctx context.Context, arg InsertAuditEntryParams) error {
+	_, err := q.db.Exec(ctx, insertAuditEntry,
+		arg.ID,
+		arg.EventID,
+		arg.UserID,
+		arg.EventType,
+		arg.OccurredAt,
+		arg.Details,
+	)
+	return err
+}
+
 const invalidateEmailTokens = `-- name: InvalidateEmailTokens :exec
 UPDATE email_tokens SET used_at = $1
 WHERE user_id = $2 AND purpose = $3 AND used_at IS NULL
@@ -325,6 +435,38 @@ type InvalidateEmailTokensParams struct {
 func (q *Queries) InvalidateEmailTokens(ctx context.Context, arg InvalidateEmailTokensParams) error {
 	_, err := q.db.Exec(ctx, invalidateEmailTokens, arg.Now, arg.UserID, arg.Purpose)
 	return err
+}
+
+const listAuditEntries = `-- name: ListAuditEntries :many
+SELECT id, event_id, user_id, event_type, occurred_at, recorded_at, details FROM auth_audit_log WHERE user_id = $1 ORDER BY occurred_at DESC, id DESC LIMIT $2
+`
+
+func (q *Queries) ListAuditEntries(ctx context.Context, userID *uuid.UUID, rowLimit int32) ([]AuthAuditLog, error) {
+	rows, err := q.db.Query(ctx, listAuditEntries, userID, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuthAuditLog{}
+	for rows.Next() {
+		var i AuthAuditLog
+		if err := rows.Scan(
+			&i.ID,
+			&i.EventID,
+			&i.UserID,
+			&i.EventType,
+			&i.OccurredAt,
+			&i.RecordedAt,
+			&i.Details,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const revokeSession = `-- name: RevokeSession :exec

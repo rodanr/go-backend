@@ -6,26 +6,48 @@ import (
 	"log/slog"
 
 	identityapp "example.com/go-backend/internal/identity/app"
-	"example.com/go-backend/internal/platform/errs"
+	"example.com/go-backend/internal/integrations/smtp"
+	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/config"
+	"example.com/go-backend/internal/platform/mail"
 )
 
-// devMailer prints outgoing email to the log so the signup and password-reset
-// flows work locally without an email provider. It includes tokens, so it is only
-// ever used when APP_ENV=development.
-type devMailer struct{ log *slog.Logger }
+// identityMailer adapts the mail queue to the port the identity module declares.
+type identityMailer struct{ q *mail.Queue }
 
-func (m devMailer) Send(ctx context.Context, msg identityapp.Message) error {
-	m.log.InfoContext(ctx, "email (development only, not sent)", "to", msg.To, "subject", msg.Subject, "text", msg.Text)
+func (m identityMailer) Send(ctx context.Context, msg identityapp.Message) error {
+	return m.q.Send(ctx, mail.Message{To: msg.To, Subject: msg.Subject, Text: msg.Text})
+}
+
+// newSender picks the delivery adapter: SMTP when configured, a log-only sender
+// in development, and a failing sender in production (jobs retry until an
+// operator configures SMTP, rather than silently dropping mail).
+func newSender(cfg config.Config, log *slog.Logger, clk clock.Clock) mail.Sender {
+	switch {
+	case cfg.SMTPAddr != "":
+		return smtp.New(smtp.Config{
+			Addr: cfg.SMTPAddr, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
+			From: cfg.SMTPFrom, RequireTLS: cfg.SMTPRequireTLS,
+		}, clk)
+	case !cfg.IsProduction():
+		return devSender{log: log}
+	default:
+		return unconfiguredSender{}
+	}
+}
+
+// devSender prints email to the log so the signup and password-reset flows work
+// locally without a mail server. It includes tokens, so it is used only when
+// APP_ENV=development.
+type devSender struct{ log *slog.Logger }
+
+func (s devSender) Send(ctx context.Context, m mail.Message) error {
+	s.log.InfoContext(ctx, "email (development only, not sent)", "to", m.To, "subject", m.Subject, "text", m.Text)
 	return nil
 }
 
-// unconfiguredMailer is the production default until a real mail adapter is
-// wired (the SMTP adapter arrives with the jobs step). Sending fails closed: the
-// identity use cases log the failure and carry on, and tokens never reach logs.
-type unconfiguredMailer struct{}
+var errNoSMTP = errors.New("SMTP is not configured: set SMTP_ADDR and SMTP_FROM")
 
-func (unconfiguredMailer) Send(context.Context, identityapp.Message) error {
-	return errs.Wrap(errs.ErrUnavailable, errMailNotConfigured)
-}
+type unconfiguredSender struct{}
 
-var errMailNotConfigured = errors.New("no mail adapter is configured")
+func (unconfiguredSender) Send(context.Context, mail.Message) error { return errNoSMTP }

@@ -12,3 +12,4 @@ Architecture Decision Records in a short [MADR](https://adr.github.io/madr/) for
 | [0006](0006-stdlib-servemux-and-slog.md) | Standard-library ServeMux and slog | accepted |
 | [0007](0007-first-party-auth.md) | First-party opaque-token auth | accepted (built, review pending) |
 | [0008](0008-foundations-only-and-extensions.md) | Foundations only; everything else is an extension recipe | accepted |
+| [0009](0009-jobs-events-and-mail.md) | River jobs, transactional event delivery, queued mail, webhooks | accepted |

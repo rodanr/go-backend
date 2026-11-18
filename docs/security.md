@@ -21,9 +21,14 @@
 - **Signup** is invite-only by default (`SIGNUP_MODE`); an invitation is bound to one address, single use, and consumed in the same transaction as the account.
 - Operator actions are available only through `app admin`, never over HTTP; passwords are read from stdin.
 
-Known limits: the rate limiter is per process; outgoing email is logged in development and fails closed in production until the SMTP adapter lands; no MFA; no auth audit log subscriber yet (events are recorded and published, the subscriber arrives with the jobs step).
+Known limits: the rate limiter is per process; no MFA; queued email jobs briefly hold single-use tokens in the database (ADR 0009); the audit log is written by an event subscriber, so entries appear moments after the action, not inside the request.
 
 **Before a project stores real users' data, get the auth code externally reviewed.** The module ships with a dedicated test suite, which is not a substitute.
+
+## Webhooks and mail
+
+- Webhooks: signature verified over the raw body before anything is recorded; a missing and a wrong signature are indistinguishable; bodies are size-limited; duplicate deliveries are acknowledged and processed once; no payloads are stored; the signature secret is never logged.
+- Email: recipients and subjects are validated against header injection before queueing and again before sending; SMTP credentials are only sent over TLS; `SMTP_REQUIRE_TLS` must be true in production; the whole SMTP conversation has a deadline.
 
 ## Reporting
 

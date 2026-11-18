@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
+	"net/mail"
 	"net/url"
 	"os"
 	"strings"
@@ -71,10 +73,22 @@ type Config struct {
 	// AuthRateLimit is the number of requests per minute one client IP may make
 	// to /v1/auth/*. The limiter is in memory and per process.
 	AuthRateLimit int `env:"AUTH_RATE_LIMIT" envDefault:"20"`
+
+	// JobWorkers is how many background jobs this process runs at once (worker
+	// and all roles).
+	JobWorkers int `env:"JOB_WORKERS" envDefault:"5"`
+
+	// SMTP delivery. Leave SMTPAddr empty in development to log email instead of
+	// sending it (or point it at Mailpit, localhost:1025).
+	SMTPAddr       string `env:"SMTP_ADDR"`
+	SMTPUsername   string `env:"SMTP_USERNAME"`
+	SMTPPassword   string `env:"SMTP_PASSWORD"`
+	SMTPFrom       string `env:"SMTP_FROM"`
+	SMTPRequireTLS bool   `env:"SMTP_REQUIRE_TLS" envDefault:"false"`
 }
 
 // secretVars lists variables that may also be supplied as <NAME>_FILE.
-var secretVars = []string{"DATABASE_URL", "DATABASE_DIRECT_URL", "MIGRATE_DATABASE_URL"}
+var secretVars = []string{"DATABASE_URL", "DATABASE_DIRECT_URL", "MIGRATE_DATABASE_URL", "SMTP_PASSWORD"}
 
 // Load reads configuration from the process environment.
 func Load() (Config, error) {
@@ -130,6 +144,23 @@ func (c Config) Validate() error {
 	if c.ShutdownGrace <= 0 {
 		errs = append(errs, errors.New("SHUTDOWN_GRACE must be positive"))
 	}
+	if c.JobWorkers < 1 {
+		errs = append(errs, errors.New("JOB_WORKERS must be at least 1"))
+	}
+	if c.SMTPAddr != "" {
+		if _, _, err := net.SplitHostPort(c.SMTPAddr); err != nil {
+			errs = append(errs, errors.New("SMTP_ADDR must be host:port"))
+		}
+		if _, err := mail.ParseAddress(c.SMTPFrom); err != nil {
+			errs = append(errs, errors.New("SMTP_FROM must be a valid email address when SMTP_ADDR is set"))
+		}
+		if c.IsProduction() && !c.SMTPRequireTLS {
+			errs = append(errs, errors.New("SMTP_REQUIRE_TLS must be true in production"))
+		}
+		if c.SMTPUsername != "" && c.SMTPPassword == "" {
+			errs = append(errs, errors.New("SMTP_PASSWORD is required with SMTP_USERNAME"))
+		}
+	}
 	if c.AuthRateLimit < 1 {
 		errs = append(errs, errors.New("AUTH_RATE_LIMIT must be at least 1"))
 	}
@@ -180,6 +211,9 @@ func (c Config) LogValue() slog.Value {
 		slog.String("trusted_proxy_header", c.TrustedProxyHeader),
 		slog.String("signup_mode", c.SignupMode),
 		slog.Int("auth_rate_limit", c.AuthRateLimit),
+		slog.Int("job_workers", c.JobWorkers),
+		slog.String("smtp_addr", c.SMTPAddr),
+		slog.Bool("smtp_require_tls", c.SMTPRequireTLS),
 	)
 }
 

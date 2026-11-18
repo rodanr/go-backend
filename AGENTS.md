@@ -20,7 +20,7 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 1. **Spec first.** Change `api/` or `*.sql`, then regenerate (`make gen`), then fix the compile errors. Never edit `internal/gen/**` (a hook blocks it).
 2. **One module shape:** `internal/<m>` (domain), `<m>/events`, `<m>/app`, `<m>/postgres`, `<m>/httpapi`. Dependencies point inward; `internal/archtest` fails the build on a wrong import and says how to fix it.
 3. **Writes go through `Store.Update` / `Store.Create`** so locking, saving and event publishing cannot be forgotten. `pg.InTx` only when one transaction spans several aggregates.
-4. **Side effects (email, third-party calls) are jobs or events, never inline** and never inside a transaction closure.
+4. **Side effects (email, third-party calls) are jobs or events, never inline** and never inside a transaction closure. Job args are ids only (exceptions: event envelopes, queued email; ADR 0009). Event subscribers and job workers must be idempotent.
 5. **Business rules live in domain methods**, not in handlers, SQL or `app`. `app` orchestrates; it does not decide.
 6. **Errors:** return `*errs.Error` kinds from domain/app; only `platform/httpx` maps them to HTTP. Wrap once with context (`fmt.Errorf("load note: %w", err)`); log or return, never both.
 7. **No mocks of our own code.** Test against real Postgres (`testutil.NewDB`); fakes only for third parties.

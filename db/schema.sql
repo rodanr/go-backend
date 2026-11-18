@@ -25,6 +25,43 @@ SET row_security = off;
 CREATE SCHEMA app;
 
 
+--
+-- Name: river_job_state; Type: TYPE; Schema: app; Owner: -
+--
+
+CREATE TYPE app.river_job_state AS ENUM (
+    'available',
+    'cancelled',
+    'completed',
+    'discarded',
+    'pending',
+    'retryable',
+    'running',
+    'scheduled'
+);
+
+
+--
+-- Name: river_job_state_in_bitmask(bit, app.river_job_state); Type: FUNCTION; Schema: app; Owner: -
+--
+
+CREATE FUNCTION app.river_job_state_in_bitmask(bitmask bit, state app.river_job_state) RETURNS boolean
+    LANGUAGE sql IMMUTABLE
+    AS $$
+    SELECT CASE state
+        WHEN 'available' THEN get_bit(bitmask, 7)
+        WHEN 'cancelled' THEN get_bit(bitmask, 6)
+        WHEN 'completed' THEN get_bit(bitmask, 5)
+        WHEN 'discarded' THEN get_bit(bitmask, 4)
+        WHEN 'pending'   THEN get_bit(bitmask, 3)
+        WHEN 'retryable' THEN get_bit(bitmask, 2)
+        WHEN 'running'   THEN get_bit(bitmask, 1)
+        WHEN 'scheduled' THEN get_bit(bitmask, 0)
+        ELSE 0
+    END = 1;
+$$;
+
+
 SET default_tablespace = '';
 
 SET default_table_access_method = heap;
@@ -47,6 +84,28 @@ CREATE TABLE app.access_tokens (
 --
 
 COMMENT ON TABLE app.access_tokens IS 'Short-lived bearer tokens (SHA-256 hashes only).';
+
+
+--
+-- Name: auth_audit_log; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.auth_audit_log (
+    id uuid NOT NULL,
+    event_id uuid NOT NULL,
+    user_id uuid,
+    event_type text NOT NULL,
+    occurred_at timestamp with time zone NOT NULL,
+    recorded_at timestamp with time zone DEFAULT now() NOT NULL,
+    details jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+
+--
+-- Name: TABLE auth_audit_log; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON TABLE app.auth_audit_log IS 'Append-only log of account security events (sign-ins, failures, password changes).';
 
 
 --
@@ -169,6 +228,128 @@ COMMENT ON TABLE app.refresh_tokens IS 'Single-use rotating refresh tokens; reus
 
 
 --
+-- Name: river_job; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.river_job (
+    id bigint NOT NULL,
+    state app.river_job_state DEFAULT 'available'::app.river_job_state NOT NULL,
+    attempt smallint DEFAULT 0 NOT NULL,
+    max_attempts smallint DEFAULT 25 NOT NULL,
+    attempted_at timestamp with time zone,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    finalized_at timestamp with time zone,
+    scheduled_at timestamp with time zone DEFAULT now() NOT NULL,
+    priority smallint DEFAULT 1 NOT NULL,
+    args jsonb NOT NULL,
+    attempted_by text[],
+    errors jsonb[],
+    kind text NOT NULL,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    queue text DEFAULT 'default'::text NOT NULL,
+    tags character varying(255)[] DEFAULT '{}'::character varying[] NOT NULL,
+    unique_key bytea,
+    unique_states bit(8),
+    CONSTRAINT finalized_or_finalized_at_null CHECK ((((finalized_at IS NULL) AND (state <> ALL (ARRAY['cancelled'::app.river_job_state, 'completed'::app.river_job_state, 'discarded'::app.river_job_state]))) OR ((finalized_at IS NOT NULL) AND (state = ANY (ARRAY['cancelled'::app.river_job_state, 'completed'::app.river_job_state, 'discarded'::app.river_job_state]))))),
+    CONSTRAINT kind_length CHECK (((char_length(kind) > 0) AND (char_length(kind) < 128))),
+    CONSTRAINT max_attempts_is_positive CHECK ((max_attempts > 0)),
+    CONSTRAINT priority_in_range CHECK (((priority >= 1) AND (priority <= 4))),
+    CONSTRAINT queue_length CHECK (((char_length(queue) > 0) AND (char_length(queue) < 128)))
+);
+
+
+--
+-- Name: river_job_id_seq; Type: SEQUENCE; Schema: app; Owner: -
+--
+
+CREATE SEQUENCE app.river_job_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: river_job_id_seq; Type: SEQUENCE OWNED BY; Schema: app; Owner: -
+--
+
+ALTER SEQUENCE app.river_job_id_seq OWNED BY app.river_job.id;
+
+
+--
+-- Name: river_leader; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE UNLOGGED TABLE app.river_leader (
+    elected_at timestamp with time zone NOT NULL,
+    expires_at timestamp with time zone NOT NULL,
+    leader_id text NOT NULL,
+    name text DEFAULT 'default'::text NOT NULL,
+    CONSTRAINT leader_id_length CHECK (((char_length(leader_id) > 0) AND (char_length(leader_id) < 128))),
+    CONSTRAINT name_length CHECK ((name = 'default'::text))
+);
+
+
+--
+-- Name: river_migration; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.river_migration (
+    line text NOT NULL,
+    version bigint CONSTRAINT river_migration_version_not_null1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() CONSTRAINT river_migration_created_at_not_null1 NOT NULL,
+    CONSTRAINT line_length CHECK (((char_length(line) > 0) AND (char_length(line) < 128))),
+    CONSTRAINT version_gte_1 CHECK ((version >= 1))
+);
+
+
+--
+-- Name: river_notification; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.river_notification (
+    id bigint NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    payload text NOT NULL,
+    topic text NOT NULL,
+    CONSTRAINT topic_length CHECK (((length(topic) > 0) AND (length(topic) < 128)))
+);
+
+
+--
+-- Name: river_notification_id_seq; Type: SEQUENCE; Schema: app; Owner: -
+--
+
+CREATE SEQUENCE app.river_notification_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+--
+-- Name: river_notification_id_seq; Type: SEQUENCE OWNED BY; Schema: app; Owner: -
+--
+
+ALTER SEQUENCE app.river_notification_id_seq OWNED BY app.river_notification.id;
+
+
+--
+-- Name: river_queue; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.river_queue (
+    name text NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    metadata jsonb DEFAULT '{}'::jsonb NOT NULL,
+    paused_at timestamp with time zone,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP NOT NULL
+);
+
+
+--
 -- Name: sessions; Type: TABLE; Schema: app; Owner: -
 --
 
@@ -215,11 +396,63 @@ COMMENT ON TABLE app.users IS 'Accounts. Referenced by other modules'' tables as
 
 
 --
+-- Name: webhook_events; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.webhook_events (
+    provider text NOT NULL,
+    event_id text NOT NULL,
+    event_type text NOT NULL,
+    received_at timestamp with time zone DEFAULT now() NOT NULL,
+    processed_at timestamp with time zone,
+    CONSTRAINT webhook_events_event_id_check CHECK (((char_length(event_id) >= 1) AND (char_length(event_id) <= 255))),
+    CONSTRAINT webhook_events_provider_check CHECK (((char_length(provider) >= 1) AND (char_length(provider) <= 50)))
+);
+
+
+--
+-- Name: TABLE webhook_events; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON TABLE app.webhook_events IS 'Deduplication and processing state of received provider webhooks (no payloads).';
+
+
+--
+-- Name: river_job id; Type: DEFAULT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.river_job ALTER COLUMN id SET DEFAULT nextval('app.river_job_id_seq'::regclass);
+
+
+--
+-- Name: river_notification id; Type: DEFAULT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.river_notification ALTER COLUMN id SET DEFAULT nextval('app.river_notification_id_seq'::regclass);
+
+
+--
 -- Name: access_tokens access_tokens_pkey; Type: CONSTRAINT; Schema: app; Owner: -
 --
 
 ALTER TABLE ONLY app.access_tokens
     ADD CONSTRAINT access_tokens_pkey PRIMARY KEY (token_hash);
+
+
+--
+-- Name: auth_audit_log auth_audit_log_event_id_key; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.auth_audit_log
+    ADD CONSTRAINT auth_audit_log_event_id_key UNIQUE (event_id);
+
+
+--
+-- Name: auth_audit_log auth_audit_log_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.auth_audit_log
+    ADD CONSTRAINT auth_audit_log_pkey PRIMARY KEY (id);
 
 
 --
@@ -263,6 +496,46 @@ ALTER TABLE ONLY app.refresh_tokens
 
 
 --
+-- Name: river_job river_job_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.river_job
+    ADD CONSTRAINT river_job_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: river_leader river_leader_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.river_leader
+    ADD CONSTRAINT river_leader_pkey PRIMARY KEY (name);
+
+
+--
+-- Name: river_migration river_migration_pkey1; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.river_migration
+    ADD CONSTRAINT river_migration_pkey1 PRIMARY KEY (line, version);
+
+
+--
+-- Name: river_notification river_notification_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.river_notification
+    ADD CONSTRAINT river_notification_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: river_queue river_queue_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.river_queue
+    ADD CONSTRAINT river_queue_pkey PRIMARY KEY (name);
+
+
+--
 -- Name: sessions sessions_pkey; Type: CONSTRAINT; Schema: app; Owner: -
 --
 
@@ -287,6 +560,14 @@ ALTER TABLE ONLY app.users
 
 
 --
+-- Name: webhook_events webhook_events_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.webhook_events
+    ADD CONSTRAINT webhook_events_pkey PRIMARY KEY (provider, event_id);
+
+
+--
 -- Name: access_tokens_expires_at_idx; Type: INDEX; Schema: app; Owner: -
 --
 
@@ -298,6 +579,20 @@ CREATE INDEX access_tokens_expires_at_idx ON app.access_tokens USING btree (expi
 --
 
 CREATE INDEX access_tokens_session_id_idx ON app.access_tokens USING btree (session_id);
+
+
+--
+-- Name: auth_audit_log_occurred_at_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX auth_audit_log_occurred_at_idx ON app.auth_audit_log USING btree (occurred_at);
+
+
+--
+-- Name: auth_audit_log_user_id_occurred_at_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX auth_audit_log_user_id_occurred_at_idx ON app.auth_audit_log USING btree (user_id, occurred_at DESC);
 
 
 --
@@ -350,10 +645,73 @@ CREATE INDEX refresh_tokens_session_id_idx ON app.refresh_tokens USING btree (se
 
 
 --
+-- Name: river_job_args_index; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX river_job_args_index ON app.river_job USING gin (args);
+
+
+--
+-- Name: river_job_kind; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX river_job_kind ON app.river_job USING btree (kind);
+
+
+--
+-- Name: river_job_metadata_index; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX river_job_metadata_index ON app.river_job USING gin (metadata);
+
+
+--
+-- Name: river_job_prioritized_fetching_index; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX river_job_prioritized_fetching_index ON app.river_job USING btree (state, queue, priority, scheduled_at, id);
+
+
+--
+-- Name: river_job_state_and_finalized_at_index; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX river_job_state_and_finalized_at_index ON app.river_job USING btree (state, finalized_at) WHERE (finalized_at IS NOT NULL);
+
+
+--
+-- Name: river_job_unique_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE UNIQUE INDEX river_job_unique_idx ON app.river_job USING btree (unique_key) WHERE ((unique_key IS NOT NULL) AND (unique_states IS NOT NULL) AND app.river_job_state_in_bitmask(unique_states, state));
+
+
+--
+-- Name: river_notification_created_at_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX river_notification_created_at_idx ON app.river_notification USING btree (created_at);
+
+
+--
+-- Name: river_notification_topic_id_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX river_notification_topic_id_idx ON app.river_notification USING btree (topic, id);
+
+
+--
 -- Name: sessions_user_id_idx; Type: INDEX; Schema: app; Owner: -
 --
 
 CREATE INDEX sessions_user_id_idx ON app.sessions USING btree (user_id);
+
+
+--
+-- Name: webhook_events_received_at_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX webhook_events_received_at_idx ON app.webhook_events USING btree (received_at);
 
 
 --
@@ -362,6 +720,14 @@ CREATE INDEX sessions_user_id_idx ON app.sessions USING btree (user_id);
 
 ALTER TABLE ONLY app.access_tokens
     ADD CONSTRAINT access_tokens_session_id_fkey FOREIGN KEY (session_id) REFERENCES app.sessions(id) ON DELETE CASCADE;
+
+
+--
+-- Name: auth_audit_log auth_audit_log_user_id_fkey; Type: FK CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.auth_audit_log
+    ADD CONSTRAINT auth_audit_log_user_id_fkey FOREIGN KEY (user_id) REFERENCES app.users(id) ON DELETE SET NULL;
 
 
 --

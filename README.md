@@ -2,7 +2,7 @@
 
 A minimal, production-minded template for an **API-only Go server**: modular monolith, Postgres 18, spec-first OpenAPI, free and open-source tooling only. It is the starting point for new projects, built to be extended by people and AI agents without the code turning into spaghetti.
 
-> Status: Step 1 (foundation) is in place: configuration, logging, HTTP middleware, health probes, Postgres pool and transactions, migrations, architecture tests, Docker, CI and Claude Code setup. The OpenAPI/sqlc pipeline, the `notes` reference module and auth land next; see `docs/architecture.md` for the target shape.
+> Status: foundation and the `notes` reference module are in place: configuration, logging, HTTP middleware, health probes, Postgres with transactions and migrations, the OpenAPI 3.1 + sqlc generation pipeline, contract validation and bearer authentication driven by the spec, architecture tests, Docker, CI and Claude Code setup. Next: the `identity` module (signup, signin, refresh), jobs/outbox, webhooks and email. See `docs/architecture.md`.
 
 ## Quickstart (about 5 minutes)
 
@@ -25,7 +25,9 @@ curl localhost:8080/readyz
 | `make test-unit` | Fast loop, no Docker (under a second to a few seconds) |
 | `make test` | Full suite against real Postgres, with race detector |
 | `make check` | Everything CI runs: format, vet, lint, tests, vulnerability scan, tidy |
+| `make gen` / `make gen-check` | Regenerate code from `api/` and SQL / fail if generated code is stale |
 | `make migration name=add_x` | New forward-only migration |
+| `make db-check` | Fresh Postgres 18: migrations, sqlc vet, squawk, schema snapshot |
 | `make build` / `make image` | Binary / container image (distroless, non-root, ~23 MB) |
 
 ## Layout

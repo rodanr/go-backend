@@ -45,4 +45,12 @@ Domain and app return `*errs.Error` (kind, stable code, safe message, optional f
 
 ## What exists today
 
-Platform packages, bootstrap, health, migrations, test database tooling, architecture tests. The OpenAPI/sqlc pipeline, the `notes` reference module, `identity`, events/jobs and webhooks are the next steps; this document describes their intended shape and is updated as they land.
+Platform packages, bootstrap, health, migrations, test database tooling, architecture tests, the OpenAPI/sqlc pipeline and the `notes` reference module with end-to-end tests. `identity` (auth), events/jobs (River outbox) and webhooks are next; the intended shape above is updated as they land.
+
+## Verified in the build (spikes)
+
+- OpenAPI 3.1 works end to end: redocly lint and bundle, oapi-codegen (strict server, client), kin-openapi request and response validation, including `type: [T, "null"]`. The contract validator evaluates security before parameters and body, so anonymous callers get 401 before any 400.
+- The standard-library `ServeMux` works with the generated strict server and the validator middleware; no router dependency is needed.
+- The standard-library `uuid` type round-trips through pgx and sqlc (value, pointer, NULL, array).
+- sqlc generates statically; the database analyzer is used only by `sqlc vet`. PostgreSQL 18 syntax that sqlc cannot parse yet stays out of queries.
+- River exports its migration SQL (`river migrate-get`), so it can be vendored into goose files when jobs land.

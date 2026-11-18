@@ -53,6 +53,69 @@ jobs:
       - run: make vuln
       - run: make tidy-check
 
+  gen:
+    name: gen (spec lint, generated code is current)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: make gen-check
+
+  db:
+    name: db (migrations, sqlc vet, squawk, schema snapshot)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: make db-check
+
+  contract:
+    name: contract (breaking API changes)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Compare the spec with the base branch
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BREAKING_OK: ${{ contains(github.event.pull_request.labels.*.name, 'breaking-api') }}
+        run: |
+          set -eu
+          if ! git cat-file -e "$BASE_SHA:api/openapi.yaml" 2>/dev/null; then
+            echo "Base has no API spec yet; nothing to compare."; exit 0
+          fi
+          git worktree add /tmp/base "$BASE_SHA" >/dev/null
+          (cd /tmp/base && npx --yes @redocly/cli@2.80.0 bundle api/openapi.yaml -o /tmp/base-bundled.yaml >/dev/null)
+          npx --yes @redocly/cli@2.80.0 bundle api/openapi.yaml -o /tmp/head-bundled.yaml >/dev/null
+          if go tool -modfile=tools.mod oasdiff breaking /tmp/base-bundled.yaml /tmp/head-bundled.yaml --fail-on ERR; then
+            echo "No breaking API changes."
+          elif [ "$BREAKING_OK" = "true" ]; then
+            echo "Breaking changes allowed by the breaking-api label (add an ADR)."
+          else
+            echo "Breaking API changes found. Make the change additive, or add the 'breaking-api' label and an ADR."
+            exit 1
+          fi
+
   image:
     name: image (build and smoke)
     runs-on: ubuntu-24.04
@@ -128,7 +191,7 @@ jobs:
   # which fails if any job above failed or was cancelled.
   ci-ok:
     if: always()
-    needs: [go, image, secrets, commits, rename-smoke]
+    needs: [go, gen, db, contract, image, secrets, commits, rename-smoke]
     runs-on: ubuntu-24.04
     steps:
       - name: All required jobs passed

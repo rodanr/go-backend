@@ -9,7 +9,7 @@ APIs and database access should be generated from one source of truth so drift i
 
 ## Decision
 
-`api/openapi.yaml` is hand-written and authoritative; oapi-codegen generates the strict server interface and models into `internal/gen/api`. SQL is written by hand per module and sqlc generates typed code into `internal/gen/db/<m>`. Generated code is committed and never edited. Request validation uses the spec itself. The OpenAPI version (3.0.3 vs 3.1) is decided by a spike in Step 2.
+`api/openapi.yaml` is hand-written and authoritative; oapi-codegen generates the strict server interface and models into `internal/gen/api`. SQL is written by hand per module and sqlc generates typed code into `internal/gen/db/<m>`. Generated code is committed and never edited. Request validation uses the spec itself. OpenAPI 3.1 is used: the Step 2 spike showed redocly, oapi-codegen v2.8, kin-openapi and the validator all handle it, including nullable types as `type: [T, "null"]`. Responses are validated against the spec in end-to-end tests with `IncludeResponseStatus` enabled, because kin-openapi otherwise ignores undeclared status codes.
 
 ## Consequences
 

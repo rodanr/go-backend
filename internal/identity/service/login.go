@@ -1,9 +1,11 @@
-package identity
+package service
 
 import (
 	"context"
 	"errors"
 	"time"
+
+	"example.com/go-backend/internal/identity"
 
 	"example.com/go-backend/internal/identity/events"
 	"example.com/go-backend/internal/platform/errs"
@@ -41,19 +43,19 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Session, error) {
 	}
 	if !allowed {
 		s.hasher.DummyVerify(ctx, in.Password)
-		return Session{}, ErrInvalidCredentials
+		return Session{}, identity.ErrInvalidCredentials
 	}
 
-	email, err := ParseEmail(in.Email)
+	email, err := identity.ParseEmail(in.Email)
 	if err != nil {
 		s.hasher.DummyVerify(ctx, in.Password)
-		return Session{}, ErrInvalidCredentials
+		return Session{}, identity.ErrInvalidCredentials
 	}
 
 	user, err := s.repo.FindByEmail(ctx, email)
 	if errors.Is(err, errs.ErrNotFound) || errs.Is(err, errs.CodeNotFound) {
 		s.hasher.DummyVerify(ctx, in.Password)
-		return Session{}, ErrInvalidCredentials
+		return Session{}, identity.ErrInvalidCredentials
 	}
 	if err != nil {
 		return Session{}, err
@@ -63,7 +65,7 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Session, error) {
 	if !user.CanAttemptLogin(now) {
 		// Inside a backoff window: spend the time, change nothing, say nothing new.
 		s.hasher.DummyVerify(ctx, in.Password)
-		return Session{}, ErrInvalidCredentials
+		return Session{}, identity.ErrInvalidCredentials
 	}
 
 	ok, needsRehash, err := s.hasher.Verify(ctx, in.Password, user.PasswordHash)
@@ -92,13 +94,13 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Session, error) {
 	// either all happen or none does.
 	sessionID := ids.New()
 	verifiedHash := user.PasswordHash
-	err = s.repo.InTx(ctx, func(tx Repository) error {
-		if _, err := tx.Update(ctx, user.ID, func(u *User) ([]events.Event, error) {
+	err = s.repo.InTx(ctx, func(tx identity.Repository) error {
+		if _, err := tx.Update(ctx, user.ID, func(u *identity.User) ([]events.Event, error) {
 			// Re-check under the row lock. A password change or reset that committed
 			// since we verified would have ended every session; creating one now from
 			// the old credential would defeat that.
 			if u.PasswordHash != verifiedHash || !u.CanAttemptLogin(now) {
-				return nil, ErrInvalidCredentials
+				return nil, identity.ErrInvalidCredentials
 			}
 			u.RecordSuccessfulLogin(now)
 			if newHash != "" {
@@ -120,11 +122,11 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Session, error) {
 // failure counts even though the request is rejected.
 func (s *Service) failLogin(ctx context.Context, userID ids.ID) error {
 	now := s.clock.Now()
-	if _, err := s.repo.Update(ctx, userID, func(u *User) ([]events.Event, error) {
+	if _, err := s.repo.Update(ctx, userID, func(u *identity.User) ([]events.Event, error) {
 		u.RecordFailedLogin(now)
 		return []events.Event{events.LoginFailedV1{UserID: u.ID, Failures: u.FailedLogins, At: now}}, nil
 	}); err != nil {
 		return err
 	}
-	return ErrInvalidCredentials
+	return identity.ErrInvalidCredentials
 }

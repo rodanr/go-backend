@@ -1,7 +1,9 @@
-package identity
+package service
 
 import (
 	"context"
+
+	"example.com/go-backend/internal/identity"
 
 	"example.com/go-backend/internal/identity/events"
 	"example.com/go-backend/internal/platform/token"
@@ -20,12 +22,12 @@ type VerifyEmailInput struct {
 // the password chosen at signup. A wrong password does not use up the token.
 func (s *Service) VerifyEmail(ctx context.Context, in VerifyEmailInput) error {
 	if !token.WellFormed(in.Token, prefixEmail) {
-		return ErrInvalidToken
+		return identity.ErrInvalidToken
 	}
 	now := s.clock.Now()
 	hash := token.Hash(in.Token)
 
-	userID, err := s.repo.PeekEmailToken(ctx, hash, PurposeVerifyEmail, now)
+	userID, err := s.repo.PeekEmailToken(ctx, hash, identity.PurposeVerifyEmail, now)
 	if err != nil {
 		return err
 	}
@@ -38,15 +40,15 @@ func (s *Service) VerifyEmail(ctx context.Context, in VerifyEmailInput) error {
 		return err
 	}
 	if !ok {
-		return ErrPasswordMismatch
+		return identity.ErrPasswordMismatch
 	}
 
-	return s.repo.InTx(ctx, func(tx Repository) error {
-		userID, err := tx.ConsumeEmailToken(ctx, hash, PurposeVerifyEmail, now)
+	return s.repo.InTx(ctx, func(tx identity.Repository) error {
+		userID, err := tx.ConsumeEmailToken(ctx, hash, identity.PurposeVerifyEmail, now)
 		if err != nil {
 			return err
 		}
-		_, err = tx.Update(ctx, userID, func(u *User) ([]events.Event, error) {
+		_, err = tx.Update(ctx, userID, func(u *identity.User) ([]events.Event, error) {
 			if !u.VerifyEmail(now) {
 				return nil, nil // already verified: nothing happened, nothing to publish
 			}

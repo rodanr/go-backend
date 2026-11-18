@@ -1,8 +1,10 @@
-package identity
+package service
 
 import (
 	"context"
 	"time"
+
+	"example.com/go-backend/internal/identity"
 
 	"example.com/go-backend/internal/identity/events"
 	"example.com/go-backend/internal/platform/ids"
@@ -15,7 +17,7 @@ import (
 // CreateInvite issues a single-use invitation for an address and returns the
 // plaintext code, which is shown once and never stored.
 func (s *Service) CreateInvite(ctx context.Context, rawEmail string) (code string, expires time.Time, err error) {
-	email, err := ParseEmail(rawEmail)
+	email, err := identity.ParseEmail(rawEmail)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -33,11 +35,11 @@ func (s *Service) CreateInvite(ctx context.Context, rawEmail string) (code strin
 
 // CreateUser creates a verified account directly, bypassing signup rules.
 func (s *Service) CreateUser(ctx context.Context, rawEmail, plainPassword string) (ids.ID, error) {
-	email, err := ParseEmail(rawEmail)
+	email, err := identity.ParseEmail(rawEmail)
 	if err != nil {
 		return ids.Nil(), err
 	}
-	if err := ValidatePassword(plainPassword, email); err != nil {
+	if err := identity.ValidatePassword(plainPassword, email); err != nil {
 		return ids.Nil(), err
 	}
 	hash, err := s.hasher.Hash(ctx, plainPassword)
@@ -45,7 +47,7 @@ func (s *Service) CreateUser(ctx context.Context, rawEmail, plainPassword string
 		return ids.Nil(), err
 	}
 	now := s.clock.Now()
-	user := NewUser(ids.New(), email, hash, true, now)
+	user := identity.NewUser(ids.New(), email, hash, true, now)
 	registered := events.UserRegisteredV1{UserID: user.ID, Email: email.String(), At: now}
 	if err := s.repo.Create(ctx, user, registered); err != nil {
 		return ids.Nil(), err
@@ -55,7 +57,7 @@ func (s *Service) CreateUser(ctx context.Context, rawEmail, plainPassword string
 
 // RevokeSessionsOf ends every session of the account with this address.
 func (s *Service) RevokeSessionsOf(ctx context.Context, rawEmail string) error {
-	email, err := ParseEmail(rawEmail)
+	email, err := identity.ParseEmail(rawEmail)
 	if err != nil {
 		return err
 	}

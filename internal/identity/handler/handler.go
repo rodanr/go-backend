@@ -10,22 +10,22 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"example.com/go-backend/internal/gen/api"
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/service"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/errs"
 )
 
 // Handler implements the identity operations of api.StrictServerInterface.
 type Handler struct {
-	svc *identity.Service
+	svc *service.Service
 }
 
 // New returns a Handler.
-func New(svc *identity.Service) *Handler { return &Handler{svc: svc} }
+func New(svc *service.Service) *Handler { return &Handler{svc: svc} }
 
 // Signup implements POST /v1/auth/signup.
 func (h *Handler) Signup(ctx context.Context, req api.SignupRequestObject) (api.SignupResponseObject, error) {
-	err := h.svc.Signup(ctx, identity.SignupInput{
+	err := h.svc.Signup(ctx, service.SignupInput{
 		Email: string(req.Body.Email), Password: deref(req.Body.Password), InviteCode: deref(req.Body.InviteCode),
 	})
 	if err != nil {
@@ -36,7 +36,7 @@ func (h *Handler) Signup(ctx context.Context, req api.SignupRequestObject) (api.
 
 // Login implements POST /v1/auth/login.
 func (h *Handler) Login(ctx context.Context, req api.LoginRequestObject) (api.LoginResponseObject, error) {
-	sess, err := h.svc.Login(ctx, identity.LoginInput{Email: req.Body.Email, Password: deref(req.Body.Password)})
+	sess, err := h.svc.Login(ctx, service.LoginInput{Email: req.Body.Email, Password: deref(req.Body.Password)})
 	if err != nil {
 		return nil, err
 	}
@@ -82,7 +82,7 @@ func (h *Handler) ChangePassword(ctx context.Context, req api.ChangePasswordRequ
 	if err != nil {
 		return nil, err
 	}
-	err = h.svc.ChangePassword(ctx, user, identity.ChangePasswordInput{
+	err = h.svc.ChangePassword(ctx, user, service.ChangePasswordInput{
 		CurrentPassword: deref(req.Body.CurrentPassword), NewPassword: deref(req.Body.NewPassword),
 	})
 	if err != nil {
@@ -101,7 +101,7 @@ func (h *Handler) RequestPasswordReset(ctx context.Context, req api.RequestPassw
 
 // ConfirmPasswordReset implements POST /v1/auth/password-reset/confirm.
 func (h *Handler) ConfirmPasswordReset(ctx context.Context, req api.ConfirmPasswordResetRequestObject) (api.ConfirmPasswordResetResponseObject, error) {
-	err := h.svc.ConfirmPasswordReset(ctx, identity.ConfirmPasswordResetInput{Token: req.Body.Token, NewPassword: deref(req.Body.NewPassword)})
+	err := h.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: req.Body.Token, NewPassword: deref(req.Body.NewPassword)})
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,7 @@ func (h *Handler) ConfirmPasswordReset(ctx context.Context, req api.ConfirmPassw
 
 // VerifyEmail implements POST /v1/auth/verify-email.
 func (h *Handler) VerifyEmail(ctx context.Context, req api.VerifyEmailRequestObject) (api.VerifyEmailResponseObject, error) {
-	if err := h.svc.VerifyEmail(ctx, identity.VerifyEmailInput{Token: req.Body.Token, Password: deref(req.Body.Password)}); err != nil {
+	if err := h.svc.VerifyEmail(ctx, service.VerifyEmailInput{Token: req.Body.Token, Password: deref(req.Body.Password)}); err != nil {
 		return nil, err
 	}
 	return api.VerifyEmail204Response{}, nil
@@ -131,7 +131,7 @@ func (h *Handler) GetMe(ctx context.Context, _ api.GetMeRequestObject) (api.GetM
 	}, nil
 }
 
-func toTokenPair(s identity.Session) api.TokenPair {
+func toTokenPair(s service.Session) api.TokenPair {
 	return api.TokenPair{
 		TokenType:   api.Bearer,
 		AccessToken: s.AccessToken, AccessExpiresAt: s.AccessExpires,

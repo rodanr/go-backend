@@ -117,12 +117,3 @@ func (u *User) ChangePassword(newHash string, now time.Time) {
 func (u *User) UpgradeHash(newHash string, now time.Time) {
 	u.PasswordHash, u.UpdatedAt = newHash, now
 }
-
-// EmailPurpose says what an email token may be used for.
-type EmailPurpose string
-
-// Email token purposes (stored as text with a CHECK constraint).
-const (
-	PurposeVerifyEmail   EmailPurpose = "verify_email"
-	PurposeResetPassword EmailPurpose = "reset_password"
-)

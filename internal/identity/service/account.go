@@ -1,7 +1,9 @@
-package identity
+package service
 
 import (
 	"time"
+
+	"example.com/go-backend/internal/identity"
 
 	"example.com/go-backend/internal/platform/ids"
 )
@@ -15,6 +17,6 @@ type Account struct {
 	CreatedAt     time.Time
 }
 
-func accountOf(u *User) Account {
+func accountOf(u *identity.User) Account {
 	return Account{ID: u.ID, Email: u.Email.String(), EmailVerified: u.Verified(), CreatedAt: u.CreatedAt}
 }

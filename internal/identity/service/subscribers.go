@@ -1,8 +1,10 @@
-package identity
+package service
 
 import (
 	"context"
 	"encoding/json"
+
+	"example.com/go-backend/internal/identity"
 
 	idevents "example.com/go-backend/internal/identity/events"
 	"example.com/go-backend/internal/platform/events"
@@ -48,7 +50,7 @@ func (s *Service) audit(ctx context.Context, env events.Envelope, userID ids.ID,
 			return jobs.Cancel(err)
 		}
 	}
-	return s.repo.RecordAudit(ctx, AuditEntry{
+	return s.repo.RecordAudit(ctx, identity.AuditEntry{
 		EventID: env.ID, UserID: &userID, EventType: env.Type, OccurredAt: env.OccurredAt, Details: raw,
 	})
 }

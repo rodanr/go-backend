@@ -1,8 +1,10 @@
-package identity
+package service
 
 import (
 	"context"
 	"time"
+
+	"example.com/go-backend/internal/identity"
 
 	"example.com/go-backend/internal/platform/jobs"
 )
@@ -26,7 +28,7 @@ type cleanupWorker struct{ svc *Service }
 
 func (w cleanupWorker) Work(ctx context.Context, _ CleanupArgs) error {
 	now := w.svc.clock.Now()
-	res, err := w.svc.repo.Cleanup(ctx, CleanupCutoffs{
+	res, err := w.svc.repo.Cleanup(ctx, identity.CleanupCutoffs{
 		Tokens: now.Add(-tokenRetention), Session: now.Add(-sessionRetention), Audit: now.Add(-auditRetention),
 	})
 	if err != nil {

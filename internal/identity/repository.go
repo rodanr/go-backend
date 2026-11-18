@@ -1,67 +1,17 @@
-// Package identity is the account and session feature: registration, sign-in,
-// token refresh and password recovery.
-//
-// Everything about the feature lives under its own folder, in three layers:
-//
-//	identity/            entity (user.go) and use cases (service.go, login.go, ...)
-//	identity/repository  the Repository over Postgres (SQL, locking, row mapping)
-//	identity/handler     HTTP handlers (JSON <-> use case, nothing else)
-//	identity/events      the public event contract (other features may import it)
-//
-// Where do I write what?
-//
-//	a rule about emails, passwords, throttling -> user.go, email.go, password.go
-//	a use case / sequence of steps             -> its own file here (login.go, ...)
-//	SQL, saving, locking                       -> repository/ and identity.sql
-//	JSON/HTTP mapping                          -> handler/
-//
-// This file is the "service" layer: it orchestrates hashing, tokens and the
-// Repository, and says which events happened. The rules live in the entity. It
-// never imports net/http, SQL or generated code.
 package identity
 
 import (
 	"context"
-	"log/slog"
 	"time"
 
 	"example.com/go-backend/internal/identity/events"
-	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/ids"
-	"example.com/go-backend/internal/platform/jobs"
-	"example.com/go-backend/internal/platform/ratelimit"
 )
 
-// Config holds the tunable policy of the module.
-type Config struct {
-	// OpenSignup lets anyone register (their email must then be verified).
-	// When false, registration requires an invitation.
-	OpenSignup bool
-	// PublicURL, when set, is the base URL of the client application used to
-	// build links in emails. Without it emails contain the bare token.
-	PublicURL string
-
-	AccessTTL      time.Duration
-	RefreshTTL     time.Duration
-	VerifyEmailTTL time.Duration
-	ResetTTL       time.Duration
-	InviteTTL      time.Duration
-}
-
-// DefaultConfig returns the recommended lifetimes with invite-only signup.
-func DefaultConfig() Config {
-	return Config{
-		AccessTTL:      15 * time.Minute,
-		RefreshTTL:     30 * 24 * time.Hour,
-		VerifyEmailTTL: 24 * time.Hour,
-		ResetTTL:       time.Hour,
-		InviteTTL:      7 * 24 * time.Hour,
-	}
-}
-
-// Repository is what the service needs from storage. The service owns this
-// interface; identity/repository implements it over Postgres. Tests use the real
-// implementation, never a hand-written fake.
+// Repository is what the use cases need from storage. The entity package owns
+// this interface (the domain defines what it needs); identity/repository
+// implements it over Postgres and identity/service consumes it. Tests use the
+// real implementation, never a hand-written fake.
 //
 // Accounts are written with Create and Update. Sessions, tokens and invites are
 // not entities: each of their operations is one atomic SQL statement (for example
@@ -150,19 +100,11 @@ type CleanupCutoffs struct {
 	Audit   time.Time // audit entries older than this
 }
 
-// Service holds the identity use cases.
-type Service struct {
-	repo   Repository
-	hasher PasswordHasher
-	mailer Mailer
-	limits ratelimit.Limiter
-	jobs   *jobs.Client
-	clock  clock.Clock
-	log    *slog.Logger
-	cfg    Config
-}
+// EmailPurpose says what an email token may be used for.
+type EmailPurpose string
 
-// NewService returns a Service.
-func NewService(repo Repository, hasher PasswordHasher, mailer Mailer, limits ratelimit.Limiter, jobClient *jobs.Client, clk clock.Clock, log *slog.Logger, cfg Config) *Service {
-	return &Service{repo: repo, hasher: hasher, mailer: mailer, limits: limits, jobs: jobClient, clock: clk, log: log, cfg: cfg}
-}
+// Email token purposes (stored as text with a CHECK constraint).
+const (
+	PurposeVerifyEmail   EmailPurpose = "verify_email"
+	PurposeResetPassword EmailPurpose = "reset_password"
+)

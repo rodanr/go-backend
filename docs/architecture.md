@@ -1,43 +1,61 @@
 # Architecture
 
-A **modular monolith**: one deployable binary, business capabilities separated into modules with enforced boundaries. Postgres 18 is the only required infrastructure.
+A **modular monolith**: one deployable binary, business capabilities separated into features (modules) with enforced boundaries. Postgres 18 is the only required infrastructure.
 
-## Module shape
+## Feature shape: handler -> service -> repository
 
-Every business module has the same flat sibling packages:
+Every feature (module) is grouped under its own folder with the same layers ([ADR 0010](decisions/0010-package-by-feature-handler-service-repository.md)):
 
 ```
-internal/<m>/            domain: aggregates, value objects, read models (XView), errors, recorded events
-internal/<m>/events/     public, versioned event contract (the only thing other modules may import)
-internal/<m>/app/        use cases: one Service, one file and method per use case; ports for third parties
-internal/<m>/postgres/   concrete Store over sqlc; the only importer of internal/gen/db/<m>
-internal/<m>/httpapi/    strict-server handlers; maps DTOs to commands; the only importer of internal/gen/api
+internal/<m>/             entity (rules) and service (use cases, one file each) + the Repository interface
+internal/<m>/repository/  Repository over Postgres; the only importer of internal/gen/db/<m>
+internal/<m>/handler/     strict-server handlers; maps DTOs to use-case inputs; the only importer of internal/gen/api
+internal/<m>/events/      public, versioned event contract (the only thing other features may import)
 ```
+
+### Where do I write what?
+
+| I want to... | Layer | Write it in |
+| --- | --- | --- |
+| change the API contract | contract | `api/*.yaml`, then `make gen` |
+| add a business rule | entity | `<m>/<entity>.go` (a method) |
+| add a use case (a sequence of steps) | service | `<m>/<usecase>.go` (one file each) |
+| change SQL, saving or locking | repository | `<m>/repository/` and the `.sql` file |
+| map JSON/HTTP to a use case | handler | `<m>/handler/` |
+| call a third party | port + adapter | interface in `<m>/ports.go`, adapter in `internal/integrations/<p>` |
+| read another feature's data | interface | declared in `<m>/ports.go`, wired in bootstrap |
+| background work | job or subscriber | a root file in the feature |
+
+Quick test: if the code decides a **rule**, it is the entity; if it decides **steps**, the service; **SQL**, the repository; **JSON or HTTP**, the handler. In everyday words: Service = the use cases, Repository = the store.
 
 ```mermaid
 flowchart LR
     Client --> httpx["platform/httpx<br/>middleware, errors"]
-    httpx --> httpapi["<m>/httpapi<br/>map DTO to command"]
-    httpapi --> app["<m>/app<br/>use cases"]
-    app --> domain["<m><br/>rules (pure)"]
-    app --> store["<m>/postgres<br/>Store"]
-    store --> pg[(Postgres 18)]
-    app -. port .-> integ["integrations/*<br/>third parties"]
-    store -- "same transaction" --> outbox[(River jobs = outbox)]
+    httpx --> handler["<m>/handler<br/>map DTO to input"]
+    handler --> service["<m> service<br/>use cases"]
+    service --> entity["<m> entity<br/>rules (pure)"]
+    service --> repo["<m>/repository<br/>Postgres"]
+    repo --> pg[(Postgres 18)]
+    service -. port .-> integ["integrations/*<br/>third parties"]
+    repo -- "same transaction" --> outbox[(River jobs = outbox)]
     outbox --> worker["subscribers / workers"]
 ```
 
-Dependencies point inward. `internal/archtest` fails the build on a wrong import and prints the fix. Rules: the domain imports only the standard library, `platform/errs` and `platform/ids`; `app` never imports another module's `app` (only its `events`); `platform` never imports modules; only `cmd/` imports `bootstrap`.
+Three kinds of types never mix: database rows (`repository`), the entity (feature package) and API types (`handler`). Dependencies point inward and `internal/archtest` fails the build on a wrong import and prints the fix: the service imports no `net/http`, SQL or generated code and reaches storage through its own `Repository` interface; another feature may import only your `events`; `platform` never imports features; only `cmd/` imports `bootstrap`. It also fails on a hand-written `Repository` fake and on assigning entity fields outside the entity.
+
+### Growing
+
+A feature that passes roughly 15 files or 3,000 lines is split into sub-features (`billing/invoices`, `billing/subscriptions`), each with the same layers; extend the architecture rules to nested features when that first happens. Features talk only through events and small consumer-side interfaces, so one can later be extracted into its own service (recipe in `docs/extending.md`). Each feature has one `internal/bootstrap/wire_<m>.go`. If reads and writes genuinely diverge, add a read model inside that feature (also in `docs/extending.md`); there is no CQRS bus.
 
 ## Write path
 
-`Store.Update(ctx, id, fn)` opens a transaction (or joins one), locks the row with `SELECT … FOR NO KEY UPDATE`, rehydrates the aggregate, runs a **pure** closure (no I/O, no clock), saves, publishes the aggregate's recorded events and commits. The use case cannot forget the lock, the save or the events. A deadlock victim is retried up to three times (`pg.InTx`), which is why closures must be safe to re-run.
+`Repository.Update(ctx, id, fn)` opens a transaction (or joins one), locks the row with `SELECT … FOR NO KEY UPDATE`, loads the entity, runs a **pure** closure (no I/O, no clock) that returns the events the change caused, saves, publishes those events and commits. The use case cannot forget the lock, the save or the events. A deadlock victim is retried up to three times (`pg.InTx`), which is why closures must be safe to re-run.
 
-Cross-module writes happen through events published in the same transaction as a River job (transactional outbox), so a committed change always has its follow-up work and a rolled-back one never does.
+Cross-feature writes happen through events published in the same transaction as a River job (transactional outbox), so a committed change always has its follow-up work and a rolled-back one never does.
 
 ## Errors
 
-Domain and app return `*errs.Error` (kind, stable code, safe message, optional field errors). `platform/httpx` maps kinds to RFC 9457 problem responses in exactly one place. Unknown errors become a generic 500; the cause is logged, never returned.
+Entities and services return `*errs.Error` (kind, stable code, safe message, optional field errors). `platform/httpx` maps kinds to RFC 9457 problem responses in exactly one place. Unknown errors become a generic 500; the cause is logged, never returned.
 
 ## Operations model
 
@@ -45,7 +63,7 @@ Domain and app return `*errs.Error` (kind, stable code, safe message, optional f
 
 ## What exists today
 
-Platform packages, bootstrap, health, migrations, test database tooling, architecture tests, the OpenAPI/sqlc pipeline, the `notes` reference module, the `identity` module, River-backed jobs and the transactional event outbox, queued email with an SMTP adapter, and a generic webhook receiver, all with end-to-end tests. Still to come: `tools/newmodule`, the remaining Claude skills and agents.
+Platform packages, bootstrap, health, migrations, test database tooling, architecture tests, the OpenAPI/sqlc pipeline, the `notes` reference feature, the `identity` feature, River-backed jobs and the transactional event outbox, queued email with an SMTP adapter, a generic webhook receiver, the feature scaffolder and the Claude skills and agents, all with end-to-end tests. See `docs/platform.md` for the shared packages and `docs/request-walkthrough.md` to follow one request through the code.
 
 ## Verified in the build (spikes)
 

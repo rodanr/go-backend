@@ -8,9 +8,9 @@ allowed-tools: Bash(make gen) Bash(make test-unit) Bash(make test) Bash(make che
 
 1. **Spec first.** Edit `api/paths/<module>.yaml` and `api/schemas/`. `operationId` is `VerbNoun`. Declare every status the handler can return, including errors (`$ref: ../responses.yaml#/Problem`). Public operations set `security: []` explicitly. Evolve additively: a breaking change needs the `breaking-api` label and an ADR.
 2. `make gen`. The compile errors now list exactly what to implement (`api.StrictServerInterface`).
-3. **Domain rule?** If the endpoint changes business state, the rule goes in an aggregate method with a table-driven test first. Never in the handler or SQL.
-4. **Use case**: one new file in `internal/<m>/app/` (`<Verb>Cmd` or `<Noun>Query`); commands go through `Store.Update` (pure closure, clock read outside it).
-5. **Handler** in `internal/<m>/httpapi/`: map the request to the command and the result to the response; return errors (never write failure responses).
+3. **Business rule?** If the endpoint changes business state, the rule goes in an entity method with a table-driven test first. Never in the handler or SQL.
+4. **Use case**: one new file in `internal/<m>/` with a `Service` method `Verb(ctx, actor, [id], <Verb>Input)`; writes go through `Repository.Update` (pure closure that returns the events, clock read outside it).
+5. **Handler** in `internal/<m>/handler/`: map the request to the input and the result to the response; return errors (never write failure responses).
 6. **Test end to end** in `internal/bootstrap` through the generated client. Every response is validated against the spec, so an undeclared status or a missing field fails the test.
 7. `make check`.
 

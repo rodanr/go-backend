@@ -4,8 +4,8 @@ The template ships foundations only (ADR 0008). Each project adds what it needs,
 
 | Extension | Where it plugs in | Notes |
 | --- | --- | --- |
-| New business module | `make module name=<plural> singular=<singular>` then `docs/adding-a-module.md` | One fixed shape; archtest enforces it; templates are kept identical to `internal/notes` by a test |
-| Third-party API (Stripe, LlamaParse, ...) | Port in `<m>/app/ports.go`, adapter in `internal/integrations/<p>` with timeouts and `fake.go`, wired in `bootstrap` | Never call from inside a transaction; use a job or event |
+| New feature (module) | `make module name=<plural> singular=<singular>` then `docs/adding-a-module.md` | One fixed shape (handler -> service -> repository); archtest enforces it; templates are kept identical to `internal/notes` by a test |
+| Third-party API (Stripe, LlamaParse, ...) | Port in `<m>/ports.go`, adapter in `internal/integrations/<p>` with timeouts and `fake.go`, wired in `bootstrap` | Never call from inside a transaction; use a job or event |
 | Webhook from a provider | `platform/webhook` (built): add a `Verifier` and handlers to a `webhook.Registry`, pass it with `bootstrap.WithWebhooks` | Handlers are idempotent and re-fetch provider state; see below |
 | Durable workflows / concurrency limits | Inngest behind a `Workflows` port, or River Pro if the project accepts the cost | Not in the template; free River covers jobs and the outbox |
 | OpenTelemetry | `otelhttp` in the middleware chain, `otelpgx` on the pool, `otelriver` on the job client, `trace_id` in the slog context handler | Exporter off by default |
@@ -22,6 +22,15 @@ The template ships foundations only (ADR 0008). Each project adds what it needs,
 | Claude GitHub workflows | `anthropics/claude-code-action` for PR review | Needs a paid API key, so not included |
 
 ## Recipes
+
+### A read model inside one feature (real CQRS, only when it pays off)
+
+The template has no CQRS bus on purpose. Add a read side to **one** feature only when reads and writes genuinely diverge: a reporting query that joins several tables, a search index, a very different read shape or load. Put it in the feature: a `<m>/readmodel.go` interface of query methods the service (or a new `Reader`) uses, implemented in `<m>/repository/` with its own `.sql` file and, if needed, a table filled by an event subscriber (`events.Subscribe`, idempotent). Keep writes on `Repository.Update`; the read side never changes state. Record the reason in an ADR.
+
+### Extracting a feature into its own service
+
+Features interact only through events and small consumer-side interfaces, so a feature can be pulled out. (1) Move `internal/<m>` with its migrations and `sqlc` entry into a new repository from this template. (2) Replace each interface other features use with an HTTP/gRPC client implementing the same interface in `internal/integrations/<m>`. (3) Replace its `events` subscriptions with the event transport you choose (River on a shared database, or a broker) keeping the versioned payload types in `<m>/events`. (4) Delete the feature and its tables from the original once traffic is moved. Foreign keys to `app.users` become ids only.
+
 
 ### A webhook provider (Stripe example)
 

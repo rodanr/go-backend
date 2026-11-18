@@ -19,17 +19,18 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 ## Golden rules
 
 1. **Spec first.** Change `api/` or `*.sql`, then regenerate (`make gen`), then fix the compile errors. Never edit `internal/gen/**` (a hook blocks it).
-2. **One module shape:** `internal/<m>` (domain), `<m>/events`, `<m>/app`, `<m>/postgres`, `<m>/httpapi`. Dependencies point inward; `internal/archtest` fails the build on a wrong import and says how to fix it.
-3. **Writes go through `Store.Update` / `Store.Create`** so locking, saving and event publishing cannot be forgotten. `pg.InTx` only when one transaction spans several aggregates.
+2. **One feature shape (handler -> service -> repository):** `internal/<m>` (entity + service, one file per use case), `<m>/repository` (Postgres), `<m>/handler` (HTTP), `<m>/events` (public event contract). Dependencies point inward; `internal/archtest` fails the build on a wrong import and says how to fix it. Where do I write what: rule = entity method, steps = use-case file, SQL = repository, JSON/HTTP = handler (table in `docs/architecture.md`).
+3. **Writes go through `Repository.Update` / `Repository.Create`** so locking, saving and event publishing cannot be forgotten; the use case returns the events it caused. `InTx` / `pg.InTx` only when one transaction spans several writes.
 4. **Side effects (email, third-party calls) are jobs or events, never inline** and never inside a transaction closure. Job args are ids only (exceptions: event envelopes, queued email; ADR 0009). Event subscribers and job workers must be idempotent.
-5. **Business rules live in domain methods**, not in handlers, SQL or `app`. `app` orchestrates; it does not decide.
+5. **Business rules live in entity methods**, not in handlers, SQL or use cases. The service orchestrates; it does not decide.
 6. **Errors:** return `*errs.Error` kinds from domain/app; only `platform/httpx` maps them to HTTP. Wrap once with context (`fmt.Errorf("load note: %w", err)`); log or return, never both.
-7. **No mocks of our own code.** Test against real Postgres (`testutil.NewDB`); fakes only for third parties.
+7. **No mocks or fakes of our own code**, including a feature's `Repository` interface (archtest fails on one). Test against real Postgres (`testutil.NewDB`); fakes only for third-party boundaries.
 8. **Migrations are immutable once merged.** Add a new one. Follow `.claude/rules/migrations.md`.
 
 ## Go rules
 
-- Packages: short, lowercase, no `util`/`common`/`helpers`/`models`; no stutter (`notes.Note`, not `notes.NoteModel`).
+- Packages: short, lowercase, no `util`/`common`/`helpers`/`models`; no stutter (`notes.Note`, not `notes.NoteModel`). No `Cmd`/`Query`/`View` names: this is not CQRS (use `<Verb>Input`).
+- `internal/platform` stays small and feature-free; a new platform package needs a short ADR.
 - Interfaces belong to the consumer, are small, and exist only for third parties or cross-module reads. Accept interfaces, return concrete types.
 - `ctx` is the first parameter and is never stored in a struct.
 - Time comes from `clock.Clock`; IDs from `ids.New()`; logging is `log/slog` with `*Context` methods and snake_case keys. Never log secrets.

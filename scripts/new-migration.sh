@@ -5,7 +5,7 @@ set -eu
 
 name="${1:-}"
 if ! printf '%s' "$name" | grep -Eq '^[a-z][a-z0-9_]*$'; then
-  echo "usage: scripts/new-migration.sh <snake_case_name>   (e.g. add_notes)" >&2
+  echo "usage: scripts/new-migration.sh <snake_case_name>   (e.g. notes_add_tags: the feature first)" >&2
   exit 1
 fi
 

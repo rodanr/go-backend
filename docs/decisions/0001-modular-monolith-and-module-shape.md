@@ -1,6 +1,6 @@
 # 0001 Modular monolith with one fixed module shape
 
-- Status: accepted
+- Status: accepted; the module shape in this record is superseded by [0010](0010-package-by-feature-handler-service-repository.md) (the modular monolith itself still stands)
 - Date: 2026-11-18
 
 ## Context

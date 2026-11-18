@@ -31,7 +31,7 @@ go run ./cmd/app admin invite friend@example.com
 | `make test` | Full suite against real Postgres, with race detector |
 | `make check` | Everything CI runs: format, vet, lint, tests, vulnerability scan, tidy |
 | `make gen` / `make gen-check` | Regenerate code from `api/` and SQL / fail if generated code is stale |
-| `make module name=projects singular=project` | Scaffold a new module (preview; `apply=1` writes) |
+| `make module name=projects singular=project` | Scaffold a new feature (preview; `apply=1` writes) |
 | `make migration name=add_x` | New forward-only migration |
 | `make db-check` | Fresh Postgres 18: migrations, sqlc vet, squawk, schema snapshot |
 | `make build` / `make image` | Binary / container image (distroless, non-root, ~23 MB) |
@@ -41,17 +41,30 @@ go run ./cmd/app admin invite friend@example.com
 ```
 cmd/app/             the binary: serve | migrate | healthcheck | version
 internal/platform/   shared infrastructure (config, pg, httpx, errs, health, ...)
-internal/bootstrap/  composition root: wires everything, the only place that knows all modules
+internal/bootstrap/  composition root: one wire_<feature>.go each, the only place that knows all features
 internal/archtest/   tests that enforce the architecture (wrong imports fail the build)
 internal/testutil/   fresh migrated Postgres database per test
 migrations/          goose SQL, forward-only
 tools/rename/        turns this template into a new project
-tools/newmodule/     scaffolds a new module from the reference implementation
+tools/newmodule/     scaffolds a new feature from the reference implementation
 docs/                architecture, decisions (ADRs), operations
 .claude/             Claude Code rules, hooks, skills for agent-driven development
 ```
 
-Modules (added from Step 2) each follow one fixed shape: `internal/<m>` (domain), `events`, `app`, `postgres`, `httpapi`. See `docs/architecture.md`.
+### Where do I write what?
+
+Every feature (`internal/notes` is the reference) is handler -> service -> repository:
+
+| I want to... | Write it in |
+| --- | --- |
+| change the API contract | `api/*.yaml`, then `make gen` |
+| add a business rule | the entity: `internal/<m>/<entity>.go` (a method) |
+| add a use case (steps) | `internal/<m>/<usecase>.go` (one file each) |
+| change SQL or saving | `internal/<m>/repository/` and its `.sql` file |
+| map JSON/HTTP to a use case | `internal/<m>/handler/` |
+| call a third party | a port in `<m>/ports.go`, an adapter in `internal/integrations/<p>` |
+
+Start with `docs/README.md` (reading order) and `docs/request-walkthrough.md` (one request, file by file).
 
 ## Start a new project from this template
 

@@ -2,7 +2,7 @@
 
 | Loop | Command | Needs Docker | Use |
 | --- | --- | --- | --- |
-| Fast | `make test-unit` | no | Architecture rules, pure domain and platform tests; DB tests are skipped with `-short` |
+| Fast | `make test-unit` | no | Architecture rules, pure entity and platform tests; DB tests are skipped with `-short` |
 | Full | `make test` | yes | Everything with real Postgres and the race detector; a skipped DB test **fails** (`REQUIRE_DOCKER=1`) |
 | CI | `make check` | yes | Format, vet, lint, full tests, vulnerability scan, tidy |
 
@@ -13,7 +13,7 @@
 ## Principles
 
 - Test behaviour, not implementation; assert on error codes, not messages.
-- No mocks of our own code. Real Postgres for stores and use cases; hand-written fakes only for third parties.
+- No mocks or fakes of our own code, including a feature's `Repository` interface (the architecture test fails on one). Real Postgres for repositories and use cases; fakes only for third-party boundaries (`integrations/<p>/fake.go`, `testutil.EventRecorder` for the outbox).
 - Table-driven with `t.Parallel()`. Tests for concurrency hold a lock deterministically instead of sleeping.
 - Write the failing test first.
 
@@ -24,9 +24,9 @@
 | Editing generated code | Claude hook, deny rule, CI `gen-check` (Step 2) |
 | Spec/SQL changed without regenerating | Stop hook nudge, CI `gen-check` (Step 2) |
 | Editing a committed migration | Claude hook; CI immutability check (Step 2) |
-| Wrong layer import, cross-module import, `go` statement in business code | `internal/archtest` |
+| Wrong layer import, cross-feature import, `go` statement in business code, a `Repository` fake, entity fields assigned outside the entity | `internal/archtest` |
 | `time.Now`, `http.DefaultClient`, `fmt.Print` in business code | golangci `forbidigo` |
-| `pgtype` leaking out of `mapping.go`; mocks; zap/logrus | golangci `depguard` |
+| `pgtype` leaking out of `mapping.go`; pgx in a feature's service package; mocks; zap/logrus | golangci `depguard` |
 | Skipped DB tests reported as passing | `REQUIRE_DOCKER=1` in `make test` and CI |
 | Secrets in commits | lefthook + CI Betterleaks |
 | AI attribution or non-conventional commit | `commit-msg` hook + CI `commits` job |

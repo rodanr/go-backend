@@ -1,6 +1,6 @@
 # 0005 Store.Update write path and transactional outbox
 
-- Status: accepted
+- Status: accepted; amended by [0010](0010-package-by-feature-handler-service-repository.md): `Store.Update` is now `Repository.Update` and its closure returns the events instead of the entity recording them. Everything else stands.
 - Date: 2026-11-18
 
 ## Context

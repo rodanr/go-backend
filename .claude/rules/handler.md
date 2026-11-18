@@ -1,11 +1,13 @@
 ---
 paths:
-  - "internal/*/httpapi/**"
+  - "internal/*/handler/**"
 ---
 
-# HTTP adapter rules (`internal/<m>/httpapi`)
+# Handler rules (`internal/<m>/handler`)
 
-- Implements the generated strict-server methods. Mapping only: request DTO -> `Cmd`/`Query`, result -> response DTO. No business rules, no SQL, no `postgres` import.
+The HTTP layer. It implements the generated strict-server methods.
+
+- Mapping only: request DTO -> `<Verb>Input`, result -> response DTO. No business rules, no SQL, no `repository` import.
 - This is the only package (with `bootstrap`) that imports `internal/gen/api`.
 - Return errors; do not write responses for failures. `platform/httpx` maps `errs` kinds to RFC 9457 problems exactly once.
 - The caller's identity comes from `authctx`, set by the authentication middleware. Never parse tokens here.

@@ -23,7 +23,7 @@ Write down (and confirm with the user if anything is unclear): the entity and it
 2. Spec (`api/paths`, `api/schemas`): your operations and fields.
 3. Entity tests first (`internal/<plural>/domain/<singular>_test.go`, no Docker), watch them fail, then change the entity until they pass.
 4. Queries (`repository/<plural>.sql`), `make gen`, then `mapping.go`, `repository.go`, `publish.go` and the repository tests (real Postgres, include a concurrency test for any new write rule).
-5. Use cases (one file each in `<plural>/service`, returning the events they cause) and handlers (`handler/`, mapping only).
+5. Use cases (one file each in `<plural>/service`, returning the events they cause; background jobs or event subscribers go in an optional `<plural>/worker`) and handlers (`handler/`, mapping only).
 6. Wire it: copy `internal/bootstrap/wire_notes.go` to `wire_<plural>.go` (the service is imported as `<plural>svc`) and add the handler in `app.go` (the scaffold prints the lines). A missing operation is a compile error.
 7. An end-to-end test in `internal/bootstrap` through the generated client.
 

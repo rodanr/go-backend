@@ -1,6 +1,6 @@
 # 0012 A feature folder holds only sub-packages: the entity moves to `domain/`
 
-- Status: accepted (supersedes the "the feature root package is the entity" part of [0011](0011-layer-subpackages.md); the rest of 0011 stands)
+- Status: accepted (supersedes the "the feature root package is the entity" part of [0011](0011-layer-subpackages.md); the rest of 0011 stands; the "no `worker/` package yet" alternative is superseded by [0013](0013-worker-package.md))
 - Date: 2026-11-19
 
 ## Context

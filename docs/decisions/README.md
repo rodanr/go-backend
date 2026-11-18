@@ -16,3 +16,4 @@ Architecture Decision Records in a short [MADR](https://adr.github.io/madr/) for
 | [0010](0010-package-by-feature-handler-service-repository.md) | Package by feature: handler -> service -> repository | accepted (feature shape superseded by 0011) |
 | [0011](0011-layer-subpackages.md) | One sub-package per layer: entity, service, repository, handler | accepted (root-entity part superseded by 0012) |
 | [0012](0012-domain-folder.md) | A feature folder holds only sub-packages: the entity moves to `domain/` | accepted |
+| [0013](0013-worker-package.md) | Optional `worker/` package for job workers and event subscribers | accepted |

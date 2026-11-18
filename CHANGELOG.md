@@ -11,6 +11,7 @@ Use this log to cherry-pick later fixes. Format: [Keep a Changelog](https://keep
 - Changed: files are named by role (`get_me.go`, `subscribers.go`, `jobs.go`, `notify.go`, `password_policy.go`); `identity/service` tests are split by area (`signup_test.go`, `login_test.go`, `session_test.go`, `password_test.go`, `verify_email_test.go`, `helpers_test.go`).
 - Changed: OpenAPI tooling configs moved under `api/` (`api/redocly.yaml`, `api/codegen/server.yaml`, `api/codegen/client.yaml`); `make gen` passes them explicitly.
 - Changed: the architecture test requires `domain`, `service` and `handler` in every feature, rejects Go files in the feature folder, and checks for hand-written `Repository` fakes in non-test files too; `architecture-reviewer`, the `add-*` skills and the path-scoped rules (`domain.md` and `service.md` replace `feature.md`) describe the new layout; lint scopes the pgx ban to service packages.
+- Added: an optional `<m>/worker` package (ADR 0013) for job workers and event subscribers; identity uses it. `Cleanup` and `RecordAudit` are now service use cases and the worker only calls them; bootstrap calls `worker.Register(jobReg, evReg, svc)`.
 - Added: a "Repository map" in `README.md` and `docs/architecture.md`.
 
 ## [0.3.0]

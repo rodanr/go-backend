@@ -41,11 +41,11 @@ Features interact only through events and small consumer-side interfaces, so a f
 
 ### A new event subscriber
 
-Import the producing module's public `events` package, then in your module's `app`: `events.Subscribe(reg, "<module>.<purpose>", events.TypeX, 1, func(ctx, env, payload events.XV1) error {...})`, called from a `RegisterSubscribers` method that `bootstrap` invokes before building the job runner. Handlers must be idempotent (delivery is at least once); use the event id as the idempotency key.
+Import the producing module's public `events` package, then in the feature's `worker` package (ADR 0013): `events.Subscribe(reg, "<module>.<purpose>", events.TypeX, 1, func(ctx, env, payload events.XV1) error {...})`, called from the worker's `Register`, which `bootstrap` invokes before building the job runner. Handlers must be idempotent (delivery is at least once); use the event id as the idempotency key.
 
 ### A new background job
 
-Define args (ids only) with a stable `Kind()`, implement `jobs.Worker[Args]`, register it with `jobs.Register` (and `jobs.RegisterPeriodic` for housekeeping) in the module's `RegisterJobs`, and enqueue with `Client.InsertTx` inside the transaction that makes the job necessary.
+Define args (ids only) with a stable `Kind()`, implement `jobs.Worker[Args]`, register it with `jobs.Register` (and `jobs.RegisterPeriodic` for housekeeping) in the feature's `worker.Register` (`internal/<m>/worker`, ADR 0013), and enqueue with `Client.InsertTx` inside the transaction that makes the job necessary.
 
 ### Upgrading River
 

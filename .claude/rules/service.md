@@ -14,7 +14,7 @@ The use cases of a feature. It sits between the handler and the domain: handler 
 - Storage is reached only through `domain.Repository` (declared in `<m>/domain`). Never import `repository` or write SQL.
 - Use cases are `Verb(ctx, actor, [id], [VerbInput])`; inputs are plain structs named `<Verb>Input`, declared next to the use case. Do not use `Cmd`/`Query`/`View` names: this is not CQRS.
 - Third parties (email, payments, parsers) are reached through a small interface in `ports.go`, declared here because this package consumes it. Reading another feature's data works the same way: declare the interface here, bootstrap wires the other feature's `Service` into it.
-- Background work and event handling live here too: job workers in `jobs.go`, event subscribers in `subscribers.go`, outgoing mail helpers in `notify.go`. They must be idempotent. Never change job kinds, subscriber names or event names: queued rows depend on them.
+- What a background job or event subscriber does is a service method (`Cleanup`, `RecordAudit`, `HandlePasswordReset`); registering the workers and subscribers lives in `<m>/worker` (ADR 0013), which the service never imports. The `Args` of a job that a use case enqueues itself (`PasswordResetArgs`) stays here. Outgoing mail helpers are in `notify.go`. Idempotent, and never change job kinds, subscriber names or event names: queued rows depend on them.
 - `service.Service` repeats the package name; this is the one accepted exception to the no-stutter rule (ADR 0011). Bootstrap imports the package as `<m>svc`.
 - No goroutines, no SQL. Side effects after commit are events or jobs.
 - Service tests are in package `service_test` and run against real Postgres (`repository.New(testutil.NewDB(t), ...)`).

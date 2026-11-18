@@ -7,7 +7,8 @@ A feature folder holds only sub-packages, one per layer:
 | Folder | What lives there |
 | --- | --- |
 | `domain/` | The entity `User`, `Email` and the password policy with their rules (`user.go`, `email.go`, `password_policy.go`), domain errors and codes (`errors.go`) and the `Repository` interface with its data types (`repository.go`). Pure Go: no database, no HTTP. |
-| `service/` | The use cases, one file each (`login.go`, `signup.go`, ...), plus `service.go` (`Service`, `Config`, `New`), `ports.go` (hasher and mailer), `jobs.go` and `subscribers.go` (background work) and `notify.go` (outgoing mail). Orchestrates; decides nothing about business meaning. |
+| `service/` | The use cases, one file each (`login.go`, `signup.go`, ...), plus `service.go` (`Service`, `Config`, `New`), `ports.go` (hasher and mailer) and `notify.go` (outgoing mail). Includes the use cases that background work runs (`cleanup.go`, `audit.go`). Orchestrates; decides nothing about business meaning. |
+| `worker/` | Background entry points: the job workers and the event subscribers. They only call service use cases, like `handler` does for HTTP. |
 | `repository/` | The `domain.Repository` over Postgres: SQL (`identity.sql`), locking, row mapping. The only importer of `internal/gen/db/identity`. |
 | `handler/` | HTTP handlers: JSON <-> use case inputs, nothing else. The only importer of `internal/gen/api`. |
 | `events/` | The public event contract other features may import. |

@@ -16,4 +16,4 @@ Every feature follows the shape of `internal/notes`, the reference implementatio
 9. **Handler** (`internal/<m>/handler`): map only. Add `internal/bootstrap/wire_<m>.go` (copy `wire_notes.go`) and embed the handler in `apiHandlers` in `app.go`; a missing operation is a compile error.
 10. Add an end-to-end test through the generated client and run `make check`.
 
-If you need another feature's data, declare a small interface in `<m>/service/ports.go` and let `bootstrap` wire the other feature's `Service` into it; never import another feature's packages (except its `events`). If you deviate from a convention, write an ADR.
+Background work (a job or an event subscriber) goes in an optional `internal/<m>/worker` package that registers the worker and calls a service use case (ADR 0013; the scaffold does not generate one, see `internal/identity/worker`). If you need another feature's data, declare a small interface in `<m>/service/ports.go` and let `bootstrap` wire the other feature's `Service` into it; never import another feature's packages (except its `events`). If you deviate from a convention, write an ADR.

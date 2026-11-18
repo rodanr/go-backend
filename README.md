@@ -41,7 +41,7 @@ go run ./cmd/app admin invite friend@example.com
 ```
 api/                 OpenAPI contract and its tooling config (redocly.yaml, codegen/)
 cmd/app/             the binary: serve | migrate | healthcheck | version
-internal/<feature>/  business features, e.g. notes and identity: domain/, service/, repository/, handler/, events/ (folders only)
+internal/<feature>/  business features, e.g. notes and identity: domain/, service/, repository/, handler/, events/, optional worker/ (folders only)
 internal/platform/   shared infrastructure (config, pg, httpx, errs, health, ...)
 internal/bootstrap/  composition root: one wire_<feature>.go each, the only place that knows all features
 internal/archtest/   tests that enforce the architecture (wrong imports fail the build)
@@ -64,6 +64,7 @@ Every feature (`internal/notes` is the reference) is handler -> service -> repos
 | add a use case (steps) | `internal/<m>/service/<usecase>.go` (one file each) |
 | change SQL or saving | `internal/<m>/repository/` and its `.sql` file |
 | map JSON/HTTP to a use case | `internal/<m>/handler/` |
+| run work from a job or an event | the use case in `<m>/service`, registered in `<m>/worker` |
 | call a third party | a port in `<m>/service/ports.go`, an adapter in `internal/integrations/<p>` |
 
 Start with `docs/README.md` (reading order) and `docs/request-walkthrough.md` (one request, file by file).

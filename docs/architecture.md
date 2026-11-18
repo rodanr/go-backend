@@ -9,7 +9,7 @@ api/                 the HTTP contract (openapi.yaml, paths/, schemas/) and its 
 cmd/app/             the binary: serve | migrate | healthcheck | version
 db/                  schema.sql, the checked-in snapshot of the migrated schema
 migrations/          goose SQL, forward-only (also embedded in the binary)
-internal/<feature>/  business features: domain/, service/, repository/, handler/, events/ (folders only, plus a README)
+internal/<feature>/  business features: domain/, service/, repository/, handler/, events/, optional worker/ (folders only, plus a README)
 internal/platform/   shared technical packages, no business logic
 internal/integrations/  third-party adapters behind ports declared by features
 internal/bootstrap/  composition root: one wire_<feature>.go each; only cmd/ imports it
@@ -25,10 +25,11 @@ Every feature (module) is grouped under its own folder, one package per layer ([
 
 ```
 internal/<m>/domain/      entity: rules, value types, domain errors and the Repository interface
-internal/<m>/service/     use cases (one file each), ports for third parties, jobs and event subscribers
+internal/<m>/service/     use cases (one file each) and ports for third parties
 internal/<m>/repository/  Repository over Postgres; the only importer of internal/gen/db/<m>
 internal/<m>/handler/     strict-server handlers; maps DTOs to use-case inputs; the only importer of internal/gen/api
 internal/<m>/events/      public, versioned event contract (the only thing other features may import)
+internal/<m>/worker/      optional: job workers and event subscribers; they call the service, like handler does for HTTP
 ```
 
 ### Where do I write what?
@@ -42,7 +43,7 @@ internal/<m>/events/      public, versioned event contract (the only thing other
 | map JSON/HTTP to a use case | handler | `<m>/handler/` |
 | call a third party | port + adapter | interface in `<m>/service/ports.go`, adapter in `internal/integrations/<p>` |
 | read another feature's data | interface | declared in `<m>/service/ports.go`, wired in bootstrap |
-| background work | job or subscriber | `<m>/service/jobs.go`, `<m>/service/subscribers.go` |
+| background work | job or subscriber | the use case in `<m>/service`, the registration in `<m>/worker` |
 
 Quick test: if the code decides a **rule**, it is the domain (the entity); if it decides **steps**, the service; **SQL**, the repository; **JSON or HTTP**, the handler. In everyday words: Service = the use cases, Repository = the store.
 
@@ -57,7 +58,8 @@ flowchart LR
     repo --> pg[(Postgres 18)]
     service -. port .-> integ["integrations/*<br/>third parties"]
     repo -- "same transaction" --> outbox[(River jobs = outbox)]
-    outbox --> worker["subscribers / workers"]
+    outbox --> worker["<m>/worker<br/>jobs, subscribers"]
+    worker --> service
 ```
 
 Three kinds of types never mix: database rows (`repository`), the entity (`domain`) and API types (`handler`). Dependencies point inward and `internal/archtest` fails the build on a wrong import and prints the fix: the domain package imports only `errs`, `ids` and its own `events`; the service imports no `net/http`, SQL or generated code and reaches storage through `domain.Repository`; no Go files sit directly in a feature folder; the repository implements that interface and never imports the service; another feature may import only your `events`; `platform` never imports features; only `cmd/` imports `bootstrap`. It also fails on a hand-written `Repository` fake and on assigning entity fields outside the entity.

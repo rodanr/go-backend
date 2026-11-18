@@ -1,3 +1,7 @@
+// Package domain holds the identity business rules: the User entity, Email and
+// the password policy, the domain errors and codes, and the Repository interface
+// the service and the repository agree on. It does no I/O and imports only the
+// standard library, platform/errs, platform/ids and identity/events.
 package domain
 
 import (

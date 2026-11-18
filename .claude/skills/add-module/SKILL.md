@@ -11,11 +11,11 @@ Read `internal/notes` (the reference implementation) and `docs/adding-a-module.m
 
 ## 1. Plan before code
 
-Write down (and confirm with the user if anything is unclear): the entity and its invariants, who may do what (permission rules live in entity methods), the use cases, the events they cause, the endpoints, and whether it needs another feature's data (then a consumer-side interface in `<m>/ports.go`, never an import of that feature's package).
+Write down (and confirm with the user if anything is unclear): the entity and its invariants, who may do what (permission rules live in entity methods), the use cases, the events they cause, the endpoints, and whether it needs another feature's data (then a consumer-side interface in `<m>/service/ports.go`, never an import of that feature's package).
 
 ## 2. Scaffold
 
-`make module name=<plural> singular=<singular>` shows a preview; re-run with `apply=1`. The result is the notes example renamed. It also appends the sqlc entry and the OpenAPI paths.
+`make module name=<plural> singular=<singular>` shows a preview; re-run with `apply=1`. The result is the notes example renamed: the entity and `Repository` interface in `internal/<plural>`, use cases in `internal/<plural>/service`, plus `repository`, `handler` and `events`. It also appends the sqlc entry and the OpenAPI paths.
 
 ## 3. Make it yours, in this order
 
@@ -23,10 +23,10 @@ Write down (and confirm with the user if anything is unclear): the entity and it
 2. Spec (`api/paths`, `api/schemas`): your operations and fields.
 3. Entity tests first (`internal/<plural>/<singular>_test.go`, no Docker), watch them fail, then change the entity until they pass.
 4. Queries (`repository/<plural>.sql`), `make gen`, then `mapping.go`, `repository.go`, `publish.go` and the repository tests (real Postgres, include a concurrency test for any new write rule).
-5. Use cases (one file each in the feature package, returning the events they cause) and handlers (`handler/`, mapping only).
-6. Wire it: copy `internal/bootstrap/wire_notes.go` to `wire_<plural>.go` and add the handler in `app.go` (the scaffold prints the lines). A missing operation is a compile error.
+5. Use cases (one file each in `<plural>/service`, returning the events they cause) and handlers (`handler/`, mapping only).
+6. Wire it: copy `internal/bootstrap/wire_notes.go` to `wire_<plural>.go` (the service is imported as `<plural>svc`) and add the handler in `app.go` (the scaffold prints the lines). A missing operation is a compile error.
 7. An end-to-end test in `internal/bootstrap` through the generated client.
 
 ## 4. Finish
 
-`make check` must pass with real output. Delete scaffold wording that does not fit your domain (archive, title, body). Cheat sheet: rule = entity method, steps = use-case file, SQL = repository, JSON/HTTP = handler. If you broke a convention on purpose, write an ADR (`/write-adr`).
+`make check` must pass with real output. Delete scaffold wording that does not fit your domain (archive, title, body). Cheat sheet: rule = entity method (`internal/<m>`), steps = use-case file (`<m>/service`), SQL = `<m>/repository`, JSON/HTTP = `<m>/handler`. If you broke a convention on purpose, write an ADR (`/write-adr`).

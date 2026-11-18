@@ -9,7 +9,7 @@ api/                 the HTTP contract (openapi.yaml, paths/, schemas/) and its 
 cmd/app/             the binary: serve | migrate | healthcheck | version
 db/                  schema.sql, the checked-in snapshot of the migrated schema
 migrations/          goose SQL, forward-only (also embedded in the binary)
-internal/<feature>/  business features: entity, service/, repository/, handler/, events/
+internal/<feature>/  business features: domain/, service/, repository/, handler/, events/ (folders only, plus a README)
 internal/platform/   shared technical packages, no business logic
 internal/integrations/  third-party adapters behind ports declared by features
 internal/bootstrap/  composition root: one wire_<feature>.go each; only cmd/ imports it
@@ -21,10 +21,10 @@ sqlc.yaml  Makefile  Dockerfile  compose.yaml  tools.mod  lefthook.yml   build a
 
 ## Feature shape: handler -> service -> repository
 
-Every feature (module) is grouped under its own folder, one package per layer ([ADR 0011](decisions/0011-layer-subpackages.md), which refines [ADR 0010](decisions/0010-package-by-feature-handler-service-repository.md)):
+Every feature (module) is grouped under its own folder, one package per layer ([ADR 0011](decisions/0011-layer-subpackages.md) and [ADR 0012](decisions/0012-domain-folder.md), which refine [ADR 0010](decisions/0010-package-by-feature-handler-service-repository.md)). The feature folder itself holds no Go files:
 
 ```
-internal/<m>/             entity: rules, value types, domain errors and the Repository interface
+internal/<m>/domain/      entity: rules, value types, domain errors and the Repository interface
 internal/<m>/service/     use cases (one file each), ports for third parties, jobs and event subscribers
 internal/<m>/repository/  Repository over Postgres; the only importer of internal/gen/db/<m>
 internal/<m>/handler/     strict-server handlers; maps DTOs to use-case inputs; the only importer of internal/gen/api
@@ -36,7 +36,7 @@ internal/<m>/events/      public, versioned event contract (the only thing other
 | I want to... | Layer | Write it in |
 | --- | --- | --- |
 | change the API contract | contract | `api/*.yaml`, then `make gen` |
-| add a business rule | entity | `<m>/<entity>.go` (a method) |
+| add a business rule | domain | `<m>/domain/<entity>.go` (a method) |
 | add a use case (a sequence of steps) | service | `<m>/service/<usecase>.go` (one file each) |
 | change SQL, saving or locking | repository | `<m>/repository/` and the `.sql` file |
 | map JSON/HTTP to a use case | handler | `<m>/handler/` |
@@ -44,23 +44,23 @@ internal/<m>/events/      public, versioned event contract (the only thing other
 | read another feature's data | interface | declared in `<m>/service/ports.go`, wired in bootstrap |
 | background work | job or subscriber | `<m>/service/jobs.go`, `<m>/service/subscribers.go` |
 
-Quick test: if the code decides a **rule**, it is the entity; if it decides **steps**, the service; **SQL**, the repository; **JSON or HTTP**, the handler. In everyday words: Service = the use cases, Repository = the store.
+Quick test: if the code decides a **rule**, it is the domain (the entity); if it decides **steps**, the service; **SQL**, the repository; **JSON or HTTP**, the handler. In everyday words: Service = the use cases, Repository = the store.
 
 ```mermaid
 flowchart LR
     Client --> httpx["platform/httpx<br/>middleware, errors"]
     httpx --> handler["<m>/handler<br/>map DTO to input"]
     handler --> service["<m>/service<br/>use cases"]
-    service --> entity["<m> (entity)<br/>rules, Repository interface"]
-    service -- "<m>.Repository" --> repo["<m>/repository<br/>Postgres"]
-    repo -. implements .-> entity
+    service --> domain["<m>/domain<br/>rules, Repository interface"]
+    service -- "domain.Repository" --> repo["<m>/repository<br/>Postgres"]
+    repo -. implements .-> domain
     repo --> pg[(Postgres 18)]
     service -. port .-> integ["integrations/*<br/>third parties"]
     repo -- "same transaction" --> outbox[(River jobs = outbox)]
     outbox --> worker["subscribers / workers"]
 ```
 
-Three kinds of types never mix: database rows (`repository`), the entity (the feature package) and API types (`handler`). Dependencies point inward and `internal/archtest` fails the build on a wrong import and prints the fix: the entity package imports only `errs`, `ids` and its own `events`; the service imports no `net/http`, SQL or generated code and reaches storage through the entity package's `Repository` interface; the repository implements that interface and never imports the service; another feature may import only your `events`; `platform` never imports features; only `cmd/` imports `bootstrap`. It also fails on a hand-written `Repository` fake and on assigning entity fields outside the entity.
+Three kinds of types never mix: database rows (`repository`), the entity (`domain`) and API types (`handler`). Dependencies point inward and `internal/archtest` fails the build on a wrong import and prints the fix: the domain package imports only `errs`, `ids` and its own `events`; the service imports no `net/http`, SQL or generated code and reaches storage through `domain.Repository`; no Go files sit directly in a feature folder; the repository implements that interface and never imports the service; another feature may import only your `events`; `platform` never imports features; only `cmd/` imports `bootstrap`. It also fails on a hand-written `Repository` fake and on assigning entity fields outside the entity.
 
 ### Growing
 

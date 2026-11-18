@@ -1,11 +1,11 @@
 ---
 paths:
-  - "internal/*/*.go"
+  - "internal/*/domain/**"
 ---
 
-# Entity package rules (`internal/<m>`)
+# Domain package rules (`internal/<m>/domain`)
 
-This package is the core of a feature: the entity (business rules), value types, domain errors and the `Repository` interface. Use cases live in `internal/<m>/service`. The flow is handler -> service -> entity rules <- repository.
+This package is the core of a feature: the entity (business rules), value types, domain errors and the `Repository` interface. Use cases live in `internal/<m>/service`. A feature folder holds only sub-packages, so there are no Go files directly in `internal/<m>`. The flow is handler -> service -> domain rules <- repository.
 
 **Where do I write what?** A business rule is a method on the entity (`<entity>.go`). A use case, meaning a sequence of steps, is a file in `<m>/service`. SQL, saving and locking belong to `repository/`. JSON and HTTP mapping belong to `handler/`.
 
@@ -14,5 +14,6 @@ This package is the core of a feature: the entity (business rules), value types,
 - Permission rules ("only the owner may archive") are entity methods taking the actor, never SQL or handler code.
 - **Repository interface** lives in `repository.go`, with the plain data types its methods use (`ListParams`, token hashes, cleanup cutoffs). This package owns it: the domain defines what it needs from storage. `<m>/repository` implements it, `<m>/service` consumes it. Tests use the real `repository.New(testutil.NewDB(t), ...)`; a hand-written fake of it fails the architecture test.
 - Error codes (`errors.go`) are `"<feature>.<reason>"` constants (for example `notes.archived`); document each in `docs/api.md`. Never rename a published code.
+- One file carries the package comment (`// Package domain ...`); describe the feature's folders in `<m>/README.md`, not in a `doc.go`.
 - No goroutines, no SQL, no I/O.
-- Entity tests are pure table-driven tests (no Docker, `t.Parallel()`).
+- Domain tests are pure table-driven tests (package `domain_test`, no Docker, `t.Parallel()`).

@@ -41,7 +41,7 @@ go run ./cmd/app admin invite friend@example.com
 ```
 api/                 OpenAPI contract and its tooling config (redocly.yaml, codegen/)
 cmd/app/             the binary: serve | migrate | healthcheck | version
-internal/<feature>/  business features, e.g. notes and identity: entity, service/, repository/, handler/, events/
+internal/<feature>/  business features, e.g. notes and identity: domain/, service/, repository/, handler/, events/ (folders only)
 internal/platform/   shared infrastructure (config, pg, httpx, errs, health, ...)
 internal/bootstrap/  composition root: one wire_<feature>.go each, the only place that knows all features
 internal/archtest/   tests that enforce the architecture (wrong imports fail the build)
@@ -55,12 +55,12 @@ docs/                architecture, decisions (ADRs), operations
 
 ### Where do I write what?
 
-Every feature (`internal/notes` is the reference) is handler -> service -> repository, one package per layer (`internal/<m>` entity, `<m>/service`, `<m>/repository`, `<m>/handler`, `<m>/events`):
+Every feature (`internal/notes` is the reference) is handler -> service -> repository, one package per layer (`<m>/domain` entity, `<m>/service`, `<m>/repository`, `<m>/handler`, `<m>/events`):
 
 | I want to... | Write it in |
 | --- | --- |
 | change the API contract | `api/*.yaml`, then `make gen` |
-| add a business rule | the entity: `internal/<m>/<entity>.go` (a method) |
+| add a business rule | the entity: `internal/<m>/domain/<entity>.go` (a method) |
 | add a use case (steps) | `internal/<m>/service/<usecase>.go` (one file each) |
 | change SQL or saving | `internal/<m>/repository/` and its `.sql` file |
 | map JSON/HTTP to a use case | `internal/<m>/handler/` |

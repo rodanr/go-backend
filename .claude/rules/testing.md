@@ -6,7 +6,7 @@ paths:
 # Testing rules
 
 - Table-driven tests with `t.Parallel()` (subtests too). Name cases by behaviour ("not found when owned by someone else").
-- Entity tests (`internal/<m>`, package `<m>_test`) are pure and need no Docker. Service tests (`internal/<m>/service`, package `service_test`) and repository tests use `testutil.NewDB(t)` (fresh migrated database per test, runtime role) and the real `repository.New`. Test DDL goes through `testutil.OwnerExec`.
+- Domain tests (`internal/<m>/domain`, package `domain_test`) are pure and need no Docker. Service tests (`internal/<m>/service`, package `service_test`) and repository tests use `testutil.NewDB(t)` (fresh migrated database per test, runtime role) and the real `repository.New`. Test DDL goes through `testutil.OwnerExec`.
 - No mocks or fakes of our own code, including a feature's `Repository` interface (the architecture test fails on one). Third-party boundaries get fakes: `integrations/<p>/fake.go`, and `testutil.EventRecorder` for the outbox.
 - End-to-end tests live in `internal/bootstrap/e2e_test.go` and call the API through the generated client; every response is validated against the spec.
 - Write the failing test first, watch it fail for the right reason, then implement.

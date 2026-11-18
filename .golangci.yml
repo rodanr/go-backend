@@ -51,10 +51,10 @@ linters:
               desc: pgtype types must not leak out of <feature>/repository/mapping.go
         pgx-in-repository-only:
           list-mode: lax
-          files: ["**/internal/*/*.go", "**/internal/*/service/*.go", "!**/internal/bootstrap/*.go", "!**/internal/testutil/*.go", "!**/internal/archtest/*.go", "!$test"]
+          files: ["**/internal/*/domain/*.go", "**/internal/*/service/*.go", "!**/internal/bootstrap/*.go", "!**/internal/testutil/*.go", "!**/internal/archtest/*.go", "!$test"]
           deny:
             - pkg: github.com/jackc/pgx
-              desc: a feature's entity and service packages must not use pgx; database access belongs to <feature>/repository behind the Repository interface
+              desc: a feature's domain and service packages must not use pgx; database access belongs to <feature>/repository behind the Repository interface
     exhaustive:
       default-signifies-exhaustive: true
     forbidigo:

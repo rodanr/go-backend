@@ -31,6 +31,7 @@ func TestRulesOnSyntheticPackages(t *testing.T) {
 		{"domain must not import jobs", archtest.Package{ImportPath: in("identity/domain"), Imports: []string{in("platform/jobs")}}, "domain package may import only"},
 		{"domain must not import its service", archtest.Package{ImportPath: in("notes/domain"), Imports: []string{in("notes/service")}}, "domain package may import only"},
 		{"domain must not import net/http", archtest.Package{ImportPath: in("notes/domain"), Imports: []string{"net/http"}}, "net/http"},
+		{"domain must not import a third-party library", archtest.Package{ImportPath: in("notes/domain"), Imports: []string{"github.com/jackc/pgx/v5"}}, "domain package may import only"},
 		{"domain tests may import anything", archtest.Package{ImportPath: in("notes/domain"), TestImports: []string{in("platform/clock"), in("testutil")}}, ""},
 		{"service may import errs and ids", archtest.Package{ImportPath: in("notes/service"), Imports: []string{"errors", in("platform/errs"), in("platform/ids"), in("notes/domain")}}, ""},
 		{"service may import clock, page and its own events", archtest.Package{ImportPath: in("notes/service"), Imports: []string{in("platform/clock"), in("platform/page"), in("notes/events")}}, ""},
@@ -65,7 +66,7 @@ func TestRulesOnSyntheticPackages(t *testing.T) {
 		{"cmd may import bootstrap", archtest.Package{ImportPath: mod + "/cmd/app", Imports: []string{in("bootstrap")}}, ""},
 		{"apiclient is test-only", archtest.Package{ImportPath: in("bootstrap"), Imports: []string{in("gen/apiclient")}}, "test-only"},
 		{"apiclient allowed from tests", archtest.Package{ImportPath: in("bootstrap"), XTestImports: []string{in("gen/apiclient")}}, ""},
-		{"third-party imports are not judged here", archtest.Package{ImportPath: in("notes/domain"), Imports: []string{"github.com/jackc/pgx/v5"}}, ""},
+		{"third-party imports are not judged in service (depguard does that)", archtest.Package{ImportPath: in("notes/service"), Imports: []string{"github.com/jackc/pgx/v5"}}, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

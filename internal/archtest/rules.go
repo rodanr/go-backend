@@ -141,7 +141,15 @@ func checkImport(modulePath, pkg string, from loc, imp string, inTest bool) []Vi
 	case kindStdlib:
 		return stdlibRules(pkg, from, imp)
 	case kindExternal:
-		// Third-party libraries are policed by golangci depguard, not here.
+		// Third-party libraries are policed by golangci depguard, except in a
+		// feature's domain package, which may use the standard library only.
+		if f := from; f.kind == kindModule && f.sub == "domain" && !inTest {
+			return []Violation{{
+				Package: pkg, Import: imp,
+				Rule: "a feature's domain package may import only the standard library, platform/errs, platform/ids and its own events",
+				Fix:  "keep third-party libraries out of the domain; use them in <m>/service, <m>/repository or <m>/handler",
+			}}
+		}
 		return nil
 	default:
 		// Packages of this module are judged below.

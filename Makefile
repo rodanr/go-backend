@@ -70,13 +70,13 @@ image: ## Build the container image
 ##@ Code generation
 .PHONY: gen gen-check
 gen: ## Regenerate code from api/*.yaml and module SQL (never edit internal/gen by hand)
-	npx --yes @redocly/cli@$(REDOCLY_VERSION) bundle api/openapi.yaml -o api/bundled.yaml
-	$(TOOL) oapi-codegen -config oapi-codegen.server.yaml api/bundled.yaml
-	$(TOOL) oapi-codegen -config oapi-codegen.client.yaml api/bundled.yaml
+	npx --yes @redocly/cli@$(REDOCLY_VERSION) bundle api/openapi.yaml --config api/redocly.yaml -o api/bundled.yaml
+	$(TOOL) oapi-codegen -config api/codegen/server.yaml api/bundled.yaml
+	$(TOOL) oapi-codegen -config api/codegen/client.yaml api/bundled.yaml
 	$(TOOL) sqlc generate
 
 gen-check: ## Fail if the OpenAPI spec is invalid or generated code is stale
-	npx --yes @redocly/cli@$(REDOCLY_VERSION) lint api/openapi.yaml
+	npx --yes @redocly/cli@$(REDOCLY_VERSION) lint api/openapi.yaml --config api/redocly.yaml
 	$(MAKE) gen
 	@git diff --exit-code --stat -- internal/gen || (echo "Generated code is stale: run 'make gen' and commit the result."; exit 1)
 	@test -z "$$(git ls-files --others --exclude-standard internal/gen)" || (echo "Untracked generated files: run 'make gen' and commit."; exit 1)

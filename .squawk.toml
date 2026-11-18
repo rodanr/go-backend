@@ -1,0 +1,4 @@
+# Migration safety linter (squawk). Runs on every migration in `make db-check`.
+pg_version = "18"
+# goose wraps each migration in a transaction unless the file says NO TRANSACTION.
+assume_in_transaction = true

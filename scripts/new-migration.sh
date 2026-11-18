@@ -18,6 +18,7 @@ cat > "$file" <<SQL
 -- +goose Up
 -- +goose StatementBegin
 SET lock_timeout = '5s';
+SET statement_timeout = '30s';
 
 -- Your change here. See .claude/rules/migrations.md for the safe patterns
 -- (nullable columns, NOT VALID constraints, CONCURRENTLY indexes, named constraints).

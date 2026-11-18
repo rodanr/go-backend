@@ -1,6 +1,7 @@
 -- +goose Up
 -- +goose StatementBegin
 SET lock_timeout = '5s';
+SET statement_timeout = '30s';
 
 -- The `app` schema and both roles are created outside migrations (compose init
 -- script locally, docs/deploy.md in production) because roles are cluster-wide

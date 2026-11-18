@@ -1,0 +1,11 @@
+extends:
+  - recommended
+rules:
+  # Servers are environment-specific; a template cannot name a production URL.
+  no-empty-servers: off
+  # License and contact belong to the project that uses the template.
+  info-license: off
+  info-contact: off
+  # Local dev URL is intentional in the template.
+  no-server-example.com: off
+  operation-4xx-response: error

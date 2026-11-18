@@ -1,0 +1,6 @@
+Problem:
+  description: Error, as an RFC 9457 problem document with a stable `code`.
+  content:
+    application/problem+json:
+      schema:
+        $ref: schemas/problem.yaml

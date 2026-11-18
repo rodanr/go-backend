@@ -45,6 +45,8 @@ func StatusFor(k errs.Kind) int {
 		return http.StatusNotFound
 	case errs.KindConflict:
 		return http.StatusConflict
+	case errs.KindPrecondition:
+		return http.StatusPreconditionFailed
 	case errs.KindRateLimited:
 		return http.StatusTooManyRequests
 	case errs.KindUnavailable:
@@ -100,6 +102,9 @@ func (r *Responder) NotFound(w http.ResponseWriter, req *http.Request) {
 
 func (r *Responder) write(w http.ResponseWriter, req *http.Request, p Problem) {
 	p.RequestID = RequestID(req.Context())
+	if p.Status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+	}
 	w.Header().Set("Content-Type", ProblemContentType)
 	w.WriteHeader(p.Status)
 	if err := json.NewEncoder(w).Encode(p); err != nil {

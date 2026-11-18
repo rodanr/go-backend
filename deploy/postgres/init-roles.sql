@@ -1,9 +1,8 @@
-#!/bin/sh
-# Local development bootstrap, run once by the postgres image on first start.
-# Production equivalent: docs/deploy.md ("Database roles").
-set -eu
-
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<'SQL'
+-- Role and schema bootstrap for local development and `make db-check` (the
+-- postgres image runs it once on first start). Tests use the same statements
+-- via internal/testutil.
+-- Production equivalent: docs/deploy.md ("Database roles"). Run as a superuser
+-- connected to the application database (named app).
 CREATE ROLE app_owner LOGIN PASSWORD 'app_owner';
 CREATE ROLE app       LOGIN PASSWORD 'app';
 
@@ -27,4 +26,3 @@ CREATE ROLE app_ro LOGIN PASSWORD 'app_ro';
 GRANT USAGE ON SCHEMA app TO app_ro;
 ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA app GRANT SELECT ON TABLES TO app_ro;
 ALTER ROLE app_ro SET search_path = app;
-SQL

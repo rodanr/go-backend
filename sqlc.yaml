@@ -1,0 +1,59 @@
+# One entry per module; `go run ./tools/newmodule` appends new ones.
+# Schema comes from the migrations; queries live next to the Store that uses them.
+# Generated code goes to internal/gen/db/<module> and is committed, never edited.
+version: "2"
+sql:
+  - name: notes
+    engine: postgresql
+    schema: migrations
+    queries: internal/notes/postgres
+    gen:
+      go:
+        package: notesdb
+        out: internal/gen/db/notes
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        emit_json_tags: false
+        emit_pointers_for_null_types: true
+        query_parameter_limit: 2
+        overrides:
+          # The standard library uuid type (see internal/platform/ids).
+          - db_type: uuid
+            go_type: { import: uuid, type: UUID }
+          - db_type: uuid
+            nullable: true
+            go_type: { import: uuid, type: UUID, pointer: true }
+          - db_type: timestamptz
+            go_type: { import: time, type: Time }
+          - db_type: timestamptz
+            nullable: true
+            go_type: { import: time, type: Time, pointer: true }
+    # `generate` is static (no database needed). The database below is used only
+    # by `sqlc vet` (make db-check) against a throwaway PostgreSQL 18.
+    analyzer:
+      database: false
+    database:
+      uri: ${SQLC_DATABASE_URL}
+    rules:
+      - sqlc/db-prepare
+      - update-needs-where
+      - delete-needs-where
+      - for-update-uses-no-key
+      - many-needs-limit
+rules:
+  - name: update-needs-where
+    message: "UPDATE must have a WHERE clause"
+    rule: |
+      query.sql.matches("(?is)^\\s*(--[^\\n]*\\n\\s*)*UPDATE\\b") && !query.sql.matches("(?is)\\bWHERE\\b")
+  - name: delete-needs-where
+    message: "DELETE must have a WHERE clause"
+    rule: |
+      query.sql.matches("(?is)\\bDELETE\\s+FROM\\b") && !query.sql.matches("(?is)\\bWHERE\\b")
+  - name: for-update-uses-no-key
+    message: "queries named *ForUpdate must use FOR NO KEY UPDATE (plain FOR UPDATE blocks child-row inserts)"
+    rule: |
+      query.name.endsWith("ForUpdate") && !query.sql.matches("(?is)\\bFOR\\s+NO\\s+KEY\\s+UPDATE\\b")
+  - name: many-needs-limit
+    message: ":many queries need a LIMIT (or a name ending in All) so a table scan cannot return unbounded rows"
+    rule: |
+      query.cmd == "many" && !query.name.endsWith("All") && !query.sql.matches("(?is)\\bLIMIT\\b")

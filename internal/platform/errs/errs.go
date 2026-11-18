@@ -27,6 +27,8 @@ const (
 	KindNotFound
 	// KindConflict means the request clashes with current state.
 	KindConflict
+	// KindPrecondition means an If-Match style precondition no longer holds.
+	KindPrecondition
 	// KindRateLimited means the caller must slow down.
 	KindRateLimited
 	// KindUnavailable means a dependency is temporarily unavailable.
@@ -45,6 +47,8 @@ func (k Kind) String() string {
 		return "not_found"
 	case KindConflict:
 		return "conflict"
+	case KindPrecondition:
+		return "precondition_failed"
 	case KindRateLimited:
 		return "rate_limited"
 	case KindUnavailable:

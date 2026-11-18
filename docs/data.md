@@ -6,7 +6,7 @@ PostgreSQL 18, schema `app`, accessed by two roles: `app_owner` (owns objects, r
 
 - Primary keys: `uuid`, generated in Go (`ids.New()`, UUIDv7). `DEFAULT uuidv7()` is only a safety net.
 - Time: `timestamptz`. `created_at`/`updated_at` default to `now()`; `updated_at` is set in the UPDATE statement, never by triggers.
-- `version int NOT NULL DEFAULT 1` on aggregates, incremented on every update; it backs `ETag` / `If-Match`.
+- `version bigint NOT NULL DEFAULT 1` on aggregates, incremented on every update; it backs `ETag` / `If-Match`.
 - Enumerations: `text` with a named `CHECK`, not Postgres enums. Emails: `text`, normalised to lower case in Go, with `CHECK (email = lower(email))`.
 - Name every constraint and index explicitly: `<table>_<cols>_{pkey,key,idx,fkey,check}`. The Store maps violations by constraint name (`pg.UniqueViolation`), never by message text. Index every foreign key. `COMMENT ON TABLE` for each table.
 - No soft delete. Foreign keys inside a module cascade for owned children; across modules reference only `app.users`, with NO ACTION. PostgreSQL 18 reports a violated RESTRICT as SQLSTATE 23001; `pg.ForeignKeyViolation` accepts both 23001 and 23503.

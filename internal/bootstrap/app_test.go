@@ -21,7 +21,11 @@ func newApp(t *testing.T) *bootstrap.App {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.DiscardHandler)
-	return bootstrap.New(cfg, log, testutil.NewDB(t))
+	app, err := bootstrap.New(cfg, log, testutil.NewDB(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return app
 }
 
 func do(h http.Handler, method, path string) *httptest.ResponseRecorder {

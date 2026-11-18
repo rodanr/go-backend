@@ -1,0 +1,28 @@
+type: object
+required: [type, title, status, code]
+properties:
+  type:
+    type: string
+    description: Problem type URI; `about:blank` when no more specific type exists.
+  title:
+    type: string
+  status:
+    type: integer
+  detail:
+    type: string
+  code:
+    type: string
+    description: Stable machine-readable error code. Clients may switch on it.
+    examples: [resource.not_found, notes.title_empty]
+  request_id:
+    type: string
+  errors:
+    type: array
+    description: Field-level problems for invalid input.
+    items:
+      type: object
+      required: [field, code, message]
+      properties:
+        field: { type: string }
+        code: { type: string }
+        message: { type: string }

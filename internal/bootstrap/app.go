@@ -9,13 +9,22 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"example.com/go-backend/internal/gen/api"
+	notesapp "example.com/go-backend/internal/notes/app"
+	noteshttp "example.com/go-backend/internal/notes/httpapi"
+	notespg "example.com/go-backend/internal/notes/postgres"
+	"example.com/go-backend/internal/platform/authctx"
+	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/config"
+	"example.com/go-backend/internal/platform/errs"
+	"example.com/go-backend/internal/platform/events"
 	"example.com/go-backend/internal/platform/health"
 	"example.com/go-backend/internal/platform/httpx"
 	"example.com/go-backend/internal/platform/lifecycle"
@@ -36,9 +45,44 @@ type App struct {
 	handler http.Handler
 }
 
+// Option customises New. Production wiring uses the defaults; tests and
+// modules added later inject their own.
+type Option func(*options)
+
+type options struct {
+	authn     authctx.Authenticator
+	publisher events.Publisher
+	clock     clock.Clock
+}
+
+// WithAuthenticator sets how bearer tokens become principals. The default
+// rejects every token until the identity module is wired.
+func WithAuthenticator(a authctx.Authenticator) Option { return func(o *options) { o.authn = a } }
+
+// WithPublisher sets the event outbox. The default discards events until the job
+// runner is wired.
+func WithPublisher(p events.Publisher) Option { return func(o *options) { o.publisher = p } }
+
+// WithClock sets the time source (tests).
+func WithClock(c clock.Clock) Option { return func(o *options) { o.clock = c } }
+
+// apiHandlers composes every module's handlers into the one type that must
+// implement the generated interface. A missing operation is a compile error, not
+// a runtime 404: that is the point of generating the interface from the spec.
+type apiHandlers struct {
+	*noteshttp.Handler
+}
+
+var _ api.StrictServerInterface = apiHandlers{}
+
 // New wires the application. The pool is created by the caller so tests can
 // supply a cloned database.
-func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) *App {
+func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option) (*App, error) {
+	o := options{authn: authctx.Deny{}, publisher: events.Discard{}, clock: clock.System{}}
+	for _, opt := range opts {
+		opt(&o)
+	}
+
 	hh := health.New(log, readyzTimeout)
 	hh.Add("database", func(ctx context.Context) error { return pool.Ping(ctx) })
 	hh.Add("migrations", func(ctx context.Context) error {
@@ -46,11 +90,40 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) *App {
 	})
 
 	resp := httpx.NewResponder(log)
+
+	// Modules: construct each one here, explicitly.
+	notesSvc := notesapp.NewService(notespg.NewStore(pool, o.publisher), o.clock)
+	handlers := apiHandlers{Handler: noteshttp.New(notesSvc)}
+
+	spec, err := api.GetSpec()
+	if err != nil {
+		return nil, fmt.Errorf("load embedded OpenAPI spec: %w", err)
+	}
+
+	// The generated routes live on their own mux so the contract validator and
+	// authentication wrap exactly the API, never /livez, /readyz or webhooks.
+	apiMux := http.NewServeMux()
+	api.HandlerWithOptions(
+		api.NewStrictHandlerWithOptions(handlers, nil, api.StrictHTTPServerOptions{
+			RequestErrorHandlerFunc:  resp.RequestDecodeError,
+			ResponseErrorHandlerFunc: resp.Error,
+		}),
+		api.StdHTTPServerOptions{
+			BaseRouter: apiMux,
+			ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+				resp.Status(w, r, http.StatusBadRequest, errs.CodeInvalidRequest, err.Error())
+			},
+		},
+	)
+	apiMux.HandleFunc("/", resp.NotFound)
+
 	mux := http.NewServeMux()
 	hh.Register(mux)
-	// Module routes are registered here as modules are added, for example:
-	//   gen.HandlerFromMux(gen.NewStrictHandler(api, nil), mux)
-	mux.HandleFunc("/", resp.NotFound) // lowest-priority pattern: anything unmatched
+	mux.Handle("/v1/", httpx.Chain(apiMux,
+		authctx.Middleware(), // outermost: installs the principal holder
+		httpx.ValidateAndAuthenticate(spec, o.authn, resp), // security first, then the contract
+	))
+	mux.HandleFunc("/", resp.NotFound) // lowest priority: anything unmatched
 
 	handler := httpx.Chain(mux,
 		httpx.RequestIDMiddleware(),
@@ -60,7 +133,7 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool) *App {
 		httpx.MaxBody(maxBodyBytes),
 	)
 
-	return &App{cfg: cfg, log: log, health: hh, handler: handler}
+	return &App{cfg: cfg, log: log, health: hh, handler: handler}, nil
 }
 
 // Handler returns the root HTTP handler (used by end-to-end tests).

@@ -7,6 +7,11 @@ BIN     := $(CURDIR)/bin
 TOOL    := $(GO) tool -modfile=tools.mod
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
+# Node-based OpenAPI tooling runs through npx at a pinned version.
+REDOCLY_VERSION := 2.80.0
+# sqlc reads this only for `sqlc vet`; `sqlc generate` is static.
+export SQLC_DATABASE_URL ?= postgres://app_owner:app_owner@localhost:5432/app?sslmode=disable
+
 # Binaries that are installed rather than run via `go tool`; versions pinned here.
 GOLANGCI_LINT_VERSION := v2.15.0
 LEFTHOOK_VERSION      := v2.2.2
@@ -62,8 +67,28 @@ migrate: ## Apply database migrations (as the schema owner)
 image: ## Build the container image
 	docker build --build-arg VERSION=$(VERSION) -t go-backend:$(VERSION) .
 
+##@ Code generation
+.PHONY: gen gen-check
+gen: ## Regenerate code from api/*.yaml and module SQL (never edit internal/gen by hand)
+	npx --yes @redocly/cli@$(REDOCLY_VERSION) bundle api/openapi.yaml -o api/bundled.yaml
+	$(TOOL) oapi-codegen -config oapi-codegen.server.yaml api/bundled.yaml
+	$(TOOL) oapi-codegen -config oapi-codegen.client.yaml api/bundled.yaml
+	$(TOOL) sqlc generate
+
+gen-check: ## Fail if the OpenAPI spec is invalid or generated code is stale
+	npx --yes @redocly/cli@$(REDOCLY_VERSION) lint api/openapi.yaml
+	$(MAKE) gen
+	@git diff --exit-code --stat -- internal/gen || (echo "Generated code is stale: run 'make gen' and commit the result."; exit 1)
+	@test -z "$$(git ls-files --others --exclude-standard internal/gen)" || (echo "Untracked generated files: run 'make gen' and commit."; exit 1)
+
 ##@ Database
-.PHONY: migration
+.PHONY: db-check db-update migration
+db-check: ## Prove migrations, sqlc vet, migration safety and the schema snapshot in a throwaway Postgres 18
+	@scripts/db-check.sh
+
+db-update: ## Rewrite db/schema.sql after a migration
+	@UPDATE=1 scripts/db-check.sh
+
 migration: ## Create a migration: make migration name=add_notes
 	@test -n "$(name)" || (echo "usage: make migration name=<snake_case_name>"; exit 1)
 	@scripts/new-migration.sh $(name)
@@ -98,7 +123,7 @@ tidy-check: ## Fail if go.mod/go.sum or tools.mod/tools.sum are not tidy
 	@tmp="$$(mktemp -d)" && cp tools.mod "$$tmp/go.mod" && cp tools.sum "$$tmp/go.sum" && \
 	  (cd "$$tmp" && $(GO) mod tidy -diff); rc=$$?; rm -rf "$$tmp"; exit $$rc
 
-check: fmt-check vet lint test vuln tidy-check ## Everything CI runs
+check: fmt-check vet gen-check lint test db-check vuln tidy-check ## Everything CI runs
 	@echo "All checks passed."
 
 ##@ Template

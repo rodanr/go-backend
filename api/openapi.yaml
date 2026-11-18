@@ -1,0 +1,25 @@
+openapi: 3.1.0
+info:
+  title: go-backend
+  version: 0.1.0
+  description: API of the go-backend service. This file is the source of truth; see docs/api.md for conventions.
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+tags:
+  - name: notes
+    description: Personal notes (reference module).
+paths:
+  /v1/notes:
+    $ref: paths/notes.yaml#/collection
+  /v1/notes/{id}:
+    $ref: paths/notes.yaml#/item
+  /v1/notes/{id}/archive:
+    $ref: paths/notes.yaml#/archive
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Access token from the identity module.

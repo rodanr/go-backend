@@ -77,7 +77,11 @@ func serve(ctx context.Context, stderr io.Writer) error {
 	}
 	defer pool.Close()
 
-	return bootstrap.New(cfg, log, pool).Run(ctx)
+	app, err := bootstrap.New(cfg, log, pool)
+	if err != nil {
+		return err
+	}
+	return app.Run(ctx)
 }
 
 func migrate(ctx context.Context, stderr io.Writer) error {

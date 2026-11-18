@@ -1,0 +1,115 @@
+collection:
+  post:
+    operationId: CreateNote
+    tags: [notes]
+    summary: Create a note
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/note.yaml#/NoteInput
+    responses:
+      '201':
+        description: Created
+        headers:
+          ETag: { schema: { type: string } }
+          Location: { schema: { type: string } }
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/note.yaml#/Note
+      '400': { $ref: ../responses.yaml#/Problem }
+      '401': { $ref: ../responses.yaml#/Problem }
+      '422': { $ref: ../responses.yaml#/Problem }
+  get:
+    operationId: ListNotes
+    tags: [notes]
+    summary: List the caller's notes, newest first
+    parameters:
+      - name: limit
+        in: query
+        schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      - name: cursor
+        in: query
+        schema: { type: string, maxLength: 200 }
+      - name: archived
+        in: query
+        description: Include archived notes.
+        schema: { type: boolean, default: false }
+    responses:
+      '200':
+        description: A page of notes
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/note.yaml#/NoteList
+      '400': { $ref: ../responses.yaml#/Problem }
+      '401': { $ref: ../responses.yaml#/Problem }
+      '422': { $ref: ../responses.yaml#/Problem }
+item:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  get:
+    operationId: GetNote
+    tags: [notes]
+    summary: Get a note
+    responses:
+      '200':
+        description: The note
+        headers:
+          ETag: { schema: { type: string } }
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/note.yaml#/Note
+      '401': { $ref: ../responses.yaml#/Problem }
+      '404': { $ref: ../responses.yaml#/Problem }
+  put:
+    operationId: UpdateNote
+    tags: [notes]
+    summary: Replace a note's title and body
+    parameters:
+      - name: If-Match
+        in: header
+        description: ETag from a previous response; the update fails with 412 if the note changed since.
+        schema: { type: string, maxLength: 64 }
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: ../schemas/note.yaml#/NoteInput
+    responses:
+      '200':
+        description: The updated note
+        headers:
+          ETag: { schema: { type: string } }
+        content:
+          application/json:
+            schema:
+              $ref: ../schemas/note.yaml#/Note
+      '400': { $ref: ../responses.yaml#/Problem }
+      '401': { $ref: ../responses.yaml#/Problem }
+      '404': { $ref: ../responses.yaml#/Problem }
+      '409': { $ref: ../responses.yaml#/Problem }
+      '412': { $ref: ../responses.yaml#/Problem }
+      '422': { $ref: ../responses.yaml#/Problem }
+archive:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  post:
+    operationId: ArchiveNote
+    tags: [notes]
+    summary: Archive a note
+    responses:
+      '204': { description: Archived }
+      '401': { $ref: ../responses.yaml#/Problem }
+      '404': { $ref: ../responses.yaml#/Problem }
+      '409': { $ref: ../responses.yaml#/Problem }

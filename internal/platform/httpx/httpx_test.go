@@ -101,7 +101,8 @@ func TestResponderMapsKindsToStatus(t *testing.T) {
 		{"not found", errs.ErrNotFound, http.StatusNotFound, errs.CodeNotFound},
 		{"unauthenticated", errs.ErrUnauthenticated, http.StatusUnauthorized, errs.CodeUnauthenticated},
 		{"forbidden", errs.ErrForbidden, http.StatusForbidden, errs.CodeForbidden},
-		{"conflict", errs.ErrVersionMismatch, http.StatusConflict, errs.CodeVersionMismatch},
+		{"version mismatch is 412", errs.ErrVersionMismatch, http.StatusPreconditionFailed, errs.CodeVersionMismatch},
+		{"conflict", errs.ErrConflict, http.StatusConflict, errs.CodeConflict},
 		{"rate limited", errs.ErrRateLimited, http.StatusTooManyRequests, errs.CodeRateLimited},
 		{"unavailable", errs.ErrUnavailable, http.StatusServiceUnavailable, errs.CodeUnavailable},
 		{"invalid", errs.Invalid("notes.title_empty", "title is required"), http.StatusUnprocessableEntity, "notes.title_empty"},
@@ -293,6 +294,49 @@ func TestClientIP(t *testing.T) {
 			}
 			if got := httpx.ClientIP(req, tt.trusted); got != tt.want {
 				t.Fatalf("ClientIP = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestETagAndIfMatch(t *testing.T) {
+	t.Parallel()
+
+	if httpx.ETag(7) != `"7"` {
+		t.Fatalf("ETag = %s", httpx.ETag(7))
+	}
+	str := func(s string) *string { return &s }
+	for _, tt := range []struct {
+		name   string
+		in     *string
+		want   int
+		wantNo bool
+		bad    bool
+	}{
+		{"absent", nil, 0, true, false},
+		{"blank", str("  "), 0, true, false},
+		{"quoted", str(`"3"`), 3, false, false},
+		{"weak prefix", str(`W/"4"`), 4, false, false},
+		{"bare number", str("5"), 5, false, false},
+		{"garbage", str(`"abc"`), 0, false, true},
+		{"zero", str(`"0"`), 0, false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := httpx.ParseIfMatch(tt.in)
+			switch {
+			case tt.bad:
+				if err == nil {
+					t.Fatal("expected an error")
+				}
+			case tt.wantNo:
+				if err != nil || got != nil {
+					t.Fatalf("got %v %v, want no precondition", got, err)
+				}
+			default:
+				if err != nil || got == nil || *got != tt.want {
+					t.Fatalf("got %v %v, want %d", got, err, tt.want)
+				}
 			}
 		})
 	}

@@ -5,16 +5,17 @@ package errs
 // docs/api.md. Modules add their own codes in their domain package using
 // this naming scheme: "<module>.<reason>".
 const (
-	CodeInternal        = "internal"
-	CodeInvalidRequest  = "request.invalid"
-	CodeUnauthenticated = "auth.unauthenticated"
-	CodeForbidden       = "auth.forbidden"
-	CodeNotFound        = "resource.not_found"
-	CodeConflict        = "resource.conflict"
-	CodeVersionMismatch = "resource.version_mismatch"
-	CodeRateLimited     = "request.rate_limited"
-	CodeUnavailable     = "service.unavailable"
-	CodeBodyTooLarge    = "request.body_too_large"
+	CodeInternal         = "internal"
+	CodeInvalidRequest   = "request.invalid"
+	CodeUnauthenticated  = "auth.unauthenticated"
+	CodeForbidden        = "auth.forbidden"
+	CodeNotFound         = "resource.not_found"
+	CodeConflict         = "resource.conflict"
+	CodeVersionMismatch  = "resource.version_mismatch"
+	CodeRateLimited      = "request.rate_limited"
+	CodeUnavailable      = "service.unavailable"
+	CodeBodyTooLarge     = "request.body_too_large"
+	CodeMethodNotAllowed = "request.method_not_allowed"
 )
 
 // Common sentinels. Return Wrap(ErrX, cause) when a cause should be kept.
@@ -24,7 +25,7 @@ var (
 	ErrForbidden       = New(KindForbidden, CodeForbidden, "not allowed")
 	ErrNotFound        = New(KindNotFound, CodeNotFound, "resource not found")
 	ErrConflict        = New(KindConflict, CodeConflict, "resource conflicts with current state")
-	ErrVersionMismatch = New(KindConflict, CodeVersionMismatch, "resource was modified by someone else")
+	ErrVersionMismatch = New(KindPrecondition, CodeVersionMismatch, "resource was modified by someone else")
 	ErrRateLimited     = New(KindRateLimited, CodeRateLimited, "too many requests")
 	ErrUnavailable     = New(KindUnavailable, CodeUnavailable, "service temporarily unavailable")
 )

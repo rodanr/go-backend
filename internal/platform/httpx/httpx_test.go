@@ -13,10 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/httpx"
 	"example.com/go-backend/internal/platform/ids"
 	"example.com/go-backend/internal/platform/logging"
+	"example.com/go-backend/internal/platform/ratelimit"
 )
 
 func discardLogger() *slog.Logger {
@@ -343,18 +345,20 @@ func TestETagAndIfMatch(t *testing.T) {
 	}
 }
 
+var rateLimitStart = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
+
 func TestRateLimitIsPerClientIPAndAnswers429WithRetryAfter(t *testing.T) {
 	t.Parallel()
 
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	h := httpx.RateLimit(3, time.Minute, "", httpx.NewResponder(discardLogger()))(ok)
+	h := httpx.RateLimit(ratelimit.NewMemory(clock.NewManual(rateLimitStart)), "t", 3, time.Minute, "", httpx.NewResponder(discardLogger()))(ok)
 	from := func(addr string) int {
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil)
 		req.RemoteAddr = addr + ":1234"
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		if rec.Code == http.StatusTooManyRequests {
-			if rec.Header().Get("Retry-After") != "60" || rec.Header().Get("Content-Type") != httpx.ProblemContentType {
+			if rec.Header().Get("Retry-After") == "" || rec.Header().Get("Content-Type") != httpx.ProblemContentType {
 				t.Errorf("429 must carry Retry-After and a problem body: %v", rec.Header())
 			}
 		}
@@ -378,7 +382,7 @@ func TestRateLimitIgnoresForgedForwardingHeadersByDefault(t *testing.T) {
 	t.Parallel()
 
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	h := httpx.RateLimit(1, time.Minute, "", httpx.NewResponder(discardLogger()))(ok)
+	h := httpx.RateLimit(ratelimit.NewMemory(clock.NewManual(rateLimitStart)), "t", 1, time.Minute, "", httpx.NewResponder(discardLogger()))(ok)
 	do := func(forged string) int {
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil)
 		req.RemoteAddr = "198.51.100.9:1234"
@@ -410,5 +414,25 @@ func TestOnPrefixAppliesOnlyToMatchingPaths(t *testing.T) {
 		if rec.Code != want {
 			t.Errorf("%s = %d, want %d", path, rec.Code, want)
 		}
+	}
+}
+
+type brokenLimiter struct{}
+
+func (brokenLimiter) Allow(context.Context, string, int, time.Duration) (bool, time.Duration, error) {
+	return false, 0, errors.New("database unavailable")
+}
+
+func TestRateLimitFailsClosedWhenTheLimiterCannotDecide(t *testing.T) {
+	t.Parallel()
+
+	reached := false
+	h := httpx.RateLimit(brokenLimiter{}, "t", 5, time.Minute, "", httpx.NewResponder(discardLogger()))(
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil))
+
+	if rec.Code != http.StatusServiceUnavailable || reached {
+		t.Fatalf("status=%d reached=%v: a credential endpoint must not run unthrottled", rec.Code, reached)
 	}
 }

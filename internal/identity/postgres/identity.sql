@@ -75,6 +75,12 @@ SELECT session_id, used_at FROM refresh_tokens WHERE token_hash = @token_hash;
 INSERT INTO email_tokens (token_hash, user_id, purpose, expires_at, created_at)
 VALUES (@token_hash, @user_id, @purpose, @expires_at, @created_at);
 
+-- name: PeekEmailToken :one
+-- Reads a still-valid token without consuming it, so the caller can check
+-- something (the signup password) before burning the link.
+SELECT user_id FROM email_tokens
+WHERE token_hash = @token_hash AND purpose = @purpose AND used_at IS NULL AND expires_at > @now;
+
 -- name: InvalidateEmailTokens :exec
 UPDATE email_tokens SET used_at = @now
 WHERE user_id = @user_id AND purpose = @purpose AND used_at IS NULL;

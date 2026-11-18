@@ -277,7 +277,7 @@ func TestOpenSignupDeliversEmailThroughTheJobQueueAndFillsTheAuditLog(t *testing
 	if res, _ := anon.LoginWithResponse(ctx, loginBody("dora@example.com", testPassword)); res.StatusCode() != http.StatusForbidden {
 		t.Fatalf("an unverified account must not sign in: %d %s", res.StatusCode(), res.Body)
 	}
-	if res, _ := anon.VerifyEmailWithResponse(ctx, apiclient.EmailTokenInput{Token: token}); res.StatusCode() != http.StatusNoContent {
+	if res, _ := anon.VerifyEmailWithResponse(ctx, apiclient.VerifyEmailInput{Token: token, Password: str(testPassword)}); res.StatusCode() != http.StatusNoContent {
 		t.Fatalf("verify: %d %s", res.StatusCode(), res.Body)
 	}
 	if res, _ := anon.LoginWithResponse(ctx, loginBody("dora@example.com", testPassword)); res.JSON200 == nil {

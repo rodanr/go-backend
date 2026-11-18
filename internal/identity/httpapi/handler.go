@@ -110,7 +110,7 @@ func (h *Handler) ConfirmPasswordReset(ctx context.Context, req api.ConfirmPassw
 
 // VerifyEmail implements POST /v1/auth/verify-email.
 func (h *Handler) VerifyEmail(ctx context.Context, req api.VerifyEmailRequestObject) (api.VerifyEmailResponseObject, error) {
-	if err := h.svc.VerifyEmail(ctx, req.Body.Token); err != nil {
+	if err := h.svc.VerifyEmail(ctx, app.VerifyEmailCmd{Token: req.Body.Token, Password: deref(req.Body.Password)}); err != nil {
 		return nil, err
 	}
 	return api.VerifyEmail204Response{}, nil

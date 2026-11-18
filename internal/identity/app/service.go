@@ -9,6 +9,8 @@ import (
 
 	"example.com/go-backend/internal/identity/postgres"
 	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/jobs"
+	"example.com/go-backend/internal/platform/ratelimit"
 )
 
 // Config holds the tunable policy of the module.
@@ -43,12 +45,14 @@ type Service struct {
 	store  *postgres.Store
 	hasher PasswordHasher
 	mailer Mailer
+	limits ratelimit.Limiter
+	jobs   *jobs.Client
 	clock  clock.Clock
 	log    *slog.Logger
 	cfg    Config
 }
 
 // NewService returns a Service.
-func NewService(store *postgres.Store, hasher PasswordHasher, mailer Mailer, clk clock.Clock, log *slog.Logger, cfg Config) *Service {
-	return &Service{store: store, hasher: hasher, mailer: mailer, clock: clk, log: log, cfg: cfg}
+func NewService(store *postgres.Store, hasher PasswordHasher, mailer Mailer, limits ratelimit.Limiter, jobClient *jobs.Client, clk clock.Clock, log *slog.Logger, cfg Config) *Service {
+	return &Service{store: store, hasher: hasher, mailer: mailer, limits: limits, jobs: jobClient, clock: clk, log: log, cfg: cfg}
 }

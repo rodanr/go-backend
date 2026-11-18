@@ -13,6 +13,7 @@ const (
 	CodeInvalidRefresh     = "identity.invalid_refresh_token"
 	CodeEmailTaken         = "identity.email_taken"
 	CodeWrongPassword      = "identity.wrong_password"
+	CodePasswordMismatch   = "identity.password_mismatch"
 )
 
 // Domain errors.
@@ -34,6 +35,12 @@ var (
 	ErrWrongPassword = errs.WithFields(
 		errs.New(errs.KindInvalid, CodeWrongPassword, "the current password is incorrect"),
 		errs.FieldError{Field: "current_password", Code: "incorrect", Message: "the current password is incorrect"})
+	// ErrPasswordMismatch is returned when confirming an email address with a
+	// password that differs from the one chosen at signup. It stops someone who
+	// registered another person's address from having the real owner activate it.
+	ErrPasswordMismatch = errs.WithFields(
+		errs.New(errs.KindInvalid, CodePasswordMismatch, "the password does not match the one chosen at signup"),
+		errs.FieldError{Field: "password", Code: "mismatch", Message: "enter the password you chose when signing up"})
 	// ErrInvalidRefresh means the refresh token is unknown, expired or was already used.
 	ErrInvalidRefresh = errs.New(errs.KindUnauthenticated, CodeInvalidRefresh, "the refresh token is not valid; sign in again")
 )

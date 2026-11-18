@@ -19,7 +19,9 @@ import (
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/events"
 	"example.com/go-backend/internal/platform/ids"
+	"example.com/go-backend/internal/platform/jobs"
 	"example.com/go-backend/internal/platform/password"
+	"example.com/go-backend/internal/platform/ratelimit"
 	"example.com/go-backend/internal/testutil"
 )
 
@@ -119,7 +121,11 @@ func newEnv(t *testing.T, open bool) *env {
 	hasher := &countingHasher{Hasher: password.NewHasher(fastParams(), 4)}
 	cfg := app.DefaultConfig()
 	cfg.OpenSignup = open
-	svc := app.NewService(store, hasher, mail, clk, slog.New(slog.DiscardHandler), cfg)
+	jobClient := jobs.NewClient()
+	if _, err := jobs.New(pool, jobClient, jobs.NewRegistry(), jobs.Config{Log: slog.New(slog.DiscardHandler)}); err != nil {
+		t.Fatal(err)
+	}
+	svc := app.NewService(store, hasher, mail, ratelimit.NewPostgres(pool, clk), jobClient, clk, slog.New(slog.DiscardHandler), cfg)
 	return &env{pool: pool, svc: svc, store: store, clock: clk, mail: mail, hasher: hasher}
 }
 
@@ -148,6 +154,25 @@ func mustLogin(t *testing.T, e *env, email string) app.Session {
 func (e *env) authenticated(sess app.Session) bool {
 	_, err := e.svc.Authenticate(context.Background(), sess.AccessToken)
 	return err == nil
+}
+
+// verify confirms an address with the signup password, as the client would.
+func (e *env) verify(t *testing.T, token, pw string) error {
+	t.Helper()
+	return e.svc.VerifyEmail(context.Background(), app.VerifyEmailCmd{Token: token, Password: pw})
+}
+
+// requestReset accepts a reset request and runs the job it enqueued, standing in
+// for the worker (the end-to-end tests run the real worker).
+func (e *env) requestReset(t *testing.T, email string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := e.svc.RequestPasswordReset(ctx, email); err != nil {
+		t.Fatalf("request reset for %s: %v", email, err)
+	}
+	if err := e.svc.HandlePasswordReset(ctx, email); err != nil {
+		t.Fatalf("handle reset for %s: %v", email, err)
+	}
 }
 
 func code(err error) string {
@@ -215,7 +240,7 @@ func TestOpenSignupRequiresEmailVerification(t *testing.T) {
 		t.Fatalf("right password, unverified email: %v", code(err))
 	}
 
-	if err := e.svc.VerifyEmail(ctx, e.mail.lastToken(t, "bea@example.com")); err != nil {
+	if err := e.verify(t, e.mail.lastToken(t, "bea@example.com"), goodPassword); err != nil {
 		t.Fatal(err)
 	}
 	mustLogin(t, e, "bea@example.com")
@@ -513,14 +538,13 @@ func TestPasswordResetFlow(t *testing.T) {
 		if err := e.svc.RequestPasswordReset(ctx, addr); err != nil {
 			t.Fatalf("%s: %v", addr, err)
 		}
+		_ = e.svc.HandlePasswordReset(ctx, addr) // the worker: quiet no-op for unknown or malformed
 	}
 	if len(e.mail.all()) != 0 {
 		t.Fatalf("no email may be sent for unknown addresses: %+v", e.mail.all())
 	}
 
-	if err := e.svc.RequestPasswordReset(ctx, "pam@example.com"); err != nil {
-		t.Fatal(err)
-	}
+	e.requestReset(t, "pam@example.com")
 	tok := e.mail.lastToken(t, "pam@example.com")
 
 	// A policy failure must not burn the link.
@@ -551,10 +575,10 @@ func TestResetLinksExpireAndNewRequestsSupersedeOldOnes(t *testing.T) {
 	ctx := context.Background()
 	e.register(t, "quin@example.com")
 
-	_ = e.svc.RequestPasswordReset(ctx, "quin@example.com")
+	e.requestReset(t, "quin@example.com")
 	older := e.mail.lastToken(t, "quin@example.com")
 	e.clock.Advance(time.Minute)
-	_ = e.svc.RequestPasswordReset(ctx, "quin@example.com")
+	e.requestReset(t, "quin@example.com")
 	newer := e.mail.lastToken(t, "quin@example.com")
 
 	if err := e.svc.ConfirmPasswordReset(ctx, app.ConfirmPasswordResetCmd{Token: older, NewPassword: "a fresh strong passphrase"}); code(err) != identity.CodeInvalidToken {
@@ -585,7 +609,7 @@ func TestVerifyEmailRejectsJunk(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, true)
 	for _, junk := range []string{"", "et_short", "garbage"} {
-		if err := e.svc.VerifyEmail(context.Background(), junk); code(err) != identity.CodeInvalidToken {
+		if err := e.verify(t, junk, goodPassword); code(err) != identity.CodeInvalidToken {
 			t.Errorf("%q: %v", junk, code(err))
 		}
 	}
@@ -673,10 +697,10 @@ func TestRepeatSignupForAnUnverifiedAddressReplacesThePendingPasswordAndResendsT
 		t.Fatal("a repeat signup must send a fresh link")
 	}
 
-	if err := e.svc.VerifyEmail(ctx, first); code(err) != identity.CodeInvalidToken {
+	if err := e.verify(t, first, goodPassword); code(err) != identity.CodeInvalidToken {
 		t.Fatalf("the earlier link must be dead: %v", code(err))
 	}
-	if err := e.svc.VerifyEmail(ctx, second); err != nil {
+	if err := e.verify(t, second, goodPassword); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.login(t, "vic@example.com", "the squatters long password"); err == nil {
@@ -703,4 +727,81 @@ func TestRepeatSignupForAVerifiedAddressChangesNothing(t *testing.T) {
 		t.Fatal("an existing account's password must never be replaced by a signup")
 	}
 	mustLogin(t, e, "real@example.com")
+}
+
+func TestVerificationRequiresTheSignupPasswordSoASquatterCannotHaveTheOwnerActivateTheirAccount(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, true)
+	ctx := context.Background()
+
+	// A squatter registers the victim's address with a password only they know.
+	if err := e.svc.Signup(ctx, app.SignupCmd{Email: "victim@example.com", Password: "the squatters long password"}); err != nil {
+		t.Fatal(err)
+	}
+	link := e.mail.lastToken(t, "victim@example.com")
+
+	// The victim clicks the link and, not knowing that password, cannot complete it.
+	if err := e.verify(t, link, goodPassword); code(err) != identity.CodePasswordMismatch {
+		t.Fatalf("verifying with a password other than the signup one: %v", code(err))
+	}
+	if _, err := e.login(t, "victim@example.com", "the squatters long password"); code(err) != identity.CodeEmailNotVerified {
+		t.Fatalf("the squatter's account must stay unusable: %v", code(err))
+	}
+
+	// The wrong password did not burn the link; the genuine signer can still use it.
+	if err := e.verify(t, link, "the squatters long password"); err != nil {
+		t.Fatalf("the link must survive a wrong password: %v", err)
+	}
+}
+
+func TestLoginAttemptsPerAddressAreLimitedForKnownAndUnknownAddressesAlike(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, false)
+	e.register(t, "known@example.com")
+
+	for _, addr := range []string{"known@example.com", "unknown@example.com"} {
+		for range 20 {
+			_, _ = e.login(t, addr, "guess guess guess guess")
+		}
+	}
+	// Past the budget even the correct password is refused, with the usual generic error.
+	if _, err := e.login(t, "known@example.com", goodPassword); code(err) != identity.CodeInvalidCredentials {
+		t.Fatalf("over the per-address budget: %v", code(err))
+	}
+
+	e.clock.Advance(16 * time.Minute)
+	e.clock.Advance(0)
+	// (the account backoff also expired by now; the budget is a fresh window)
+	if _, err := e.login(t, "known@example.com", goodPassword); err != nil {
+		t.Fatalf("the budget resets with the window: %v", err)
+	}
+}
+
+func TestPasswordResetRequestsAreQueuedAndThrottledPerAddress(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, false)
+	ctx := context.Background()
+
+	for range 6 {
+		if err := e.svc.RequestPasswordReset(ctx, "flood@example.com"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.svc.RequestPasswordReset(ctx, "someone-else@example.com"); err != nil {
+		t.Fatal(err)
+	}
+
+	var jobsForFlood, jobsTotal int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind = 'identity.password_reset' AND args->>'email' = 'flood@example.com'`).Scan(&jobsForFlood); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind = 'identity.password_reset'`).Scan(&jobsTotal); err != nil {
+		t.Fatal(err)
+	}
+	if jobsForFlood != 3 || jobsTotal != 4 {
+		t.Fatalf("jobs for the flooded address = %d (want 3, the budget), total = %d (want 4)", jobsForFlood, jobsTotal)
+	}
+	if len(e.mail.all()) != 0 {
+		t.Fatal("the request itself must send nothing: delivery happens in the worker")
+	}
 }

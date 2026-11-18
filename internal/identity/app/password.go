@@ -3,11 +3,14 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"example.com/go-backend/internal/identity"
 	"example.com/go-backend/internal/identity/postgres"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
+	"example.com/go-backend/internal/platform/jobs"
+	"example.com/go-backend/internal/platform/ratelimit"
 	"example.com/go-backend/internal/platform/token"
 )
 
@@ -78,12 +81,55 @@ func (s *Service) ChangePassword(ctx context.Context, cmd ChangePasswordCmd) err
 	})
 }
 
-// RequestPasswordReset emails a reset link if the address has an account. It
-// always returns nil: the response never reveals whether the address exists.
+// Reset requests per address per hour. Past it requests are silently dropped
+// (still answering as if accepted), so nobody can flood a mailbox.
+const (
+	resetRequestsPerEmail = 3
+	resetRequestWindow    = time.Hour
+)
+
+// PasswordResetArgs is the background job that looks up the account, creates the
+// token and sends the email. It carries the address (personal data), which is why
+// completed jobs are deleted after an hour (ADR 0009).
+type PasswordResetArgs struct {
+	Email string `json:"email"`
+}
+
+// Kind implements jobs.Args.
+func (PasswordResetArgs) Kind() string { return "identity.password_reset" }
+
+// RequestPasswordReset accepts a reset request. It always returns nil and always
+// does the same work, enqueue one job, whether or not the address has an account:
+// the lookup, token and email happen in a worker, so neither the response nor its
+// timing says anything about which addresses are registered.
 func (s *Service) RequestPasswordReset(ctx context.Context, rawEmail string) error {
 	email, err := identity.ParseEmail(rawEmail)
 	if err != nil {
 		return nil //nolint:nilerr // a malformed address gets the same answer as an unknown one
+	}
+	allowed, _, err := s.limits.Allow(ctx, ratelimit.KeyForEmail("reset", email.String()), resetRequestsPerEmail, resetRequestWindow)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return nil // silently dropped: do not reveal the limit or the account
+	}
+	return s.jobs.Insert(ctx, PasswordResetArgs{Email: email.String()}, nil)
+}
+
+type passwordResetWorker struct{ svc *Service }
+
+func (w passwordResetWorker) Work(ctx context.Context, a PasswordResetArgs) error {
+	return w.svc.HandlePasswordReset(ctx, a.Email)
+}
+
+// HandlePasswordReset does the work of a reset request: if the address has an
+// account, create a single-use token (superseding earlier ones) and email it.
+// Unknown addresses are a quiet no-op. It is idempotent enough to retry.
+func (s *Service) HandlePasswordReset(ctx context.Context, rawEmail string) error {
+	email, err := identity.ParseEmail(rawEmail)
+	if err != nil {
+		return jobs.Cancel(err)
 	}
 	user, err := s.store.FindByEmail(ctx, email)
 	if errors.Is(err, errs.ErrNotFound) || errs.Is(err, errs.CodeNotFound) {

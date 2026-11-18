@@ -71,7 +71,7 @@ type Config struct {
 
 	SignupMode string `env:"SIGNUP_MODE" envDefault:"invite"`
 	// AuthRateLimit is the number of requests per minute one client IP may make
-	// to /v1/auth/*. The limiter is in memory and per process.
+	// to /v1/auth/*. Counters live in Postgres, so the limit holds across instances.
 	AuthRateLimit int `env:"AUTH_RATE_LIMIT" envDefault:"20"`
 
 	// JobWorkers is how many background jobs this process runs at once (worker

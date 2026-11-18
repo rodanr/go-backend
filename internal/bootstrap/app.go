@@ -36,6 +36,7 @@ import (
 	"example.com/go-backend/internal/platform/mail"
 	"example.com/go-backend/internal/platform/password"
 	"example.com/go-backend/internal/platform/pg"
+	"example.com/go-backend/internal/platform/ratelimit"
 	"example.com/go-backend/internal/platform/webhook"
 	"example.com/go-backend/migrations"
 )
@@ -145,6 +146,10 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		o.jobsPool = pool
 	}
 
+	// One limiter, shared by every instance through Postgres.
+	limiter := ratelimit.NewPostgres(pool, o.clock)
+	ratelimit.RegisterJobs(jobReg, pool, o.clock)
+
 	// Modules: construct each one here, explicitly.
 	identityCfg := identityapp.DefaultConfig()
 	identityCfg.OpenSignup = cfg.SignupMode == config.SignupOpen
@@ -152,7 +157,7 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		identitypg.NewStore(pool, o.publisher),
 		// At most min(4, CPUs) concurrent hashes bounds memory on small hosts.
 		password.NewHasher(password.Default(), min(4, runtime.NumCPU())),
-		identityMailer{q: mail.NewQueue(jobClient)}, o.clock, log, identityCfg,
+		identityMailer{q: mail.NewQueue(jobClient)}, limiter, jobClient, o.clock, log, identityCfg,
 	)
 	identitySvc.RegisterSubscribers(evReg)
 	identitySvc.RegisterJobs(jobReg)
@@ -203,7 +208,7 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	hh.Register(mux)
 	mux.Handle("/v1/", httpx.Chain(apiMux,
 		// Cheapest check first: throttle credential endpoints per client IP.
-		httpx.OnPrefix("/v1/auth/", httpx.RateLimit(cfg.AuthRateLimit, time.Minute, cfg.TrustedProxyHeader, resp)),
+		httpx.OnPrefix("/v1/auth/", httpx.RateLimit(limiter, "auth", cfg.AuthRateLimit, time.Minute, cfg.TrustedProxyHeader, resp)),
 		authctx.Middleware(), // outermost: installs the principal holder
 		httpx.ValidateAndAuthenticate(spec, o.authn, resp), // security first, then the contract
 	))

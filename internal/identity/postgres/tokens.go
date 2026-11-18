@@ -37,6 +37,19 @@ func (s *Store) CreateEmailToken(ctx context.Context, userID ids.ID, purpose ide
 	})
 }
 
+// PeekEmailToken returns the user a still-valid token belongs to without using it
+// up, or identity.ErrInvalidToken.
+func (s *Store) PeekEmailToken(ctx context.Context, hash []byte, purpose identity.EmailPurpose, now time.Time) (ids.ID, error) {
+	userID, err := s.queries().PeekEmailToken(ctx, identitydb.PeekEmailTokenParams{TokenHash: hash, Purpose: string(purpose), Now: now})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ids.Nil(), identity.ErrInvalidToken
+	}
+	if err != nil {
+		return ids.Nil(), fmt.Errorf("peek email token: %w", err)
+	}
+	return userID, nil
+}
+
 // ConsumeEmailToken marks a token used and returns its user. Unknown, expired,
 // already-used and wrong-purpose tokens all return identity.ErrInvalidToken, so
 // a caller cannot probe which tokens exist.

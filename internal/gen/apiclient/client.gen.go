@@ -47,11 +47,6 @@ type ChangePasswordInput struct {
 	NewPassword     *string `json:"new_password,omitempty"`
 }
 
-// EmailTokenInput defines model for EmailTokenInput.
-type EmailTokenInput struct {
-	Token string `json:"token"`
-}
-
 // LoginInput defines model for LoginInput.
 type LoginInput struct {
 	Email    string  `json:"email"`
@@ -125,6 +120,13 @@ type TokenPair struct {
 // TokenPairTokenType defines model for TokenPair.TokenType.
 type TokenPairTokenType string
 
+// VerifyEmailInput defines model for VerifyEmailInput.
+type VerifyEmailInput struct {
+	// Password The password chosen at signup. Required so that an address registered by someone else cannot be activated by its real owner clicking the link.
+	Password *string `json:"password,omitempty"`
+	Token    string  `json:"token"`
+}
+
 // Problem defines model for problem.
 type Problem struct {
 	// Code Stable machine-readable error code. Clients may switch on it.
@@ -181,7 +183,7 @@ type RefreshSessionJSONRequestBody = RefreshInput
 type SignupJSONRequestBody = SignupInput
 
 // VerifyEmailJSONRequestBody defines body for VerifyEmail for application/json ContentType.
-type VerifyEmailJSONRequestBody = EmailTokenInput
+type VerifyEmailJSONRequestBody = VerifyEmailInput
 
 // CreateNoteJSONRequestBody defines body for CreateNote for application/json ContentType.
 type CreateNoteJSONRequestBody = NoteInput

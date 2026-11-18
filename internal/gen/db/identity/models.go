@@ -112,6 +112,13 @@ type Note struct {
 	Version    int64
 }
 
+// Fixed-window rate limit counters shared across instances; old windows are purged hourly.
+type RateLimit struct {
+	Key         string
+	WindowStart time.Time
+	Hits        int64
+}
+
 // Single-use rotating refresh tokens; reuse of a used token revokes the session.
 type RefreshToken struct {
 	TokenHash []byte

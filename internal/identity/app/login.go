@@ -3,11 +3,21 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"example.com/go-backend/internal/identity"
 	"example.com/go-backend/internal/identity/postgres"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
+	"example.com/go-backend/internal/platform/ratelimit"
+)
+
+// Per-address login budget. It sits well above the account backoff threshold (5):
+// the backoff protects one real account, this protects every address, real or
+// not, from being guessed at scale.
+const (
+	loginAttemptsPerEmail = 20
+	loginAttemptWindow    = 15 * time.Minute
 )
 
 // LoginCmd signs a user in.
@@ -23,6 +33,18 @@ type LoginCmd struct {
 // address, a malformed one, a locked account and a wrong password are
 // indistinguishable to the caller.
 func (s *Service) Login(ctx context.Context, cmd LoginCmd) (Session, error) {
+	// Limit attempts per address, known or not: the same budget and the same single
+	// counter write for every address, so this neither reveals which exist nor
+	// lets distributed guessing sidestep the per-account backoff.
+	allowed, _, err := s.limits.Allow(ctx, ratelimit.KeyForEmail("login", cmd.Email), loginAttemptsPerEmail, loginAttemptWindow)
+	if err != nil {
+		return Session{}, err
+	}
+	if !allowed {
+		s.hasher.DummyVerify(ctx, cmd.Password)
+		return Session{}, identity.ErrInvalidCredentials
+	}
+
 	email, err := identity.ParseEmail(cmd.Email)
 	if err != nil {
 		s.hasher.DummyVerify(ctx, cmd.Password)

@@ -89,5 +89,6 @@ func (w cleanupWorker) Work(ctx context.Context, _ CleanupArgs) error {
 // RegisterJobs registers the periodic housekeeping job.
 func (s *Service) RegisterJobs(reg *jobs.Registry) {
 	jobs.Register[CleanupArgs](reg, cleanupWorker{svc: s})
+	jobs.Register[PasswordResetArgs](reg, passwordResetWorker{svc: s})
 	jobs.RegisterPeriodic(reg, cleanupInterval, func() CleanupArgs { return CleanupArgs{} })
 }

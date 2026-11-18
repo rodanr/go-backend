@@ -207,6 +207,26 @@ COMMENT ON TABLE app.notes IS 'Reference module: personal notes owned by one use
 
 
 --
+-- Name: rate_limits; Type: TABLE; Schema: app; Owner: -
+--
+
+CREATE TABLE app.rate_limits (
+    key text NOT NULL,
+    window_start timestamp with time zone NOT NULL,
+    hits bigint NOT NULL,
+    CONSTRAINT rate_limits_hits_check CHECK ((hits >= 1)),
+    CONSTRAINT rate_limits_key_check CHECK (((char_length(key) >= 1) AND (char_length(key) <= 200)))
+);
+
+
+--
+-- Name: TABLE rate_limits; Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON TABLE app.rate_limits IS 'Fixed-window rate limit counters shared across instances; old windows are purged hourly.';
+
+
+--
 -- Name: refresh_tokens; Type: TABLE; Schema: app; Owner: -
 --
 
@@ -488,6 +508,14 @@ ALTER TABLE ONLY app.notes
 
 
 --
+-- Name: rate_limits rate_limits_pkey; Type: CONSTRAINT; Schema: app; Owner: -
+--
+
+ALTER TABLE ONLY app.rate_limits
+    ADD CONSTRAINT rate_limits_pkey PRIMARY KEY (key);
+
+
+--
 -- Name: refresh_tokens refresh_tokens_pkey; Type: CONSTRAINT; Schema: app; Owner: -
 --
 
@@ -628,6 +656,13 @@ CREATE INDEX invites_used_by_idx ON app.invites USING btree (used_by);
 --
 
 CREATE INDEX notes_owner_id_id_idx ON app.notes USING btree (owner_id, id DESC);
+
+
+--
+-- Name: rate_limits_window_start_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX rate_limits_window_start_idx ON app.rate_limits USING btree (window_start);
 
 
 --

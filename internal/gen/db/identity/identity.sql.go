@@ -480,6 +480,26 @@ func (q *Queries) ListAuditEntries(ctx context.Context, userID *uuid.UUID, rowLi
 	return items, nil
 }
 
+const peekEmailToken = `-- name: PeekEmailToken :one
+SELECT user_id FROM email_tokens
+WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > $3
+`
+
+type PeekEmailTokenParams struct {
+	TokenHash []byte
+	Purpose   string
+	Now       time.Time
+}
+
+// Reads a still-valid token without consuming it, so the caller can check
+// something (the signup password) before burning the link.
+func (q *Queries) PeekEmailToken(ctx context.Context, arg PeekEmailTokenParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, peekEmailToken, arg.TokenHash, arg.Purpose, arg.Now)
+	var user_id uuid.UUID
+	err := row.Scan(&user_id)
+	return user_id, err
+}
+
 const revokeSession = `-- name: RevokeSession :exec
 UPDATE sessions SET revoked_at = $1 WHERE id = $2 AND revoked_at IS NULL
 `

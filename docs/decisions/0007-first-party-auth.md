@@ -9,7 +9,7 @@ Projects need secure signup, signin, logout and token refresh. No mature, embedd
 
 ## Decision
 
-A first-party `identity` module: argon2id with a cap on concurrent hashes, opaque 32-byte tokens stored as SHA-256, ~15 minute access tokens, rotating refresh tokens with family reuse detection, email verification, password reset, invite-only signup by default (`SIGNUP_MODE`), per-IP and per-account rate limits, an auth audit log. Bearer tokens only (no cookies, so no CSRF surface). Hidden behind an `Authenticator` interface so it can be swapped for OIDC.
+A first-party `identity` module: argon2id with a cap on concurrent hashes, opaque 32-byte tokens stored as SHA-256, ~15 minute access tokens, rotating refresh tokens with family reuse detection, email verification, password reset, invite-only signup by default (`SIGNUP_MODE`), per-IP, per-address and per-account rate limits (counted in Postgres, shared across instances), an auth audit log. Bearer tokens only (no cookies, so no CSRF surface). Hidden behind an `Authenticator` interface so it can be swapped for OIDC.
 
 ## Consequences
 

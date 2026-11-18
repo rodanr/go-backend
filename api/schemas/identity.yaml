@@ -36,11 +36,17 @@ PasswordResetConfirm:
   properties:
     token: { type: string, maxLength: 200 }
     new_password: { type: string, format: password, writeOnly: true, maxLength: 1024 }
-EmailTokenInput:
+VerifyEmailInput:
   type: object
-  required: [token]
+  required: [token, password]
   properties:
     token: { type: string, maxLength: 200 }
+    password:
+      type: string
+      format: password
+      writeOnly: true
+      maxLength: 1024
+      description: The password chosen at signup. Required so that an address registered by someone else cannot be activated by its real owner clicking the link.
 TokenPair:
   type: object
   required: [token_type, access_token, access_expires_at, refresh_token, refresh_expires_at]

@@ -14,6 +14,7 @@ The template ships foundations only (ADR 0008). Each project adds what it needs,
 | Browser cookies + CSRF | Cookie refresh token mode in `identity`, `http.CrossOriginProtection` | Template is Bearer-only on purpose |
 | Multi-tenancy | `tenant_id` on every table and query, tenant in `authctx`, an sqlc vet rule; **decide before the first migration** | Costly to retrofit: `start-project` asks up front |
 | CORS | `go-chi/cors` or a small middleware with an allowlist | Off by default |
+| Multi-factor authentication | TOTP secrets and recovery codes in `identity` (new tables, use cases, spec paths), enforced in `Login` before issuing a session | Template has none; add before real users if the data warrants it |
 | Metrics | Prometheus handler or OTel metrics | Choose per hosting environment |
 | Release / deploy workflow | `.github/workflows/release.yml` building and pushing the image with provenance | Registry-agnostic; GHCR optional |
 | Scheduled security scan | Weekly workflow: govulncheck, image scan | |

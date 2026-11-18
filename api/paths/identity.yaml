@@ -139,7 +139,7 @@ verifyEmail:
       required: true
       content:
         application/json:
-          schema: { $ref: ../schemas/identity.yaml#/EmailTokenInput }
+          schema: { $ref: ../schemas/identity.yaml#/VerifyEmailInput }
     responses:
       '204': { description: Verified }
       '400': { $ref: ../responses.yaml#/Problem }

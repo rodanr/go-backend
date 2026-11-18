@@ -1,6 +1,6 @@
 # 0010 Package by feature: handler, service, repository
 
-- Status: accepted (supersedes the module-shape part of [0001](0001-modular-monolith-and-module-shape.md); amends [0005](0005-store-update-and-transactional-outbox.md))
+- Status: accepted (supersedes the module-shape part of [0001](0001-modular-monolith-and-module-shape.md); amends [0005](0005-store-update-and-transactional-outbox.md); the feature shape below is superseded by [0011](0011-layer-subpackages.md), the rest stands)
 - Date: 2026-11-19
 
 ## Context

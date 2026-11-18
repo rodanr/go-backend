@@ -2,12 +2,30 @@
 
 A **modular monolith**: one deployable binary, business capabilities separated into features (modules) with enforced boundaries. Postgres 18 is the only required infrastructure.
 
-## Feature shape: handler -> service -> repository
-
-Every feature (module) is grouped under its own folder with the same layers ([ADR 0010](decisions/0010-package-by-feature-handler-service-repository.md)):
+## Repository map
 
 ```
-internal/<m>/             entity (rules) and service (use cases, one file each) + the Repository interface
+api/                 the HTTP contract (openapi.yaml, paths/, schemas/) and its tooling (redocly.yaml, codegen/)
+cmd/app/             the binary: serve | migrate | healthcheck | version
+db/                  schema.sql, the checked-in snapshot of the migrated schema
+migrations/          goose SQL, forward-only (also embedded in the binary)
+internal/<feature>/  business features: entity, service/, repository/, handler/, events/
+internal/platform/   shared technical packages, no business logic
+internal/integrations/  third-party adapters behind ports declared by features
+internal/bootstrap/  composition root: one wire_<feature>.go each; only cmd/ imports it
+internal/gen/        generated code, never edited (make gen)
+internal/archtest/   tests that enforce the architecture; internal/testutil/ test database helpers
+deploy/  docs/  scripts/ (shell)  tools/ (Go dev programs: scaffolder, rename)
+sqlc.yaml  Makefile  Dockerfile  compose.yaml  tools.mod  lefthook.yml   build and tooling config at the root
+```
+
+## Feature shape: handler -> service -> repository
+
+Every feature (module) is grouped under its own folder, one package per layer ([ADR 0011](decisions/0011-layer-subpackages.md), which refines [ADR 0010](decisions/0010-package-by-feature-handler-service-repository.md)):
+
+```
+internal/<m>/             entity: rules, value types, domain errors and the Repository interface
+internal/<m>/service/     use cases (one file each), ports for third parties, jobs and event subscribers
 internal/<m>/repository/  Repository over Postgres; the only importer of internal/gen/db/<m>
 internal/<m>/handler/     strict-server handlers; maps DTOs to use-case inputs; the only importer of internal/gen/api
 internal/<m>/events/      public, versioned event contract (the only thing other features may import)
@@ -19,12 +37,12 @@ internal/<m>/events/      public, versioned event contract (the only thing other
 | --- | --- | --- |
 | change the API contract | contract | `api/*.yaml`, then `make gen` |
 | add a business rule | entity | `<m>/<entity>.go` (a method) |
-| add a use case (a sequence of steps) | service | `<m>/<usecase>.go` (one file each) |
+| add a use case (a sequence of steps) | service | `<m>/service/<usecase>.go` (one file each) |
 | change SQL, saving or locking | repository | `<m>/repository/` and the `.sql` file |
 | map JSON/HTTP to a use case | handler | `<m>/handler/` |
-| call a third party | port + adapter | interface in `<m>/ports.go`, adapter in `internal/integrations/<p>` |
-| read another feature's data | interface | declared in `<m>/ports.go`, wired in bootstrap |
-| background work | job or subscriber | a root file in the feature |
+| call a third party | port + adapter | interface in `<m>/service/ports.go`, adapter in `internal/integrations/<p>` |
+| read another feature's data | interface | declared in `<m>/service/ports.go`, wired in bootstrap |
+| background work | job or subscriber | `<m>/service/jobs.go`, `<m>/service/subscribers.go` |
 
 Quick test: if the code decides a **rule**, it is the entity; if it decides **steps**, the service; **SQL**, the repository; **JSON or HTTP**, the handler. In everyday words: Service = the use cases, Repository = the store.
 
@@ -32,16 +50,17 @@ Quick test: if the code decides a **rule**, it is the entity; if it decides **st
 flowchart LR
     Client --> httpx["platform/httpx<br/>middleware, errors"]
     httpx --> handler["<m>/handler<br/>map DTO to input"]
-    handler --> service["<m> service<br/>use cases"]
-    service --> entity["<m> entity<br/>rules (pure)"]
-    service --> repo["<m>/repository<br/>Postgres"]
+    handler --> service["<m>/service<br/>use cases"]
+    service --> entity["<m> (entity)<br/>rules, Repository interface"]
+    service -- "<m>.Repository" --> repo["<m>/repository<br/>Postgres"]
+    repo -. implements .-> entity
     repo --> pg[(Postgres 18)]
     service -. port .-> integ["integrations/*<br/>third parties"]
     repo -- "same transaction" --> outbox[(River jobs = outbox)]
     outbox --> worker["subscribers / workers"]
 ```
 
-Three kinds of types never mix: database rows (`repository`), the entity (feature package) and API types (`handler`). Dependencies point inward and `internal/archtest` fails the build on a wrong import and prints the fix: the service imports no `net/http`, SQL or generated code and reaches storage through its own `Repository` interface; another feature may import only your `events`; `platform` never imports features; only `cmd/` imports `bootstrap`. It also fails on a hand-written `Repository` fake and on assigning entity fields outside the entity.
+Three kinds of types never mix: database rows (`repository`), the entity (the feature package) and API types (`handler`). Dependencies point inward and `internal/archtest` fails the build on a wrong import and prints the fix: the entity package imports only `errs`, `ids` and its own `events`; the service imports no `net/http`, SQL or generated code and reaches storage through the entity package's `Repository` interface; the repository implements that interface and never imports the service; another feature may import only your `events`; `platform` never imports features; only `cmd/` imports `bootstrap`. It also fails on a hand-written `Repository` fake and on assigning entity fields outside the entity.
 
 ### Growing
 

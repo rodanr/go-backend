@@ -10,5 +10,5 @@ Architecture Decision Records in a short [MADR](https://adr.github.io/madr/) for
 | [0004](0004-goose-migrations-forward-only.md) | goose, forward-only migrations (Atlas rejected) | accepted |
 | [0005](0005-store-update-and-transactional-outbox.md) | `Store.Update` write path and transactional outbox | accepted |
 | [0006](0006-stdlib-servemux-and-slog.md) | Standard-library ServeMux and slog | accepted |
-| [0007](0007-first-party-auth.md) | First-party opaque-token auth | accepted (not yet built) |
+| [0007](0007-first-party-auth.md) | First-party opaque-token auth | accepted (built, review pending) |
 | [0008](0008-foundations-only-and-extensions.md) | Foundations only; everything else is an extension recipe | accepted |

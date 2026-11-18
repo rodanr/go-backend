@@ -10,6 +10,34 @@ import (
 	"uuid"
 )
 
+// Short-lived bearer tokens (SHA-256 hashes only).
+type AccessToken struct {
+	TokenHash []byte
+	SessionID uuid.UUID
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
+// Single-use email verification and password reset tokens (SHA-256 hashes only).
+type EmailToken struct {
+	TokenHash []byte
+	UserID    uuid.UUID
+	Purpose   string
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+	CreatedAt time.Time
+}
+
+// Single-use signup invitations bound to an email address (SHA-256 hashes only).
+type Invite struct {
+	CodeHash  []byte
+	Email     string
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+	UsedBy    *uuid.UUID
+	CreatedAt time.Time
+}
+
 // Reference module: personal notes owned by one user.
 type Note struct {
 	ID         uuid.UUID
@@ -20,4 +48,34 @@ type Note struct {
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
 	Version    int64
+}
+
+// Single-use rotating refresh tokens; reuse of a used token revokes the session.
+type RefreshToken struct {
+	TokenHash []byte
+	SessionID uuid.UUID
+	ExpiresAt time.Time
+	UsedAt    *time.Time
+	CreatedAt time.Time
+}
+
+// Sign-in sessions (refresh token families); revoked_at ends the session.
+type Session struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	CreatedAt time.Time
+	RevokedAt *time.Time
+}
+
+// Accounts. Referenced by other modules' tables as the only cross-module foreign key target.
+type User struct {
+	ID              uuid.UUID
+	Email           string
+	PasswordHash    string
+	EmailVerifiedAt *time.Time
+	FailedLogins    int64
+	LockedUntil     *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Version         int64
 }

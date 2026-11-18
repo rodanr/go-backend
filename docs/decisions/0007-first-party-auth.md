@@ -1,6 +1,6 @@
 # 0007 First-party opaque-token auth
 
-- Status: accepted (not yet built)
+- Status: accepted (built; external security review still required before real users)
 - Date: 2026-11-18
 
 ## Context

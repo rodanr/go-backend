@@ -2,7 +2,7 @@
 
 A minimal, production-minded template for an **API-only Go server**: modular monolith, Postgres 18, spec-first OpenAPI, free and open-source tooling only. It is the starting point for new projects, built to be extended by people and AI agents without the code turning into spaghetti.
 
-> Status: foundation and the `notes` reference module are in place: configuration, logging, HTTP middleware, health probes, Postgres with transactions and migrations, the OpenAPI 3.1 + sqlc generation pipeline, contract validation and bearer authentication driven by the spec, architecture tests, Docker, CI and Claude Code setup. Next: the `identity` module (signup, signin, refresh), jobs/outbox, webhooks and email. See `docs/architecture.md`.
+> Status: foundation, the `notes` reference module and the first-party `identity` module (signup, sign-in, rotating refresh tokens, logout, password change and reset, email verification) are in place, with an OpenAPI 3.1 + sqlc generation pipeline, contract validation, architecture tests, Docker, CI and Claude Code setup. Next: events/outbox with River jobs, webhooks and SMTP email delivery (until then outgoing email is only logged in development and fails closed in production). See `docs/architecture.md`.
 
 ## Quickstart (about 5 minutes)
 
@@ -14,6 +14,11 @@ make up        # Postgres 18 + Mailpit (dev mail catcher)
 make migrate   # apply migrations as the schema owner
 make dev       # run with hot reload on :8080
 curl localhost:8080/readyz
+
+# create your first account (invite-only signup is the default):
+go run ./cmd/app admin create-user you@example.com   # reads the password from stdin
+# or issue an invitation code for someone to sign up with:
+go run ./cmd/app admin invite friend@example.com
 ```
 
 `make doctor` diagnoses a broken setup. `make help` lists every target.

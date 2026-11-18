@@ -26,6 +26,11 @@ Use SCRAM passwords and TLS (`sslmode=require` or stricter); production rejects 
 
 Environment variables, documented in `.env.example`. Secrets can be mounted as files with `<NAME>_FILE`. Important ones: `DATABASE_URL`, `DATABASE_DIRECT_URL` (session mode, for workers and migrations), `MIGRATE_DATABASE_URL` (schema owner), `APP_ROLE`, `SHUTDOWN_GRACE`, `DRAIN_DELAY`, `TRUSTED_PROXY_HEADER`.
 
+## First account
+
+With invite-only signup (default) nobody can register until an operator acts. On the server:
+`app admin create-user you@example.com` (password on stdin) or `app admin invite friend@example.com` (prints a single-use code). `app admin revoke-sessions <email>` signs an account out everywhere.
+
 ## Rollout
 
 1. Run `app migrate` as a separate step with `MIGRATE_DATABASE_URL` (release command, one-off job, or pre-start), **before** the new version starts. Migrations are forward-only; keep each deploy compatible with the previous schema (expand/contract).

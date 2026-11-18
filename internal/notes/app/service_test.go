@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"example.com/go-backend/internal/notes/app"
 	notespg "example.com/go-backend/internal/notes/postgres"
 	"example.com/go-backend/internal/platform/clock"
@@ -16,18 +18,19 @@ import (
 
 var fixedNow = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
 
-func newService(t *testing.T) *app.Service {
+func newService(t *testing.T) (*app.Service, *pgxpool.Pool) {
 	t.Helper()
-	store := notespg.NewStore(testutil.NewDB(t), events.Discard{})
-	return app.NewService(store, clock.Fixed(fixedNow))
+	pool := testutil.NewDB(t)
+	return app.NewService(notespg.NewStore(pool, events.Discard{}), clock.Fixed(fixedNow)), pool
 }
 
 func intp(v int) *int { return &v }
 
 func TestCreateGetAndOwnership(t *testing.T) {
 	t.Parallel()
-	svc, ctx := newService(t), context.Background()
-	owner := ids.New()
+	svc, pool := newService(t)
+	ctx := context.Background()
+	owner := testutil.InsertUser(t, pool)
 
 	created, err := svc.Create(ctx, app.CreateCmd{OwnerID: owner, Title: "  Plan  ", Body: "ship it"})
 	if err != nil {
@@ -48,7 +51,8 @@ func TestCreateGetAndOwnership(t *testing.T) {
 
 func TestCreateRejectsInvalidInputWithFieldErrors(t *testing.T) {
 	t.Parallel()
-	svc := newService(t)
+	svc, pool := newService(t)
+	_ = pool
 
 	_, err := svc.Create(context.Background(), app.CreateCmd{OwnerID: ids.New(), Title: " "})
 
@@ -60,8 +64,9 @@ func TestCreateRejectsInvalidInputWithFieldErrors(t *testing.T) {
 
 func TestUpdateWithOptimisticVersion(t *testing.T) {
 	t.Parallel()
-	svc, ctx := newService(t), context.Background()
-	owner := ids.New()
+	svc, pool := newService(t)
+	ctx := context.Background()
+	owner := testutil.InsertUser(t, pool)
 	n, _ := svc.Create(ctx, app.CreateCmd{OwnerID: owner, Title: "v1"})
 
 	updated, err := svc.Update(ctx, app.UpdateCmd{ID: n.ID, ActorID: owner, Title: "v2", IfVersion: intp(1)})
@@ -80,8 +85,9 @@ func TestUpdateWithOptimisticVersion(t *testing.T) {
 
 func TestArchiveThenEditConflicts(t *testing.T) {
 	t.Parallel()
-	svc, ctx := newService(t), context.Background()
-	owner := ids.New()
+	svc, pool := newService(t)
+	ctx := context.Background()
+	owner := testutil.InsertUser(t, pool)
 	n, _ := svc.Create(ctx, app.CreateCmd{OwnerID: owner, Title: "x"})
 
 	if err := svc.Archive(ctx, app.ArchiveCmd{ID: n.ID, ActorID: owner}); err != nil {
@@ -101,8 +107,9 @@ func TestArchiveThenEditConflicts(t *testing.T) {
 
 func TestListPaginatesWithOpaqueCursors(t *testing.T) {
 	t.Parallel()
-	svc, ctx := newService(t), context.Background()
-	owner := ids.New()
+	svc, pool := newService(t)
+	ctx := context.Background()
+	owner := testutil.InsertUser(t, pool)
 	for range 5 {
 		if _, err := svc.Create(ctx, app.CreateCmd{OwnerID: owner, Title: "n"}); err != nil {
 			t.Fatal(err)
@@ -137,7 +144,8 @@ func TestListPaginatesWithOpaqueCursors(t *testing.T) {
 
 func TestListRejectsMalformedCursor(t *testing.T) {
 	t.Parallel()
-	_, err := newService(t).List(context.Background(), app.ListQuery{OwnerID: ids.New(), Cursor: "not-a-cursor"})
+	svc, _ := newService(t)
+	_, err := svc.List(context.Background(), app.ListQuery{OwnerID: ids.New(), Cursor: "not-a-cursor"})
 	if !errs.Is(err, "request.invalid_cursor") {
 		t.Fatalf("err = %v", err)
 	}

@@ -12,11 +12,15 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"runtime"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"example.com/go-backend/internal/gen/api"
+	identityapp "example.com/go-backend/internal/identity/app"
+	identityhttp "example.com/go-backend/internal/identity/httpapi"
+	identitypg "example.com/go-backend/internal/identity/postgres"
 	notesapp "example.com/go-backend/internal/notes/app"
 	noteshttp "example.com/go-backend/internal/notes/httpapi"
 	notespg "example.com/go-backend/internal/notes/postgres"
@@ -28,6 +32,7 @@ import (
 	"example.com/go-backend/internal/platform/health"
 	"example.com/go-backend/internal/platform/httpx"
 	"example.com/go-backend/internal/platform/lifecycle"
+	"example.com/go-backend/internal/platform/password"
 	"example.com/go-backend/internal/platform/pg"
 	"example.com/go-backend/migrations"
 )
@@ -43,6 +48,7 @@ type App struct {
 	log     *slog.Logger
 	health  *health.Handler
 	handler http.Handler
+	admin   *Admin
 }
 
 // Option customises New. Production wiring uses the defaults; tests and
@@ -70,15 +76,23 @@ func WithClock(c clock.Clock) Option { return func(o *options) { o.clock = c } }
 // implement the generated interface. A missing operation is a compile error, not
 // a runtime 404: that is the point of generating the interface from the spec.
 type apiHandlers struct {
-	*noteshttp.Handler
+	*identityAPI
+	*notesAPI
 }
+
+// Aliases give each embedded handler a distinct field name (both packages call
+// their type Handler).
+type (
+	identityAPI = identityhttp.Handler
+	notesAPI    = noteshttp.Handler
+)
 
 var _ api.StrictServerInterface = apiHandlers{}
 
 // New wires the application. The pool is created by the caller so tests can
 // supply a cloned database.
 func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option) (*App, error) {
-	o := options{authn: authctx.Deny{}, publisher: events.Discard{}, clock: clock.System{}}
+	o := options{publisher: events.Discard{}, clock: clock.System{}}
 	for _, opt := range opts {
 		opt(&o)
 	}
@@ -92,8 +106,24 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	resp := httpx.NewResponder(log)
 
 	// Modules: construct each one here, explicitly.
+	var mailer identityapp.Mailer = unconfiguredMailer{}
+	if !cfg.IsProduction() {
+		mailer = devMailer{log: log}
+	}
+	identityCfg := identityapp.DefaultConfig()
+	identityCfg.OpenSignup = cfg.SignupMode == config.SignupOpen
+	identitySvc := identityapp.NewService(
+		identitypg.NewStore(pool, o.publisher),
+		// At most min(4, CPUs) concurrent hashes bounds memory on small hosts.
+		password.NewHasher(password.Default(), min(4, runtime.NumCPU())),
+		mailer, o.clock, log, identityCfg,
+	)
+	if o.authn == nil {
+		o.authn = identitySvc // bearer tokens are resolved by the identity module
+	}
+
 	notesSvc := notesapp.NewService(notespg.NewStore(pool, o.publisher), o.clock)
-	handlers := apiHandlers{Handler: noteshttp.New(notesSvc)}
+	handlers := apiHandlers{identityAPI: identityhttp.New(identitySvc), notesAPI: noteshttp.New(notesSvc)}
 
 	spec, err := api.GetSpec()
 	if err != nil {
@@ -120,6 +150,8 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	mux := http.NewServeMux()
 	hh.Register(mux)
 	mux.Handle("/v1/", httpx.Chain(apiMux,
+		// Cheapest check first: throttle credential endpoints per client IP.
+		httpx.OnPrefix("/v1/auth/", httpx.RateLimit(cfg.AuthRateLimit, time.Minute, cfg.TrustedProxyHeader, resp)),
 		authctx.Middleware(), // outermost: installs the principal holder
 		httpx.ValidateAndAuthenticate(spec, o.authn, resp), // security first, then the contract
 	))
@@ -133,8 +165,12 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		httpx.MaxBody(maxBodyBytes),
 	)
 
-	return &App{cfg: cfg, log: log, health: hh, handler: handler}, nil
+	return &App{cfg: cfg, log: log, health: hh, handler: handler, admin: &Admin{svc: identitySvc}}, nil
 }
+
+// Admin returns operator-level actions (invitations, account creation, session
+// revocation) for the `app admin` command and for tests.
+func (a *App) Admin() *Admin { return a.admin }
 
 // Handler returns the root HTTP handler (used by end-to-end tests).
 func (a *App) Handler() http.Handler { return a.handler }

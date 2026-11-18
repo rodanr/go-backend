@@ -12,3 +12,8 @@ regexes = [
   '''postgres(ql)?://[A-Za-z0-9_]+:[A-Za-z0-9_]+@(localhost|127\.0\.0\.1|postgres)(:[0-9]+)?/''',
   '''POSTGRES_PASSWORD:\s*postgres\s*$''',
 ]
+
+[[allowlists]]
+description = "Throwaway passwords used as fixtures in tests (only the generic password rule; real credential patterns are still caught in tests)"
+targetRules = ["generic-password"]
+paths = ['''_test\.go$''']

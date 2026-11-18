@@ -8,9 +8,33 @@ servers:
 security:
   - bearerAuth: []
 tags:
+  - name: auth
+    description: Signup, sign-in, token refresh and password recovery.
+  - name: account
+    description: The authenticated account.
   - name: notes
     description: Personal notes (reference module).
 paths:
+  /v1/auth/signup:
+    $ref: paths/identity.yaml#/signup
+  /v1/auth/login:
+    $ref: paths/identity.yaml#/login
+  /v1/auth/refresh:
+    $ref: paths/identity.yaml#/refresh
+  /v1/auth/logout:
+    $ref: paths/identity.yaml#/logout
+  /v1/auth/logout-all:
+    $ref: paths/identity.yaml#/logoutAll
+  /v1/auth/password:
+    $ref: paths/identity.yaml#/changePassword
+  /v1/auth/password-reset:
+    $ref: paths/identity.yaml#/passwordReset
+  /v1/auth/password-reset/confirm:
+    $ref: paths/identity.yaml#/passwordResetConfirm
+  /v1/auth/verify-email:
+    $ref: paths/identity.yaml#/verifyEmail
+  /v1/me:
+    $ref: paths/identity.yaml#/me
   /v1/notes:
     $ref: paths/notes.yaml#/collection
   /v1/notes/{id}:

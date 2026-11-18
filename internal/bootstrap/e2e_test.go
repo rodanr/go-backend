@@ -9,6 +9,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -22,23 +23,11 @@ import (
 	"example.com/go-backend/internal/bootstrap"
 	"example.com/go-backend/internal/gen/api"
 	"example.com/go-backend/internal/gen/apiclient"
-	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/config"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
 	"example.com/go-backend/internal/testutil"
 )
-
-// tokens maps test bearer tokens to users; it stands in for the identity module.
-type tokens map[string]ids.ID
-
-func (tk tokens) Authenticate(_ context.Context, token string) (authctx.Principal, error) {
-	id, ok := tk[token]
-	if !ok {
-		return authctx.Principal{}, errs.ErrUnauthenticated
-	}
-	return authctx.Principal{UserID: id}, nil
-}
 
 // contractTransport validates every response against the OpenAPI document.
 type contractTransport struct {
@@ -85,17 +74,28 @@ type env struct {
 	t      *testing.T
 	server *httptest.Server
 	router routers.Router
-	users  tokens
+	admin  *bootstrap.Admin
+	// tokens maps the friendly names tests use ("alice-token") to the real
+	// access tokens issued by signing in through the API.
+	tokens map[string]string
 }
 
-func newEnv(t *testing.T) *env {
+const testPassword = "correct horse battery staple"
+
+func newEnv(t *testing.T) *env { return newEnvWith(t, nil) }
+
+// newEnvWith starts the real application against a fresh database. alice and bob
+// are created through the admin path and signed in through the real API, so
+// every notes test exercises the real identity module.
+func newEnvWith(t *testing.T, extra map[string]string) *env {
 	t.Helper()
-	users := tokens{"alice-token": ids.New(), "bob-token": ids.New()}
-	cfg, err := config.LoadFrom(map[string]string{"DATABASE_URL": "postgres://app:app@localhost:5432/app?sslmode=disable"})
+	vars := map[string]string{"DATABASE_URL": "postgres://app:app@localhost:5432/app?sslmode=disable"}
+	maps.Copy(vars, extra)
+	cfg, err := config.LoadFrom(vars)
 	if err != nil {
 		t.Fatal(err)
 	}
-	app, err := bootstrap.New(cfg, slog.New(slog.DiscardHandler), testutil.NewDB(t), bootstrap.WithAuthenticator(users))
+	app, err := bootstrap.New(cfg, slog.New(slog.DiscardHandler), testutil.NewDB(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,26 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{t: t, server: srv, router: router, users: users}
+	e := &env{t: t, server: srv, router: router, admin: app.Admin(), tokens: map[string]string{}}
+	for _, name := range []string{"alice", "bob"} {
+		e.tokens[name+"-token"] = e.signIn(name + "@example.com")
+	}
+	return e
+}
+
+// signIn creates a verified account through the admin path and signs it in
+// through the API, returning the access token.
+func (e *env) signIn(email string) string {
+	e.t.Helper()
+	ctx := context.Background()
+	if _, err := e.admin.CreateUser(ctx, email, testPassword); err != nil {
+		e.t.Fatalf("create %s: %v", email, err)
+	}
+	res, err := e.as("").LoginWithResponse(ctx, apiclient.LoginJSONRequestBody{Email: email, Password: &[]string{testPassword}[0]})
+	if err != nil || res.JSON200 == nil {
+		e.t.Fatalf("login %s: %v (status %d: %s)", email, err, res.StatusCode(), res.Body)
+	}
+	return res.JSON200.AccessToken
 }
 
 // as returns a client that authenticates with token ("" = anonymous).
@@ -119,6 +138,9 @@ func (e *env) as(token string) *apiclient.ClientWithResponses {
 	e.t.Helper()
 	opts := []apiclient.ClientOption{
 		apiclient.WithHTTPClient(&http.Client{Transport: contractTransport{t: e.t, router: e.router, next: http.DefaultTransport}}),
+	}
+	if real, ok := e.tokens[token]; ok {
+		token = real
 	}
 	if token != "" {
 		opts = append(opts, apiclient.WithRequestEditorFn(func(_ context.Context, r *http.Request) error {
@@ -220,7 +242,7 @@ func TestValidationErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	badID.Header.Set("Authorization", "Bearer alice-token")
+	badID.Header.Set("Authorization", "Bearer "+e.tokens["alice-token"])
 	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(badID)
 	if err != nil {
 		t.Fatal(err)

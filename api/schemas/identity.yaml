@@ -1,0 +1,62 @@
+SignupInput:
+  type: object
+  required: [email, password]
+  properties:
+    email: { type: string, format: email, maxLength: 254 }
+    password: { type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024 }
+    invite_code:
+      type: string
+      maxLength: 100
+      description: Required unless the server allows open signup.
+LoginInput:
+  type: object
+  required: [email, password]
+  properties:
+    email: { type: string, maxLength: 254 }
+    password: { type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024 }
+RefreshInput:
+  type: object
+  required: [refresh_token]
+  properties:
+    refresh_token: { type: string, maxLength: 200 }
+ChangePasswordInput:
+  type: object
+  required: [current_password, new_password]
+  properties:
+    current_password: { type: string, format: password, writeOnly: true, maxLength: 1024 }
+    new_password: { type: string, format: password, writeOnly: true, maxLength: 1024 }
+PasswordResetRequest:
+  type: object
+  required: [email]
+  properties:
+    email: { type: string, maxLength: 254 }
+PasswordResetConfirm:
+  type: object
+  required: [token, new_password]
+  properties:
+    token: { type: string, maxLength: 200 }
+    new_password: { type: string, format: password, writeOnly: true, maxLength: 1024 }
+EmailTokenInput:
+  type: object
+  required: [token]
+  properties:
+    token: { type: string, maxLength: 200 }
+TokenPair:
+  type: object
+  required: [token_type, access_token, access_expires_at, refresh_token, refresh_expires_at]
+  properties:
+    token_type: { type: string, enum: [Bearer] }
+    access_token: { type: string }
+    access_expires_at: { type: string, format: date-time }
+    refresh_token:
+      type: string
+      description: Single use. Exchange it for a new pair before it expires; reusing it ends the session.
+    refresh_expires_at: { type: string, format: date-time }
+Account:
+  type: object
+  required: [id, email, email_verified, created_at]
+  properties:
+    id: { type: string, format: uuid }
+    email: { type: string }
+    email_verified: { type: boolean }
+    created_at: { type: string, format: date-time }

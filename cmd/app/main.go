@@ -2,6 +2,7 @@
 //
 //	app serve        run the HTTP API and/or workers according to APP_ROLE (default)
 //	app migrate      apply database migrations as the schema owner, then exit
+//	app admin ...    operator commands: invite, create-user, revoke-sessions (see `app admin`)
 //	app healthcheck  probe /livez on this instance; exit 0 if healthy (for container HEALTHCHECK)
 //	app version      print the build version
 package main
@@ -45,12 +46,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = serve(ctx, stderr)
 	case "migrate":
 		err = migrate(ctx, stderr)
+	case "admin":
+		err = admin(ctx, args[1:], os.Stdin, stdout, stderr)
 	case "healthcheck":
 		err = healthcheck(ctx)
 	case "version":
 		_, err = fmt.Fprintln(stdout, version)
 	default:
-		_, _ = fmt.Fprintf(stderr, "unknown command %q\nusage: app [serve|migrate|healthcheck|version]\n", cmd)
+		_, _ = fmt.Fprintf(stderr, "unknown command %q\nusage: app [serve|migrate|admin|healthcheck|version]\n", cmd)
 		return 2
 	}
 	if err != nil {

@@ -1,0 +1,156 @@
+signup:
+  post:
+    operationId: Signup
+    tags: [auth]
+    summary: Create an account
+    description: |
+      Always answers 202 for a well-formed request, whether or not the address is
+      already registered, so it cannot be used to discover accounts. With
+      invite-only signup an `invite_code` issued for this exact address is required.
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: ../schemas/identity.yaml#/SignupInput }
+    responses:
+      '202': { description: Accepted }
+      '400': { $ref: ../responses.yaml#/Problem }
+      '403': { $ref: ../responses.yaml#/Problem }
+      '422': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+login:
+  post:
+    operationId: Login
+    tags: [auth]
+    summary: Sign in
+    description: Every credential failure returns the same 401, so it reveals nothing about which emails exist.
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: ../schemas/identity.yaml#/LoginInput }
+    responses:
+      '200':
+        description: Signed in
+        content:
+          application/json:
+            schema: { $ref: ../schemas/identity.yaml#/TokenPair }
+      '400': { $ref: ../responses.yaml#/Problem }
+      '401': { $ref: ../responses.yaml#/Problem }
+      '403': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+refresh:
+  post:
+    operationId: RefreshSession
+    tags: [auth]
+    summary: Exchange a refresh token for a new token pair
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: ../schemas/identity.yaml#/RefreshInput }
+    responses:
+      '200':
+        description: New token pair
+        content:
+          application/json:
+            schema: { $ref: ../schemas/identity.yaml#/TokenPair }
+      '400': { $ref: ../responses.yaml#/Problem }
+      '401': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+logout:
+  post:
+    operationId: Logout
+    tags: [auth]
+    summary: End the current session
+    responses:
+      '204': { description: Signed out }
+      '401': { $ref: ../responses.yaml#/Problem }
+logoutAll:
+  post:
+    operationId: LogoutAll
+    tags: [auth]
+    summary: End every session of the caller, on all devices
+    responses:
+      '204': { description: Signed out everywhere }
+      '401': { $ref: ../responses.yaml#/Problem }
+changePassword:
+  post:
+    operationId: ChangePassword
+    tags: [auth]
+    summary: Change the password
+    description: Ends every session, including the caller's; sign in again afterwards.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: ../schemas/identity.yaml#/ChangePasswordInput }
+    responses:
+      '204': { description: Password changed }
+      '400': { $ref: ../responses.yaml#/Problem }
+      '401': { $ref: ../responses.yaml#/Problem }
+      '422': { $ref: ../responses.yaml#/Problem }
+passwordReset:
+  post:
+    operationId: RequestPasswordReset
+    tags: [auth]
+    summary: Email a password reset link
+    description: Always answers 202, whether or not the address has an account.
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: ../schemas/identity.yaml#/PasswordResetRequest }
+    responses:
+      '202': { description: Accepted }
+      '400': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+passwordResetConfirm:
+  post:
+    operationId: ConfirmPasswordReset
+    tags: [auth]
+    summary: Set a new password using an emailed token
+    description: Ends every existing session.
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: ../schemas/identity.yaml#/PasswordResetConfirm }
+    responses:
+      '204': { description: Password reset }
+      '400': { $ref: ../responses.yaml#/Problem }
+      '422': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+verifyEmail:
+  post:
+    operationId: VerifyEmail
+    tags: [auth]
+    summary: Confirm an email address with the emailed token
+    security: []
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: ../schemas/identity.yaml#/EmailTokenInput }
+    responses:
+      '204': { description: Verified }
+      '400': { $ref: ../responses.yaml#/Problem }
+      '422': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+me:
+  get:
+    operationId: GetMe
+    tags: [account]
+    summary: The authenticated account
+    responses:
+      '200':
+        description: The caller's account
+        content:
+          application/json:
+            schema: { $ref: ../schemas/identity.yaml#/Account }
+      '401': { $ref: ../responses.yaml#/Problem }

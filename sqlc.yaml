@@ -40,6 +40,40 @@ sql:
       - delete-needs-where
       - for-update-uses-no-key
       - many-needs-limit
+  - name: identity
+    engine: postgresql
+    schema: migrations
+    queries: internal/identity/postgres
+    gen:
+      go:
+        package: identitydb
+        out: internal/gen/db/identity
+        sql_package: pgx/v5
+        emit_empty_slices: true
+        emit_json_tags: false
+        emit_pointers_for_null_types: true
+        query_parameter_limit: 2
+        overrides:
+          - db_type: uuid
+            go_type: { import: uuid, type: UUID }
+          - db_type: uuid
+            nullable: true
+            go_type: { import: uuid, type: UUID, pointer: true }
+          - db_type: timestamptz
+            go_type: { import: time, type: Time }
+          - db_type: timestamptz
+            nullable: true
+            go_type: { import: time, type: Time, pointer: true }
+    analyzer:
+      database: false
+    database:
+      uri: ${SQLC_DATABASE_URL}
+    rules:
+      - sqlc/db-prepare
+      - update-needs-where
+      - delete-needs-where
+      - for-update-uses-no-key
+      - many-needs-limit
 rules:
   - name: update-needs-where
     message: "UPDATE must have a WHERE clause"

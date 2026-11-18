@@ -68,6 +68,9 @@ type Config struct {
 	TrustedProxyHeader string `env:"TRUSTED_PROXY_HEADER"`
 
 	SignupMode string `env:"SIGNUP_MODE" envDefault:"invite"`
+	// AuthRateLimit is the number of requests per minute one client IP may make
+	// to /v1/auth/*. The limiter is in memory and per process.
+	AuthRateLimit int `env:"AUTH_RATE_LIMIT" envDefault:"20"`
 }
 
 // secretVars lists variables that may also be supplied as <NAME>_FILE.
@@ -127,6 +130,9 @@ func (c Config) Validate() error {
 	if c.ShutdownGrace <= 0 {
 		errs = append(errs, errors.New("SHUTDOWN_GRACE must be positive"))
 	}
+	if c.AuthRateLimit < 1 {
+		errs = append(errs, errors.New("AUTH_RATE_LIMIT must be at least 1"))
+	}
 	if c.DrainDelay < 0 || c.DrainDelay >= c.ShutdownGrace {
 		errs = append(errs, errors.New("DRAIN_DELAY must be zero or positive and shorter than SHUTDOWN_GRACE"))
 	}
@@ -173,6 +179,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("migrate_database_url", redactURL(c.MigrateDatabaseURL)),
 		slog.String("trusted_proxy_header", c.TrustedProxyHeader),
 		slog.String("signup_mode", c.SignupMode),
+		slog.Int("auth_rate_limit", c.AuthRateLimit),
 	)
 }
 

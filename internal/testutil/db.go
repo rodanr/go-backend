@@ -277,3 +277,13 @@ func userURL(t testing.TB, adminURL, user, pass, db string) string {
 	}
 	return userURLFor(adminURL, user, pass, db)
 }
+
+// InsertUser creates a minimal account row and returns its id, for tests of
+// modules whose tables reference users. (Identity's own tests use its Store.)
+func InsertUser(t testing.TB, db *pgxpool.Pool) ids.ID {
+	t.Helper()
+	id := ids.New()
+	OwnerExec(t, db, fmt.Sprintf(
+		`INSERT INTO users (id, email, password_hash) VALUES ('%s', 'user-%s@test.example', 'not-a-real-hash')`, id, id))
+	return id
+}

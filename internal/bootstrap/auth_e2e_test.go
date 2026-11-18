@@ -1,0 +1,233 @@
+package bootstrap_test
+
+// End-to-end tests of the authentication flows through the real HTTP API.
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	"example.com/go-backend/internal/gen/apiclient"
+	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/platform/errs"
+)
+
+func str(s string) *string { return &s }
+
+func loginBody(email, pw string) apiclient.LoginJSONRequestBody {
+	return apiclient.LoginJSONRequestBody{Email: email, Password: str(pw)}
+}
+
+func TestSignupWithInviteThenFullSessionLifecycle(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := context.Background()
+	anon := e.as("")
+
+	invite, _, err := e.admin.CreateInvite(ctx, "carol@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	signup, err := anon.SignupWithResponse(ctx, apiclient.SignupJSONRequestBody{
+		Email: openapi_types.Email("carol@example.com"), Password: str(testPassword), InviteCode: str(invite),
+	})
+	if err != nil || signup.StatusCode() != http.StatusAccepted {
+		t.Fatalf("signup: %v status=%d body=%s", err, signup.StatusCode(), signup.Body)
+	}
+
+	login, err := anon.LoginWithResponse(ctx, loginBody("carol@example.com", testPassword))
+	if err != nil || login.JSON200 == nil {
+		t.Fatalf("login: %v %d %s", err, login.StatusCode(), login.Body)
+	}
+	pair := *login.JSON200
+	if pair.TokenType != apiclient.Bearer || pair.AccessToken == "" || pair.RefreshToken == "" {
+		t.Fatalf("token pair = %+v", pair)
+	}
+
+	// The access token reaches a secured route.
+	e.tokens["carol"] = pair.AccessToken
+	me, _ := e.as("carol").GetMeWithResponse(ctx)
+	if me.JSON200 == nil || me.JSON200.Email != "carol@example.com" || !me.JSON200.EmailVerified {
+		t.Fatalf("me: %d %s", me.StatusCode(), me.Body)
+	}
+
+	// Refresh rotates the pair; replaying the old refresh token ends the session.
+	next, _ := anon.RefreshSessionWithResponse(ctx, apiclient.RefreshInput{RefreshToken: pair.RefreshToken})
+	if next.JSON200 == nil || next.JSON200.RefreshToken == pair.RefreshToken {
+		t.Fatalf("refresh: %d %s", next.StatusCode(), next.Body)
+	}
+	e.tokens["carol-2"] = next.JSON200.AccessToken
+	if res, _ := e.as("carol-2").GetMeWithResponse(ctx); res.JSON200 == nil {
+		t.Fatalf("the refreshed access token must work: %d", res.StatusCode())
+	}
+	replay, _ := anon.RefreshSessionWithResponse(ctx, apiclient.RefreshInput{RefreshToken: pair.RefreshToken})
+	if replay.StatusCode() != http.StatusUnauthorized || problemCode(replay.ApplicationproblemJSON401) != identity.CodeInvalidRefresh {
+		t.Fatalf("replay: %d %s", replay.StatusCode(), replay.Body)
+	}
+	if res, _ := e.as("carol-2").GetMeWithResponse(ctx); res.StatusCode() != http.StatusUnauthorized {
+		t.Fatalf("after a replay the whole session must be dead, got %d", res.StatusCode())
+	}
+}
+
+func TestLogoutEndsOnlyThatSession(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := context.Background()
+	e.tokens["alice-phone"] = e.signInAgain("alice@example.com")
+
+	if res, _ := e.as("alice-phone").LogoutWithResponse(ctx); res.StatusCode() != http.StatusNoContent {
+		t.Fatalf("logout: %d %s", res.StatusCode(), res.Body)
+	}
+	if res, _ := e.as("alice-phone").GetMeWithResponse(ctx); res.StatusCode() != http.StatusUnauthorized {
+		t.Fatalf("the logged-out token must stop working, got %d", res.StatusCode())
+	}
+	if res, _ := e.as("alice-token").GetMeWithResponse(ctx); res.JSON200 == nil {
+		t.Fatalf("another session of the same user must survive: %d", res.StatusCode())
+	}
+
+	if res, _ := e.as("alice-token").LogoutAllWithResponse(ctx); res.StatusCode() != http.StatusNoContent {
+		t.Fatalf("logout-all: %d", res.StatusCode())
+	}
+	if res, _ := e.as("alice-token").GetMeWithResponse(ctx); res.StatusCode() != http.StatusUnauthorized {
+		t.Fatalf("logout-all must end every session, got %d", res.StatusCode())
+	}
+}
+
+// signInAgain opens a second session for an existing account.
+func (e *env) signInAgain(email string) string {
+	e.t.Helper()
+	res, err := e.as("").LoginWithResponse(context.Background(), loginBody(email, testPassword))
+	if err != nil || res.JSON200 == nil {
+		e.t.Fatalf("login %s: %v %d %s", email, err, res.StatusCode(), res.Body)
+	}
+	return res.JSON200.AccessToken
+}
+
+func TestCredentialFailuresAreIdenticalOverTheWire(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := context.Background()
+	anon := e.as("")
+
+	wrong, _ := anon.LoginWithResponse(ctx, loginBody("alice@example.com", "definitely not the password"))
+	unknown, _ := anon.LoginWithResponse(ctx, loginBody("nobody@example.com", "definitely not the password"))
+
+	for name, res := range map[string]*apiclient.LoginResponse{"wrong password": wrong, "unknown email": unknown} {
+		if res.StatusCode() != http.StatusUnauthorized || res.ApplicationproblemJSON401 == nil ||
+			res.ApplicationproblemJSON401.Code != identity.CodeInvalidCredentials {
+			t.Errorf("%s: %d %s", name, res.StatusCode(), res.Body)
+		}
+	}
+	if wrong.ApplicationproblemJSON401.Detail == nil || unknown.ApplicationproblemJSON401.Detail == nil ||
+		*wrong.ApplicationproblemJSON401.Detail != *unknown.ApplicationproblemJSON401.Detail {
+		t.Fatal("the two failures must be byte-for-byte indistinguishable in their detail")
+	}
+}
+
+func TestSignupWithoutAValidInviteIsRefused(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	res, _ := e.as("").SignupWithResponse(context.Background(), apiclient.SignupJSONRequestBody{
+		Email: openapi_types.Email("mallory@example.com"), Password: str(testPassword),
+	})
+	if res.StatusCode() != http.StatusForbidden {
+		t.Fatalf("status = %d: invite-only is the default, open signup must be opted into", res.StatusCode())
+	}
+}
+
+func TestSecuredRoutesRejectUnauthenticatedAndGarbageTokens(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := context.Background()
+
+	for _, token := range []string{"", "at_not-a-real-token-but-the-right-shape-xxxxxxxxxxxxxxxxxx", "garbage"} {
+		res, _ := e.as(token).GetMeWithResponse(ctx)
+		if res.StatusCode() != http.StatusUnauthorized {
+			t.Errorf("token %q: status %d", token, res.StatusCode())
+		}
+	}
+	// Change-password needs authentication too, and the body shape must not matter first.
+	res, _ := e.as("").ChangePasswordWithResponse(ctx, apiclient.ChangePasswordJSONRequestBody{
+		CurrentPassword: str("x"), NewPassword: str("y"),
+	})
+	if res.StatusCode() != http.StatusUnauthorized {
+		t.Fatalf("anonymous change-password: %d", res.StatusCode())
+	}
+}
+
+func TestChangePasswordEndsSessionsAndTheNewPasswordWorks(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := context.Background()
+	newPassword := "an entirely new passphrase"
+
+	if res, _ := e.as("alice-token").ChangePasswordWithResponse(ctx, apiclient.ChangePasswordJSONRequestBody{
+		CurrentPassword: str("not my password"), NewPassword: str(newPassword),
+	}); res.StatusCode() != http.StatusUnprocessableEntity || problemCode(res.ApplicationproblemJSON422) != identity.CodeWrongPassword {
+		t.Fatalf("wrong current password: %d %s", res.StatusCode(), res.Body)
+	}
+	if res, _ := e.as("alice-token").ChangePasswordWithResponse(ctx, apiclient.ChangePasswordJSONRequestBody{
+		CurrentPassword: str(testPassword), NewPassword: str(newPassword),
+	}); res.StatusCode() != http.StatusNoContent {
+		t.Fatalf("change: %d %s", res.StatusCode(), res.Body)
+	}
+
+	if res, _ := e.as("alice-token").GetMeWithResponse(ctx); res.StatusCode() != http.StatusUnauthorized {
+		t.Fatalf("every session must end after a password change, got %d", res.StatusCode())
+	}
+	if res, _ := e.as("").LoginWithResponse(ctx, loginBody("alice@example.com", testPassword)); res.StatusCode() != http.StatusUnauthorized {
+		t.Fatal("the old password must stop working")
+	}
+	if res, _ := e.as("").LoginWithResponse(ctx, loginBody("alice@example.com", newPassword)); res.JSON200 == nil {
+		t.Fatal("the new password must work")
+	}
+}
+
+func TestPasswordResetRequestNeverRevealsAccounts(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := context.Background()
+
+	for _, email := range []string{"alice@example.com", "nobody@example.com", "garbage"} {
+		res, _ := e.as("").RequestPasswordResetWithResponse(ctx, apiclient.PasswordResetRequest{Email: email})
+		if res.StatusCode() != http.StatusAccepted {
+			t.Errorf("%s: status %d, want an identical 202", email, res.StatusCode())
+		}
+	}
+	bad, _ := e.as("").ConfirmPasswordResetWithResponse(ctx, apiclient.PasswordResetConfirm{Token: "et_junk", NewPassword: str("a brand new passphrase")})
+	if bad.StatusCode() != http.StatusUnprocessableEntity || problemCode(bad.ApplicationproblemJSON422) != identity.CodeInvalidToken {
+		t.Fatalf("junk reset token: %d %s", bad.StatusCode(), bad.Body)
+	}
+}
+
+func TestAuthEndpointsAreRateLimitedPerClient(t *testing.T) {
+	t.Parallel()
+	e := newEnvWith(t, map[string]string{"AUTH_RATE_LIMIT": "8"})
+	ctx := context.Background()
+	anon := e.as("")
+
+	statuses := map[int]int{}
+	// The harness already spent 2 of the 8 on signing in alice and bob.
+	for range 9 {
+		res, err := anon.LoginWithResponse(ctx, loginBody("nobody@example.com", "whatever password"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		statuses[res.StatusCode()]++
+		if res.StatusCode() == http.StatusTooManyRequests {
+			if problemCode(res.ApplicationproblemJSON429) != errs.CodeRateLimited || res.HTTPResponse.Header.Get("Retry-After") == "" {
+				t.Fatalf("429 must be a problem with Retry-After: %s", res.Body)
+			}
+		}
+	}
+	if statuses[http.StatusUnauthorized] != 6 || statuses[http.StatusTooManyRequests] != 3 {
+		t.Fatalf("statuses = %v, want 6 attempts then 3 throttled", statuses)
+	}
+
+	// Throttling is for credential endpoints only: the rest of the API is unaffected.
+	if res, _ := e.as("alice-token").ListNotesWithResponse(ctx, &apiclient.ListNotesParams{}); res.StatusCode() != http.StatusOK {
+		t.Fatalf("notes must not be rate limited by auth attempts: %d", res.StatusCode())
+	}
+}

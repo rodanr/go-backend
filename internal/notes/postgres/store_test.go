@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"example.com/go-backend/internal/notes"
 	"example.com/go-backend/internal/notes/postgres"
@@ -45,10 +46,11 @@ func (r *recorder) types() []string {
 	return out
 }
 
-func newStore(t *testing.T) (*postgres.Store, *recorder) {
+func newStore(t *testing.T) (*postgres.Store, *recorder, *pgxpool.Pool) {
 	t.Helper()
 	rec := &recorder{}
-	return postgres.NewStore(testutil.NewDB(t), rec), rec
+	pool := testutil.NewDB(t)
+	return postgres.NewStore(pool, rec), rec, pool
 }
 
 var now = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
@@ -67,8 +69,8 @@ func mustCreate(t *testing.T, s *postgres.Store, owner ids.ID, title string, at 
 
 func TestCreateThenGetRoundTrips(t *testing.T) {
 	t.Parallel()
-	s, rec := newStore(t)
-	owner := ids.New()
+	s, rec, pool := newStore(t)
+	owner := testutil.InsertUser(t, pool)
 
 	n := mustCreate(t, s, owner, "Groceries", now)
 
@@ -88,8 +90,8 @@ func TestCreateThenGetRoundTrips(t *testing.T) {
 
 func TestGetHidesOtherPeoplesNotes(t *testing.T) {
 	t.Parallel()
-	s, _ := newStore(t)
-	n := mustCreate(t, s, ids.New(), "Private", now)
+	s, _, pool := newStore(t)
+	n := mustCreate(t, s, testutil.InsertUser(t, pool), "Private", now)
 
 	_, err := s.Get(context.Background(), n.State().ID, ids.New())
 
@@ -100,8 +102,8 @@ func TestGetHidesOtherPeoplesNotes(t *testing.T) {
 
 func TestUpdateSavesBumpsVersionAndPublishesEvents(t *testing.T) {
 	t.Parallel()
-	s, rec := newStore(t)
-	owner := ids.New()
+	s, rec, pool := newStore(t)
+	owner := testutil.InsertUser(t, pool)
 	n := mustCreate(t, s, owner, "Old", now)
 	id := n.State().ID
 
@@ -126,8 +128,8 @@ func TestUpdateSavesBumpsVersionAndPublishesEvents(t *testing.T) {
 
 func TestUpdateOfMissingOrForeignNoteIsNotFoundAndChangesNothing(t *testing.T) {
 	t.Parallel()
-	s, _ := newStore(t)
-	owner := ids.New()
+	s, _, pool := newStore(t)
+	owner := testutil.InsertUser(t, pool)
 	n := mustCreate(t, s, owner, "Mine", now)
 	id := n.State().ID
 
@@ -146,8 +148,8 @@ func TestUpdateOfMissingOrForeignNoteIsNotFoundAndChangesNothing(t *testing.T) {
 
 func TestFailedClosureRollsBackAndPublishesNothing(t *testing.T) {
 	t.Parallel()
-	s, rec := newStore(t)
-	owner := ids.New()
+	s, rec, pool := newStore(t)
+	owner := testutil.InsertUser(t, pool)
 	n := mustCreate(t, s, owner, "Mine", now)
 	before := len(rec.types())
 
@@ -174,7 +176,7 @@ func TestCreateIsAtomicWithEventPublishing(t *testing.T) {
 	pool := testutil.NewDB(t)
 	rec := &recorder{fail: errors.New("outbox unavailable")}
 	s := postgres.NewStore(pool, rec)
-	owner := ids.New()
+	owner := testutil.InsertUser(t, pool)
 	n, _ := notes.Create(ids.New(), owner, "Mine", "", now)
 
 	if err := s.Create(context.Background(), n); err == nil {
@@ -190,7 +192,7 @@ func TestWithTxJoinsTheCallersTransaction(t *testing.T) {
 	t.Parallel()
 	pool := testutil.NewDB(t)
 	s := postgres.NewStore(pool, &recorder{})
-	owner := ids.New()
+	owner := testutil.InsertUser(t, pool)
 	n, _ := notes.Create(ids.New(), owner, "Mine", "", now)
 	errAbort := errors.New("abort the outer transaction")
 
@@ -211,8 +213,8 @@ func TestWithTxJoinsTheCallersTransaction(t *testing.T) {
 
 func TestConcurrentUpdatesAreSerialisedWithoutLostUpdates(t *testing.T) {
 	t.Parallel()
-	s, _ := newStore(t)
-	owner := ids.New()
+	s, _, pool := newStore(t)
+	owner := testutil.InsertUser(t, pool)
 	n := mustCreate(t, s, owner, "Counter", now)
 	id := n.State().ID
 
@@ -243,16 +245,16 @@ func TestConcurrentUpdatesAreSerialisedWithoutLostUpdates(t *testing.T) {
 
 func TestListIsNewestFirstWithKeysetPagination(t *testing.T) {
 	t.Parallel()
-	s, _ := newStore(t)
+	s, _, pool := newStore(t)
 	ctx := context.Background()
-	owner := ids.New()
+	owner := testutil.InsertUser(t, pool)
 
 	var created []ids.ID
 	for i := range 5 {
 		n := mustCreate(t, s, owner, "note", now.Add(time.Duration(i)*time.Second))
 		created = append(created, n.State().ID)
 	}
-	mustCreate(t, s, ids.New(), "someone else's", now) // must never appear
+	mustCreate(t, s, testutil.InsertUser(t, pool), "someone else's", now) // must never appear
 
 	first, err := s.List(ctx, postgres.ListParams{Owner: owner, Limit: 2})
 	if err != nil || len(first) != 2 {
@@ -273,9 +275,9 @@ func TestListIsNewestFirstWithKeysetPagination(t *testing.T) {
 
 func TestListHidesArchivedUnlessAsked(t *testing.T) {
 	t.Parallel()
-	s, _ := newStore(t)
+	s, _, pool := newStore(t)
 	ctx := context.Background()
-	owner := ids.New()
+	owner := testutil.InsertUser(t, pool)
 	keep := mustCreate(t, s, owner, "keep", now)
 	gone := mustCreate(t, s, owner, "gone", now)
 	if _, err := s.Update(ctx, gone.State().ID, func(n *notes.Note) error { return n.Archive(owner, now) }); err != nil {

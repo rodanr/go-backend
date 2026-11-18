@@ -10,11 +10,20 @@
 - Least-privilege database roles; the runtime role cannot create or alter objects.
 - Dependency vulnerability scan (govulncheck) and secret scan (Betterleaks) in hooks and CI; `.env` is never committed.
 
-## Planned with the `identity` module (ADR 0007)
+## Implemented in the `identity` module (ADR 0007)
 
-argon2id with a cap on concurrent hashing, hashed opaque tokens, rotating refresh tokens with reuse detection, uniform-time login and generic errors, per-IP and per-account throttling, invite-only signup by default, auth audit log.
+- **Passwords:** argon2id (19 MiB, t=2, p=1, PHC format) with a cap on concurrent hashes; weaker stored hashes are upgraded on login. Policy is length (12 to 128 characters), not composition; breached-password checks are an extension.
+- **Tokens:** opaque 256-bit secrets with recognisable prefixes, stored only as SHA-256 hashes. Access tokens live 15 minutes, refresh tokens 30 days. Refresh tokens are single use: presenting a used one revokes the whole session (theft signal). Revocation is immediate because every request joins the session.
+- **No account enumeration:** every login failure (unknown email, wrong password, locked account, malformed email) returns the same 401 after the same hashing work; signup, password-reset requests and duplicate signups answer identically whether or not an address exists.
+- **Throttling:** per-account exponential backoff (5 failures, 1 to 15 minutes, never a permanent lock) and a per-IP limit on `/v1/auth/*` (in memory, per process; trusted proxy header is opt-in). Guessing the "current password" counts as a login failure.
+- **Sessions end** on logout, logout-all, password change and password reset.
+- **Email tokens** are single use, purpose-bound (a verification token cannot reset a password), expire (24 h / 1 h) and a newer request supersedes older ones. A rejected new password does not burn the reset link.
+- **Signup** is invite-only by default (`SIGNUP_MODE`); an invitation is bound to one address, single use, and consumed in the same transaction as the account.
+- Operator actions are available only through `app admin`, never over HTTP; passwords are read from stdin.
 
-**Before a project stores real users' data, get the auth code externally reviewed.** The module ships with a dedicated test suite and an `auth-security-review` skill, which are not a substitute.
+Known limits: the rate limiter is per process; outgoing email is logged in development and fails closed in production until the SMTP adapter lands; no MFA; no auth audit log subscriber yet (events are recorded and published, the subscriber arrives with the jobs step).
+
+**Before a project stores real users' data, get the auth code externally reviewed.** The module ships with a dedicated test suite, which is not a substitute.
 
 ## Reporting
 

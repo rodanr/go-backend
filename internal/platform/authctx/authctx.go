@@ -17,6 +17,9 @@ import (
 // Principal is the authenticated caller.
 type Principal struct {
 	UserID ids.ID
+	// SessionID identifies the sign-in the token belongs to, so logout can end
+	// exactly that session.
+	SessionID ids.ID
 }
 
 // Authenticator turns a bearer token into a Principal. It returns

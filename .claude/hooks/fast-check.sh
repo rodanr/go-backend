@@ -24,7 +24,7 @@ block() {
 
 # Spec or SQL changed but generated code did not: nudge before running tests.
 if grep -q '^gen:' Makefile 2>/dev/null; then
-  if printf '%s\n' "$files" | grep -Eq '^(api/.*\.yaml|internal/[^/]+/postgres/.*\.sql)$' \
+  if printf '%s\n' "$files" | grep -Eq '^(api/.*\.yaml|internal/[^/]+/repository/.*\.sql)$' \
      && ! printf '%s\n' "$files" | grep -q '^internal/gen/'; then
     block "api/ or *.sql changed but internal/gen/ was not regenerated. Run 'make gen', then fix any compile errors."
   fi

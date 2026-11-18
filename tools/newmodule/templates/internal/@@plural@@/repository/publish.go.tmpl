@@ -1,0 +1,44 @@
+package repository
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+
+	@@plural@@events "example.com/go-backend/internal/@@plural@@/events"
+	"example.com/go-backend/internal/platform/events"
+)
+
+// publish writes the events to the outbox inside tx. Every write path calls it,
+// so an event cannot be forgotten.
+func (r *Repository) publish(ctx context.Context, tx pgx.Tx, evs []@@plural@@events.Event) error {
+	if len(evs) == 0 {
+		return nil
+	}
+	envelopes := make([]events.Envelope, 0, len(evs))
+	for _, e := range evs {
+		env, err := toEnvelope(e)
+		if err != nil {
+			return err
+		}
+		envelopes = append(envelopes, env)
+	}
+	if err := r.events.Publish(ctx, tx, envelopes...); err != nil {
+		return fmt.Errorf("publish @@singular@@ events: %w", err)
+	}
+	return nil
+}
+
+// toEnvelope wraps a public event in the versioned envelope. An unmapped event
+// fails the write, so adding an event type without mapping it cannot go unnoticed.
+func toEnvelope(e @@plural@@events.Event) (events.Envelope, error) {
+	switch ev := e.(type) {
+	case @@plural@@events.@@Singular@@CreatedV1:
+		return events.New(@@plural@@events.Type@@Singular@@Created, 1, ev.@@Singular@@ID, ev.At, ev)
+	case @@plural@@events.@@Singular@@ArchivedV1:
+		return events.New(@@plural@@events.Type@@Singular@@Archived, 1, ev.@@Singular@@ID, ev.At, ev)
+	default:
+		return events.Envelope{}, fmt.Errorf("unmapped @@plural@@ event %T: add it to toEnvelope", e)
+	}
+}

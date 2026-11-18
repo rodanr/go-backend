@@ -12,18 +12,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"runtime"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"example.com/go-backend/internal/gen/api"
-	identityapp "example.com/go-backend/internal/identity/app"
-	identityhttp "example.com/go-backend/internal/identity/httpapi"
-	identitypg "example.com/go-backend/internal/identity/postgres"
-	notesapp "example.com/go-backend/internal/notes/app"
-	noteshttp "example.com/go-backend/internal/notes/httpapi"
-	notespg "example.com/go-backend/internal/notes/postgres"
+	identityhandler "example.com/go-backend/internal/identity/handler"
+	noteshandler "example.com/go-backend/internal/notes/handler"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/config"
@@ -34,7 +29,6 @@ import (
 	"example.com/go-backend/internal/platform/jobs"
 	"example.com/go-backend/internal/platform/lifecycle"
 	"example.com/go-backend/internal/platform/mail"
-	"example.com/go-backend/internal/platform/password"
 	"example.com/go-backend/internal/platform/pg"
 	"example.com/go-backend/internal/platform/ratelimit"
 	"example.com/go-backend/internal/platform/webhook"
@@ -97,6 +91,19 @@ func WithPublisher(p events.Publisher) Option { return func(o *options) { o.publ
 // WithClock sets the time source (tests).
 func WithClock(c clock.Clock) Option { return func(o *options) { o.clock = c } }
 
+// deps are the shared pieces every feature's wiring needs.
+type deps struct {
+	cfg       config.Config
+	log       *slog.Logger
+	pool      *pgxpool.Pool
+	publisher events.Publisher
+	clock     clock.Clock
+	limiter   ratelimit.Limiter
+	jobClient *jobs.Client
+	evReg     *events.Registry
+	jobReg    *jobs.Registry
+}
+
 // apiHandlers composes every module's handlers into the one type that must
 // implement the generated interface. A missing operation is a compile error, not
 // a runtime 404: that is the point of generating the interface from the spec.
@@ -108,8 +115,8 @@ type apiHandlers struct {
 // Aliases give each embedded handler a distinct field name (both packages call
 // their type Handler).
 type (
-	identityAPI = identityhttp.Handler
-	notesAPI    = noteshttp.Handler
+	identityAPI = identityhandler.Handler
+	notesAPI    = noteshandler.Handler
 )
 
 var _ api.StrictServerInterface = apiHandlers{}
@@ -150,23 +157,16 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	limiter := ratelimit.NewPostgres(pool, o.clock)
 	ratelimit.RegisterJobs(jobReg, pool, o.clock)
 
-	// Modules: construct each one here, explicitly.
-	identityCfg := identityapp.DefaultConfig()
-	identityCfg.OpenSignup = cfg.SignupMode == config.SignupOpen
-	identitySvc := identityapp.NewService(
-		identitypg.NewStore(pool, o.publisher),
-		// At most min(4, CPUs) concurrent hashes bounds memory on small hosts.
-		password.NewHasher(password.Default(), min(4, runtime.NumCPU())),
-		identityMailer{q: mail.NewQueue(jobClient)}, limiter, jobClient, o.clock, log, identityCfg,
-	)
-	identitySvc.RegisterSubscribers(evReg)
-	identitySvc.RegisterJobs(jobReg)
-	if o.authn == nil {
-		o.authn = identitySvc // bearer tokens are resolved by the identity module
+	// Features: one wire_<feature>.go each, called here explicitly.
+	d := deps{
+		cfg: cfg, log: log, pool: pool, publisher: o.publisher, clock: o.clock,
+		limiter: limiter, jobClient: jobClient, evReg: evReg, jobReg: jobReg,
 	}
-
-	notesSvc := notesapp.NewService(notespg.NewStore(pool, o.publisher), o.clock)
-	handlers := apiHandlers{identityAPI: identityhttp.New(identitySvc), notesAPI: noteshttp.New(notesSvc)}
+	identitySvc, identityHandler := wireIdentity(d)
+	if o.authn == nil {
+		o.authn = identitySvc // bearer tokens are resolved by the identity feature
+	}
+	handlers := apiHandlers{identityAPI: identityHandler, notesAPI: wireNotes(d)}
 
 	events.RegisterWorker(jobReg, evReg)
 	mail.RegisterWorker(jobReg, o.sender)

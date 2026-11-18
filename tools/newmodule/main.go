@@ -1,6 +1,7 @@
-// Command newmodule scaffolds a business module with the shape of the reference
-// module (internal/notes): domain, events, app, postgres and httpapi packages,
-// a migration, sqlc queries, OpenAPI paths and tests.
+// Command newmodule scaffolds a business feature with the shape of the reference
+// feature (internal/notes): the feature package (entity and service), events,
+// repository and handler packages, a migration, sqlc queries, OpenAPI paths and
+// tests.
 //
 //	go run ./tools/newmodule --name projects --singular project          # preview
 //	go run ./tools/newmodule --name projects --singular project --apply  # write
@@ -135,13 +136,20 @@ Written. Next:
     is the notes example renamed: title/body/archive). Keep names and shapes
     consistent: spec, SQL, domain and handlers must agree.
  2. make gen        # generates the API interface and typed SQL
- 3. Wire the module in internal/bootstrap/app.go:
+ 3. Wire the feature: add internal/bootstrap/wire_%[1]s.go (copy wire_notes.go):
 
-      import (
-          %[1]sapp  "%[2]s/internal/%[1]s/app"
-          %[1]shttp "%[2]s/internal/%[1]s/httpapi"
-          %[1]spg   "%[2]s/internal/%[1]s/postgres"
-      )
+      func wire%[4]s(d deps) *%[1]shandler.Handler {
+          svc := %[1]s.NewService(%[1]srepo.New(d.pool, d.publisher), d.clock)
+          return %[1]shandler.New(svc)
+      }
+
+    with these imports:
+
+          "%[2]s/internal/%[1]s"
+          %[1]shandler "%[2]s/internal/%[1]s/handler"
+          %[1]srepo    "%[2]s/internal/%[1]s/repository"
+
+    then call it from internal/bootstrap/app.go:
 
       type apiHandlers struct {
           ...
@@ -149,11 +157,10 @@ Written. Next:
       }
       type (
           ...
-          %[1]sAPI = %[1]shttp.Handler
+          %[1]sAPI = %[1]shandler.Handler
       )
 
-      %[1]sSvc := %[1]sapp.NewService(%[1]spg.NewStore(pool, o.publisher), o.clock)
-      handlers := apiHandlers{..., %[1]sAPI: %[1]shttp.New(%[1]sSvc)}
+      handlers := apiHandlers{..., %[1]sAPI: wire%[4]s(d)}
 
     (a missing operation is a compile error: that is the safety net)
  4. make db-update  # refresh db/schema.sql
@@ -161,5 +168,5 @@ Written. Next:
  6. make check
 
 Then rename %[3]s-specific wording and fields to fit your domain. Read docs/adding-a-module.md.
-`, p, modulePath, t)
+`, p, modulePath, t, title(n.Plural))
 }

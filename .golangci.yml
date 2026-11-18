@@ -45,10 +45,16 @@ linters:
               desc: use the standard library log/slog
         pgtype-confined:
           list-mode: lax
-          files: ["$all", "!**/postgres/mapping.go", "!$test"]
+          files: ["$all", "!**/repository/mapping.go", "!$test"]
           deny:
             - pkg: github.com/jackc/pgx/v5/pgtype
-              desc: pgtype types must not leak out of <module>/postgres/mapping.go
+              desc: pgtype types must not leak out of <feature>/repository/mapping.go
+        pgx-in-repository-only:
+          list-mode: lax
+          files: ["**/internal/*/*.go", "!**/internal/bootstrap/*.go", "!**/internal/testutil/*.go", "!**/internal/archtest/*.go", "!$test"]
+          deny:
+            - pkg: github.com/jackc/pgx
+              desc: a feature's service package must not use pgx; database access belongs to <feature>/repository behind the Repository interface
     exhaustive:
       default-signifies-exhaustive: true
     forbidigo:
@@ -62,7 +68,7 @@ linters:
         - pattern: ^fmt\.(Print|Printf|Println)$
           msg: log with log/slog; write to an explicit io.Writer
         - pattern: ^time\.Now$
-          msg: read time from a clock.Clock (domain/app code takes time.Time as a parameter)
+          msg: read time from a clock.Clock (entities take time.Time as a parameter; services read the injected clock)
     gosec:
       excludes:
         - G104 # unchecked errors are covered by errcheck

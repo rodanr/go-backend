@@ -19,7 +19,7 @@ var (
 
 func newNote(t *testing.T) *notes.Note {
 	t.Helper()
-	n, err := notes.Create(ids.New(), owner, "Groceries", "milk", t0)
+	n, err := notes.New(ids.New(), owner, "Groceries", "milk", t0)
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -49,7 +49,7 @@ func TestCreateValidates(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := notes.Create(ids.New(), owner, tt.title, tt.body, t0)
+			_, err := notes.New(ids.New(), owner, tt.title, tt.body, t0)
 			if tt.wantField == "" {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
@@ -64,22 +64,12 @@ func TestCreateValidates(t *testing.T) {
 	}
 }
 
-func TestCreateRecordsEventAndStartsAtVersionOne(t *testing.T) {
+func TestNewStartsAtVersionOne(t *testing.T) {
 	t.Parallel()
 	n := newNote(t)
 
-	if n.State().Version != 1 || !n.State().CreatedAt.Equal(t0) {
-		t.Fatalf("state = %+v", n.State())
-	}
-	evs := n.PullEvents()
-	if len(evs) != 1 {
-		t.Fatalf("events = %v", evs)
-	}
-	if created, ok := evs[0].(notes.NoteCreated); !ok || created.OwnerID != owner {
-		t.Fatalf("event = %#v", evs[0])
-	}
-	if len(n.PullEvents()) != 0 {
-		t.Fatal("PullEvents must clear the recorded events")
+	if n.Version != 1 || !n.CreatedAt.Equal(t0) || !n.UpdatedAt.Equal(t0) || n.Archived() {
+		t.Fatalf("note = %+v", n)
 	}
 }
 
@@ -114,15 +104,15 @@ func TestEdit(t *testing.T) {
 				if err != nil {
 					t.Fatalf("unexpected error: %v", err)
 				}
-				if s := n.State(); s.Title != "New title" || s.Body != "new body" || !s.UpdatedAt.Equal(t1) {
-					t.Fatalf("state = %+v", s)
+				if n.Title != "New title" || n.Body != "new body" || !n.UpdatedAt.Equal(t1) {
+					t.Fatalf("note = %+v", n)
 				}
 				return
 			}
 			if !errs.Is(err, tt.wantCode) {
 				t.Fatalf("err = %v, want code %s", err, tt.wantCode)
 			}
-			if n.State().Title != "Groceries" {
+			if n.Title != "Groceries" {
 				t.Fatal("a rejected edit must not change the note")
 			}
 		})
@@ -141,7 +131,6 @@ func TestArchive(t *testing.T) {
 	t.Parallel()
 
 	n := newNote(t)
-	n.PullEvents() // discard the creation event
 
 	if err := n.Archive(other, t1); !errs.Is(err, errs.CodeNotFound) {
 		t.Fatalf("a stranger must see not found, got %v", err)
@@ -149,31 +138,10 @@ func TestArchive(t *testing.T) {
 	if err := n.Archive(owner, t1); err != nil {
 		t.Fatal(err)
 	}
-	v := n.View()
-	if !v.Archived || v.ArchivedAt == nil || !v.ArchivedAt.Equal(t1) {
-		t.Fatalf("view = %+v", v)
-	}
-	if evs := n.PullEvents(); len(evs) != 1 {
-		t.Fatalf("events = %v", evs)
-	} else if _, ok := evs[0].(notes.NoteArchived); !ok {
-		t.Fatalf("event = %#v", evs[0])
+	if !n.Archived() || n.ArchivedAt == nil || !n.ArchivedAt.Equal(t1) || !n.UpdatedAt.Equal(t1) {
+		t.Fatalf("note = %+v", n)
 	}
 	if err := n.Archive(owner, t1); !errs.Is(err, notes.CodeAlreadyArchived) {
 		t.Fatalf("archiving twice: %v", err)
-	}
-}
-
-func TestRehydrateDoesNotValidateAndRoundTrips(t *testing.T) {
-	t.Parallel()
-
-	// Old rows may predate a rule (an empty title); loading them must not fail.
-	s := notes.State{ID: ids.New(), OwnerID: owner, Title: "", Body: "legacy", CreatedAt: t0, UpdatedAt: t0, Version: 3}
-	n := notes.Rehydrate(s)
-
-	if got := n.State(); got != s {
-		t.Fatalf("round trip changed state: %+v != %+v", got, s)
-	}
-	if len(n.PullEvents()) != 0 {
-		t.Fatal("rehydrating must not record events")
 	}
 }

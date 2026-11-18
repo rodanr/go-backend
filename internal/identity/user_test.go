@@ -1,6 +1,8 @@
 package identity_test
 
 import (
+	"context"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -108,20 +110,18 @@ func TestLockoutBackoffGrowsAndIsCapped(t *testing.T) {
 }
 
 func newUser(verified bool) *identity.User {
-	return identity.Register(ids.New(), "alice@example.com", "hash", verified, t0)
+	return identity.NewUser(ids.New(), "alice@example.com", "hash", verified, t0)
 }
 
-func TestRegister(t *testing.T) {
+func TestNewUser(t *testing.T) {
 	t.Parallel()
 
 	u := newUser(false)
 	if err := u.CheckCanSignIn(); !errs.Is(err, identity.CodeEmailNotVerified) {
 		t.Fatalf("unverified user may not sign in: %v", err)
 	}
-	if evs := u.PullEvents(); len(evs) != 1 {
-		t.Fatalf("events = %v", evs)
-	} else if _, ok := evs[0].(identity.UserRegistered); !ok {
-		t.Fatalf("event = %#v", evs[0])
+	if u.Version != 1 || u.Verified() {
+		t.Fatalf("user = %+v", u)
 	}
 
 	if err := newUser(true).CheckCanSignIn(); err != nil {
@@ -132,19 +132,18 @@ func TestRegister(t *testing.T) {
 func TestVerifyEmailIsIdempotent(t *testing.T) {
 	t.Parallel()
 	u := newUser(false)
-	u.PullEvents()
 
-	u.VerifyEmail(t0)
-	u.VerifyEmail(t0.Add(time.Hour))
+	first := u.VerifyEmail(t0)
+	second := u.VerifyEmail(t0.Add(time.Hour))
 
+	if !first || second {
+		t.Fatalf("VerifyEmail changed = %v then %v, want true then false", first, second)
+	}
 	if err := u.CheckCanSignIn(); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(u.PullEvents()); got != 1 {
-		t.Fatalf("verifying twice must record one event, got %d", got)
-	}
-	if v := identity.ViewOf(u.State()); !v.EmailVerified {
-		t.Fatal("view must show the verified email")
+	if !u.Verified() || !u.EmailVerifiedAt.Equal(t0) {
+		t.Fatal("the first verification time must be kept")
 	}
 }
 
@@ -167,60 +166,48 @@ func TestFailedLoginsLockTheAccountAndSuccessClearsIt(t *testing.T) {
 	}
 
 	u.RecordSuccessfulLogin(t0.Add(time.Minute))
-	if s := u.State(); s.FailedLogins != 0 || s.LockedUntil != nil {
-		t.Fatalf("success must reset throttling: %+v", s)
+	if u.FailedLogins != 0 || u.LockedUntil != nil {
+		t.Fatalf("success must reset throttling: %+v", u)
 	}
 }
 
-func TestChangePasswordResetsThrottlingAndRecordsEvent(t *testing.T) {
+func TestChangePasswordResetsThrottling(t *testing.T) {
 	t.Parallel()
 	u := newUser(true)
 	for range 6 {
 		u.RecordFailedLogin(t0)
 	}
-	u.PullEvents()
 
 	u.ChangePassword("new-hash", t0)
 
-	s := u.State()
-	if s.PasswordHash != "new-hash" || s.FailedLogins != 0 || s.LockedUntil != nil {
-		t.Fatalf("state = %+v", s)
-	}
-	if evs := u.PullEvents(); len(evs) != 1 {
-		t.Fatalf("events = %v", evs)
-	} else if _, ok := evs[0].(identity.PasswordChanged); !ok {
-		t.Fatalf("event = %#v", evs[0])
+	if u.PasswordHash != "new-hash" || u.FailedLogins != 0 || u.LockedUntil != nil {
+		t.Fatalf("user = %+v", u)
 	}
 }
 
-func TestUpgradeHashRecordsNoEvent(t *testing.T) {
+func TestUpgradeHashChangesOnlyTheHash(t *testing.T) {
 	t.Parallel()
 	u := newUser(true)
-	u.PullEvents()
-	u.UpgradeHash("stronger", t0)
-	if u.State().PasswordHash != "stronger" || len(u.PullEvents()) != 0 {
-		t.Fatal("a rehash must not look like a password change")
+	u.RecordFailedLogin(t0)
+
+	u.UpgradeHash("stronger", t0.Add(time.Hour))
+
+	if u.PasswordHash != "stronger" || u.FailedLogins != 1 {
+		t.Fatalf("a rehash must change nothing but the hash: %+v", u)
 	}
 }
 
-func TestRehydrateRoundTripsWithoutEvents(t *testing.T) {
-	t.Parallel()
-	lock := t0.Add(time.Minute)
-	s := identity.State{ID: ids.New(), Email: "a@b.co", PasswordHash: "h", FailedLogins: 2, LockedUntil: &lock, CreatedAt: t0, UpdatedAt: t0, Version: 4}
-	u := identity.Rehydrate(s)
-	if u.State() != s || len(u.PullEvents()) != 0 {
-		t.Fatal("rehydrate must round-trip and record nothing")
-	}
-}
-
-func TestHasPasswordHashDetectsAChangedCredential(t *testing.T) {
+func TestUserNeverLogsItsPasswordHash(t *testing.T) {
 	t.Parallel()
 	u := newUser(true)
-	if !u.HasPasswordHash("hash") {
-		t.Fatal("the current hash must match")
+
+	var buf strings.Builder
+	slog.New(slog.NewTextHandler(&buf, nil)).InfoContext(context.Background(), "loaded", "user", u)
+
+	if strings.Contains(buf.String(), "hash") && strings.Contains(buf.String(), u.PasswordHash) {
+		t.Fatalf("the hash leaked into a log line: %s", buf.String())
 	}
-	u.ChangePassword("new-hash", t0)
-	if u.HasPasswordHash("hash") {
-		t.Fatal("after a password change the old hash must no longer match: a login verified against it must be refused")
+	if !strings.Contains(buf.String(), u.ID.String()) {
+		t.Fatalf("expected the user id in the log line: %s", buf.String())
 	}
 }

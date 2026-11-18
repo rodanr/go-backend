@@ -12,6 +12,11 @@ import (
 	"example.com/go-backend/internal/platform/ids"
 )
 
+// Event is implemented by every payload in this package. The service returns
+// events from its use cases; the repository publishes them in the transaction
+// that saves the change.
+type Event interface{ isEvent() }
+
 // Event type names, stable.
 const (
 	TypeNoteCreated  = "notes.note_created"
@@ -32,3 +37,6 @@ type NoteArchivedV1 struct {
 	OwnerID ids.ID    `json:"owner_id"`
 	At      time.Time `json:"at"`
 }
+
+func (NoteCreatedV1) isEvent()  {}
+func (NoteArchivedV1) isEvent() {}

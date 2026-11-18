@@ -1,0 +1,65 @@
+// Package @@plural@@ is the reference feature: personal @@plural@@ owned by one user.
+//
+// Everything about a feature lives under its own folder, in three layers:
+//
+//	@@plural@@/            entity (@@singular@@.go) and use cases (service.go, create.go, ...)
+//	@@plural@@/repository  the Repository over Postgres (SQL, locking, row mapping)
+//	@@plural@@/handler     HTTP handlers (JSON <-> use case, nothing else)
+//	@@plural@@/events      the public event contract (other features may import it)
+//
+// Where do I write what?
+//
+//	a business rule                 -> @@singular@@.go (a method on the entity)
+//	a use case / sequence of steps  -> its own file here (create.go, ...)
+//	SQL, saving, locking            -> repository/ and @@plural@@.sql
+//	JSON/HTTP mapping               -> handler/
+//	an API change                   -> api/*.yaml, then `make gen`
+//
+// The request flows handler -> service -> entity rules -> repository -> database.
+// This file is the "service" layer: it orchestrates (load, call the entity, save,
+// say which events happened) and decides nothing about business meaning; that
+// belongs to the entity. It never imports net/http, SQL or generated code.
+package @@plural@@
+
+import (
+	"context"
+
+	"example.com/go-backend/internal/@@plural@@/events"
+	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/ids"
+)
+
+// Repository is what the service needs from storage. The service owns this
+// interface (the consumer defines it); @@plural@@/repository implements it over
+// Postgres. Tests use the real implementation, never a hand-written fake.
+type Repository interface {
+	// Create stores a new @@singular@@ and publishes evs in the same transaction.
+	Create(ctx context.Context, n *@@Singular@@, evs ...events.Event) error
+	// Get returns a @@singular@@ owned by owner; someone else's @@singular@@ is "not found".
+	Get(ctx context.Context, id, owner ids.ID) (*@@Singular@@, error)
+	// List returns up to p.Limit @@plural@@, newest first.
+	List(ctx context.Context, p ListParams) ([]*@@Singular@@, error)
+	// Update loads the @@singular@@ under a row lock, runs fn, saves the result and
+	// publishes the events fn returns, all in one transaction. fn must be pure
+	// (no I/O, no clock): it can run again after a deadlock retry.
+	Update(ctx context.Context, id ids.ID, fn func(*@@Singular@@) ([]events.Event, error)) (*@@Singular@@, error)
+}
+
+// ListParams selects a page of an owner's @@plural@@, newest first.
+type ListParams struct {
+	Owner           ids.ID
+	IncludeArchived bool
+	After           *ids.ID // keyset cursor: only @@plural@@ older than this id
+	Limit           int     // rows to return (callers ask for one extra to detect more)
+}
+
+// Service holds the @@plural@@ use cases.
+type Service struct {
+	repo  Repository
+	clock clock.Clock
+}
+
+// NewService returns a Service.
+func NewService(repo Repository, clk clock.Clock) *Service {
+	return &Service{repo: repo, clock: clk}
+}

@@ -39,7 +39,7 @@ var (
 	namePattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,29}$`)
 	reserved    = map[string]bool{
 		"platform": true, "gen": true, "bootstrap": true, "integrations": true, "archtest": true, "testutil": true,
-		"app": true, "events": true, "postgres": true, "httpapi": true, "internal": true, "cmd": true, "tools": true,
+		"handler": true, "events": true, "repository": true, "service": true, "internal": true, "cmd": true, "tools": true,
 		"identity": true, "notes": true, "auth": true, "webhooks": true, "health": true,
 	}
 )
@@ -147,7 +147,7 @@ func NextMigrationNumber(root string) (int, error) {
 const sqlcEntry = `  - name: @@plural@@
     engine: postgresql
     schema: migrations
-    queries: internal/@@plural@@/postgres
+    queries: internal/@@plural@@/repository
     gen:
       go:
         package: @@plural@@db

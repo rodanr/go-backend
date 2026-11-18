@@ -5,7 +5,7 @@ import (
 	"errors"
 	"log/slog"
 
-	identityapp "example.com/go-backend/internal/identity/app"
+	"example.com/go-backend/internal/identity"
 	"example.com/go-backend/internal/integrations/smtp"
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/config"
@@ -15,7 +15,7 @@ import (
 // identityMailer adapts the mail queue to the port the identity module declares.
 type identityMailer struct{ q *mail.Queue }
 
-func (m identityMailer) Send(ctx context.Context, msg identityapp.Message) error {
+func (m identityMailer) Send(ctx context.Context, msg identity.Message) error {
 	return m.q.Send(ctx, mail.Message{To: msg.To, Subject: msg.Subject, Text: msg.Text})
 }
 

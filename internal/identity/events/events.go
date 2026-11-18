@@ -10,6 +10,10 @@ import (
 	"example.com/go-backend/internal/platform/ids"
 )
 
+// Event is implemented by every payload in this package. Use cases return events
+// from their writes; the repository publishes them in the same transaction.
+type Event interface{ isEvent() }
+
 // Event type names, stable.
 const (
 	TypeUserRegistered  = "identity.user_registered"
@@ -50,3 +54,9 @@ type LoginFailedV1 struct {
 	Failures int       `json:"failures"`
 	At       time.Time `json:"at"`
 }
+
+func (UserRegisteredV1) isEvent()  {}
+func (EmailVerifiedV1) isEvent()   {}
+func (PasswordChangedV1) isEvent() {}
+func (LoginSucceededV1) isEvent()  {}
+func (LoginFailedV1) isEvent()     {}

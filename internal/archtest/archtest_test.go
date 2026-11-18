@@ -26,26 +26,33 @@ func TestRulesOnSyntheticPackages(t *testing.T) {
 		pkg  archtest.Package
 		want string // substring of the expected rule; empty means no violation
 	}{
-		{"domain may import errs", archtest.Package{ImportPath: in("notes"), Imports: []string{"errors", in("platform/errs"), in("platform/ids")}}, ""},
-		{"domain must not import clock", archtest.Package{ImportPath: in("notes"), Imports: []string{in("platform/clock")}}, "domain may import only"},
-		{"domain must not import pgx wrappers", archtest.Package{ImportPath: in("notes"), Imports: []string{in("platform/pg")}}, "domain may import only"},
-		{"domain must not import generated code", archtest.Package{ImportPath: in("notes"), Imports: []string{in("gen/db/notes")}}, "domain may import only"},
+		{"service may import errs and ids", archtest.Package{ImportPath: in("notes"), Imports: []string{"errors", in("platform/errs"), in("platform/ids")}}, ""},
+		{"service may import clock, page and its own events", archtest.Package{ImportPath: in("notes"), Imports: []string{in("platform/clock"), in("platform/page"), in("notes/events")}}, ""},
+		{"service must not import pg", archtest.Package{ImportPath: in("notes"), Imports: []string{in("platform/pg")}}, "platform/pg"},
+		{"service must not import httpx", archtest.Package{ImportPath: in("notes"), Imports: []string{in("platform/httpx")}}, "platform/httpx"},
+		{"service must not import generated db code", archtest.Package{ImportPath: in("notes"), Imports: []string{in("gen/db/notes")}}, "generated code"},
+		{"service must not import generated api code", archtest.Package{ImportPath: in("notes"), Imports: []string{in("gen/api")}}, "generated code"},
+		{"service must not import net/http", archtest.Package{ImportPath: in("notes"), Imports: []string{"net/http"}}, "net/http"},
+		{"service must not import its repository", archtest.Package{ImportPath: in("notes"), Imports: []string{in("notes/repository")}}, "own repository"},
+		{"service must not import its handler", archtest.Package{ImportPath: in("notes"), Imports: []string{in("notes/handler")}}, "own handler"},
+		{"service may import another feature's events", archtest.Package{ImportPath: in("notes"), Imports: []string{in("identity/events")}}, ""},
+		{"service must not import another feature", archtest.Package{ImportPath: in("notes"), Imports: []string{in("identity")}}, "only through its events"},
+		{"service must not import integrations", archtest.Package{ImportPath: in("notes"), Imports: []string{in("integrations/smtp")}}, "integrations"},
+		{"service must not import bootstrap", archtest.Package{ImportPath: in("notes"), Imports: []string{in("bootstrap")}}, "bootstrap"},
+		{"service tests may use the repository", archtest.Package{ImportPath: in("notes"), XTestImports: []string{in("notes/repository"), in("testutil")}}, ""},
 		{"events contract is minimal", archtest.Package{ImportPath: in("notes/events"), Imports: []string{in("platform/errs")}}, "events contract"},
-		{"app may use its own postgres and domain", archtest.Package{ImportPath: in("notes/app"), Imports: []string{in("notes"), in("notes/postgres"), in("platform/pg")}}, ""},
-		{"app must not import net/http", archtest.Package{ImportPath: in("notes/app"), Imports: []string{"net/http"}}, "net/http"},
-		{"app must not import generated api", archtest.Package{ImportPath: in("notes/app"), Imports: []string{in("gen/api")}}, "internal/gen/api"},
-		{"app may import another module's events", archtest.Package{ImportPath: in("notes/app"), Imports: []string{in("identity/events")}}, ""},
-		{"app must not import another module's app", archtest.Package{ImportPath: in("notes/app"), Imports: []string{in("identity/app")}}, "only through its events"},
-		{"app must not import integrations", archtest.Package{ImportPath: in("notes/app"), Imports: []string{in("integrations/smtp")}}, "integrations"},
-		{"app must not import httpapi", archtest.Package{ImportPath: in("notes/app"), Imports: []string{in("notes/httpapi")}}, "own httpapi"},
-		{"postgres may import its own generated queries", archtest.Package{ImportPath: in("notes/postgres"), Imports: []string{in("gen/db/notes"), in("notes")}}, ""},
-		{"postgres must not import another module's queries", archtest.Package{ImportPath: in("notes/postgres"), Imports: []string{in("gen/db/identity")}}, "internal/gen/db/<m>"},
-		{"httpapi may import generated api and its app", archtest.Package{ImportPath: in("notes/httpapi"), Imports: []string{in("gen/api"), in("notes/app")}}, ""},
-		{"httpapi must not import storage", archtest.Package{ImportPath: in("notes/httpapi"), Imports: []string{in("notes/postgres")}}, "httpapi must not import postgres"},
-		{"app must not import generated db", archtest.Package{ImportPath: in("notes/app"), Imports: []string{in("gen/db/notes")}}, "internal/gen/db/<m>"},
-		{"platform must not import a module", archtest.Package{ImportPath: in("platform/httpx"), Imports: []string{in("identity/app")}}, "platform packages"},
-		{"integration must not import a module", archtest.Package{ImportPath: in("integrations/smtp"), Imports: []string{in("notes")}}, "integrations must not import"},
-		{"only cmd imports bootstrap", archtest.Package{ImportPath: in("notes/app"), Imports: []string{in("bootstrap")}}, "bootstrap"},
+		{"repository may import its own generated queries and entity", archtest.Package{ImportPath: in("notes/repository"), Imports: []string{in("gen/db/notes"), in("notes"), in("notes/events"), in("platform/pg")}}, ""},
+		{"repository must not import another feature's queries", archtest.Package{ImportPath: in("notes/repository"), Imports: []string{in("gen/db/identity")}}, "internal/gen/db/<m>"},
+		{"repository must not import another feature", archtest.Package{ImportPath: in("notes/repository"), Imports: []string{in("identity")}}, "other features"},
+		{"repository must not import handler", archtest.Package{ImportPath: in("notes/repository"), Imports: []string{in("notes/handler")}}, "must not import handler"},
+		{"handler may import generated api and its service", archtest.Package{ImportPath: in("notes/handler"), Imports: []string{in("gen/api"), in("notes")}}, ""},
+		{"handler must not import storage", archtest.Package{ImportPath: in("notes/handler"), Imports: []string{in("notes/repository")}}, "handler must not import repository"},
+		{"handler must not import generated db code", archtest.Package{ImportPath: in("notes/handler"), Imports: []string{in("gen/db/notes")}}, "internal/gen/db/<m>"},
+		{"only handler imports generated api", archtest.Package{ImportPath: in("notes/repository"), Imports: []string{in("gen/api")}}, "internal/gen/api"},
+		{"unknown sub-packages are rejected", archtest.Package{ImportPath: in("notes/app"), Imports: []string{in("notes")}}, "only the sub-packages"},
+		{"platform must not import a feature", archtest.Package{ImportPath: in("platform/httpx"), Imports: []string{in("identity")}}, "platform packages"},
+		{"integration must not import a feature", archtest.Package{ImportPath: in("integrations/smtp"), Imports: []string{in("notes")}}, "integrations must not import"},
+		{"only cmd imports bootstrap", archtest.Package{ImportPath: in("notes/handler"), Imports: []string{in("bootstrap")}}, "bootstrap"},
 		{"cmd may import bootstrap", archtest.Package{ImportPath: mod + "/cmd/app", Imports: []string{in("bootstrap")}}, ""},
 		{"apiclient is test-only", archtest.Package{ImportPath: in("bootstrap"), Imports: []string{in("gen/apiclient")}}, "test-only"},
 		{"apiclient allowed from tests", archtest.Package{ImportPath: in("bootstrap"), XTestImports: []string{in("gen/apiclient")}}, ""},
@@ -75,7 +82,7 @@ func TestRulesOnSyntheticPackages(t *testing.T) {
 func TestEveryViolationNamesTheFix(t *testing.T) {
 	t.Parallel()
 
-	got := archtest.Check(mod, []archtest.Package{{ImportPath: in("notes/app"), Imports: []string{"net/http", in("gen/api")}}})
+	got := archtest.Check(mod, []archtest.Package{{ImportPath: in("notes"), Imports: []string{"net/http", in("gen/api")}}})
 	if len(got) < 2 {
 		t.Fatalf("expected at least two violations, got %v", got)
 	}
@@ -89,16 +96,78 @@ func TestEveryViolationNamesTheFix(t *testing.T) {
 func TestRequiredSubpackages(t *testing.T) {
 	t.Parallel()
 
-	complete := []archtest.Package{{ImportPath: in("notes")}, {ImportPath: in("notes/app")}, {ImportPath: in("notes/httpapi")}}
+	complete := []archtest.Package{{ImportPath: in("notes")}, {ImportPath: in("notes/repository")}, {ImportPath: in("notes/handler")}}
 	if v := archtest.CheckRequired(mod, complete); len(v) != 0 {
-		t.Fatalf("complete module flagged: %v", v)
+		t.Fatalf("complete feature flagged: %v", v)
 	}
-	missing := []archtest.Package{{ImportPath: in("notes")}, {ImportPath: in("notes/app")}}
-	if v := archtest.CheckRequired(mod, missing); len(v) != 1 || !strings.Contains(v[0].Import, "httpapi") {
-		t.Fatalf("expected one missing httpapi violation, got %v", v)
+	missing := []archtest.Package{{ImportPath: in("notes")}, {ImportPath: in("notes/repository")}}
+	if v := archtest.CheckRequired(mod, missing); len(v) != 1 || !strings.Contains(v[0].Import, "handler") {
+		t.Fatalf("expected one missing handler violation, got %v", v)
 	}
 	if v := archtest.CheckRequired(mod, []archtest.Package{{ImportPath: in("platform/errs")}}); len(v) != 0 {
-		t.Fatalf("platform is not a business module: %v", v)
+		t.Fatalf("platform is not a feature: %v", v)
+	}
+}
+
+// write creates a Go file (and its directories) under root for the source
+// checks below.
+func write(t *testing.T, root, rel, src string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+const serviceSrc = `package projects
+
+type Repository interface {
+	Get(id string) (string, error)
+	Save(v string) error
+}
+`
+
+func TestRepositoryFakesAreRejected(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "internal/projects/service.go", serviceSrc+"\ntype Service struct{}\n\nfunc (*Service) Get(string) (string, error) { return \"\", nil }\nfunc (*Service) Save(string) error { return nil }\n")
+	write(t, root, "internal/projects/repository/repository.go", "package repository\n\ntype Repository struct{}\n\nfunc (*Repository) Get(string) (string, error) { return \"\", nil }\nfunc (*Repository) Save(string) error { return nil }\n")
+	write(t, root, "internal/projects/service_test.go", "package projects_test\n\ntype fakeRepo struct{}\n\nfunc (fakeRepo) Get(string) (string, error) { return \"\", nil }\nfunc (fakeRepo) Save(string) error { return nil }\n")
+	// Another feature's real repository has the same method names: not a fake.
+	write(t, root, "internal/tasks/repository/repository.go", "package repository\n\ntype Repository struct{}\n\nfunc (*Repository) Get(string) (string, error) { return \"\", nil }\nfunc (*Repository) Save(string) error { return nil }\n")
+	write(t, root, "internal/projects/outbox_test.go", "package projects_test\n\ntype recorder struct{}\n\nfunc (recorder) Publish() error { return nil }\n")
+
+	got, err := archtest.CheckNoRepositoryFakes(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !strings.Contains(got[0].Import, "fakeRepo") || got[0].Fix == "" {
+		t.Fatalf("want exactly the fakeRepo violation (the real repository and the outbox recorder are fine), got %v", got)
+	}
+}
+
+func TestEntityFieldWritesOutsideTheEntityAreRejected(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "internal/projects/project.go", "package projects\n\ntype Project struct {\n\tID string\n\tName string\n\tVersion int\n}\n\nfunc (p *Project) Rename(n string) { p.Name = n }\n")
+	write(t, root, "internal/projects/rename.go", "package projects\n\nfunc rename(p *Project) { p.Name = \"x\"; p.Version++ }\n")
+	write(t, root, "internal/projects/handler/handler.go", "package handler\n\nimport \"example.com/x/internal/projects\"\n\nfunc h(p *projects.Project) { p.Name = \"y\" }\n")
+	write(t, root, "internal/projects/repository/mapping.go", "package repository\n\nimport \"example.com/x/internal/projects\"\n\nfunc m(p *projects.Project) { p.Name = \"z\" }\n")
+	write(t, root, "internal/projects/rename_test.go", "package projects\n\nfunc setup(p *Project) { p.Name = \"t\" }\n")
+
+	got, err := archtest.CheckEntityFieldWrites(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	places := map[string]int{}
+	for _, v := range got {
+		places[v.Package]++
+	}
+	if places["projects/rename.go"] != 2 || places["projects/handler/handler.go"] != 1 || len(got) != 3 {
+		t.Fatalf("want 2 writes in rename.go and 1 in the handler (entity file, mapping.go and tests are exempt), got %v", got)
 	}
 }
 
@@ -134,6 +203,16 @@ func TestRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	violations = append(violations, goStmts...)
+	fakes, err := archtest.CheckNoRepositoryFakes(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations = append(violations, fakes...)
+	writes, err := archtest.CheckEntityFieldWrites(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations = append(violations, writes...)
 
 	for _, v := range violations {
 		t.Error("\n" + v.String())

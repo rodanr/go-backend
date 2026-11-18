@@ -13,6 +13,7 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 | `make lint` / `make fmt` | golangci-lint / formatters. |
 | `make migration name=x` | New forward-only migration. |
 | `make up` / `make migrate` / `make dev` | Local Postgres + Mailpit / apply migrations / run with hot reload. |
+| `make module name=projects singular=project` | Scaffold a new module (preview; add `apply=1` to write). |
 | `make rename name=… module=…` | Rename the template into a new project. |
 
 ## Golden rules

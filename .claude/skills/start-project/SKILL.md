@@ -1,6 +1,6 @@
 ---
 name: start-project
-description: Turn this template into a new project: rename the module and project name, optionally remove the notes example, start fresh git history, and pick extensions. Use only when the user is creating a new project from the template.
+description: "Turn this template into a new project: rename the module and project name, optionally remove the notes example, start fresh git history, and pick extensions. Use only when the user is creating a new project from the template."
 disable-model-invocation: true
 argument-hint: "[project-name]"
 allowed-tools: Bash(go run ./tools/rename *) Bash(make rename *) Bash(make fmt) Bash(make check) Bash(make test-unit) Bash(git init *) Bash(git status *) Bash(git add *) Bash(git commit *)

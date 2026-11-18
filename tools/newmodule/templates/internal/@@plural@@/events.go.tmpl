@@ -1,0 +1,30 @@
+package @@plural@@
+
+import (
+	"time"
+
+	"example.com/go-backend/internal/platform/ids"
+)
+
+// Event is a domain event recorded by the aggregate. Domain events are plain
+// facts in domain language; the Store maps them to the public, versioned
+// contract in internal/@@plural@@/events before publishing.
+type Event interface{ isEvent() }
+
+// @@Singular@@Created records that a @@singular@@ was created.
+type @@Singular@@Created struct {
+	@@Singular@@ID  ids.ID
+	OwnerID ids.ID
+	Title   string
+	At      time.Time
+}
+
+// @@Singular@@Archived records that a @@singular@@ was archived.
+type @@Singular@@Archived struct {
+	@@Singular@@ID  ids.ID
+	OwnerID ids.ID
+	At      time.Time
+}
+
+func (@@Singular@@Created) isEvent()  {}
+func (@@Singular@@Archived) isEvent() {}

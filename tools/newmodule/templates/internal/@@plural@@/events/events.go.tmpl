@@ -1,0 +1,34 @@
+// Package events is the public, versioned event contract of the @@plural@@ module.
+//
+// Other modules may import this package (and nothing else of @@plural@@) to react
+// to @@plural@@ events. It depends only on the standard library and platform/ids,
+// so it can be imported anywhere without creating cycles. A breaking change to
+// a payload publishes a new version (@@Singular@@CreatedV2) next to the old one.
+package events
+
+import (
+	"time"
+
+	"example.com/go-backend/internal/platform/ids"
+)
+
+// Event type names, stable.
+const (
+	Type@@Singular@@Created  = "@@plural@@.@@singular@@_created"
+	Type@@Singular@@Archived = "@@plural@@.@@singular@@_archived"
+)
+
+// @@Singular@@CreatedV1 is published when a @@singular@@ is created.
+type @@Singular@@CreatedV1 struct {
+	@@Singular@@ID  ids.ID    `json:"@@singular@@_id"`
+	OwnerID ids.ID    `json:"owner_id"`
+	Title   string    `json:"title"`
+	At      time.Time `json:"at"`
+}
+
+// @@Singular@@ArchivedV1 is published when a @@singular@@ is archived.
+type @@Singular@@ArchivedV1 struct {
+	@@Singular@@ID  ids.ID    `json:"@@singular@@_id"`
+	OwnerID ids.ID    `json:"owner_id"`
+	At      time.Time `json:"at"`
+}

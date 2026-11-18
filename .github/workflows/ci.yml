@@ -187,11 +187,25 @@ jobs:
           go build ./...
           go test -short -count=1 ./...
 
+  scaffold-smoke:
+    name: scaffold smoke (a generated module builds and passes its tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: make scaffold-smoke
+
   # The only required status check: branch protection requires this one job,
   # which fails if any job above failed or was cancelled.
   ci-ok:
     if: always()
-    needs: [go, gen, db, contract, image, secrets, commits, rename-smoke]
+    needs: [go, gen, db, contract, image, secrets, commits, rename-smoke, scaffold-smoke]
     runs-on: ubuntu-24.04
     steps:
       - name: All required jobs passed

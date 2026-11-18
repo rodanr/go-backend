@@ -2,7 +2,7 @@
 
 A minimal, production-minded template for an **API-only Go server**: modular monolith, Postgres 18, spec-first OpenAPI, free and open-source tooling only. It is the starting point for new projects, built to be extended by people and AI agents without the code turning into spaghetti.
 
-> Status: foundation, the `notes` reference module, the first-party `identity` module, River-backed background jobs with a transactional event outbox, queued email (SMTP adapter + fake) and a generic webhook receiver are in place, with an OpenAPI 3.1 + sqlc pipeline, contract validation, architecture tests, Docker, CI and Claude Code setup. Next: `tools/newmodule`, the remaining Claude skills and agents, and docs polish. See `docs/architecture.md`.
+> Status: feature-complete foundation. Platform packages, the `notes` reference module, first-party `identity` (signup, sign-in, rotating refresh tokens, password recovery, audit log), River-backed jobs with a transactional event outbox, queued email (SMTP adapter + fake), a generic webhook receiver, a module scaffolder, an OpenAPI 3.1 + sqlc pipeline with contract validation, architecture tests, Docker, CI and Claude Code skills and review agents. Before real users: get the auth code externally reviewed (`docs/security.md`). See `docs/architecture.md`.
 
 ## Quickstart (about 5 minutes)
 
@@ -31,6 +31,7 @@ go run ./cmd/app admin invite friend@example.com
 | `make test` | Full suite against real Postgres, with race detector |
 | `make check` | Everything CI runs: format, vet, lint, tests, vulnerability scan, tidy |
 | `make gen` / `make gen-check` | Regenerate code from `api/` and SQL / fail if generated code is stale |
+| `make module name=projects singular=project` | Scaffold a new module (preview; `apply=1` writes) |
 | `make migration name=add_x` | New forward-only migration |
 | `make db-check` | Fresh Postgres 18: migrations, sqlc vet, squawk, schema snapshot |
 | `make build` / `make image` | Binary / container image (distroless, non-root, ~23 MB) |
@@ -45,6 +46,7 @@ internal/archtest/   tests that enforce the architecture (wrong imports fail the
 internal/testutil/   fresh migrated Postgres database per test
 migrations/          goose SQL, forward-only
 tools/rename/        turns this template into a new project
+tools/newmodule/     scaffolds a new module from the reference implementation
 docs/                architecture, decisions (ADRs), operations
 .claude/             Claude Code rules, hooks, skills for agent-driven development
 ```

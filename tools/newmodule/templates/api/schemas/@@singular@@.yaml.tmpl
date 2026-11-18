@@ -1,0 +1,39 @@
+@@Singular@@:
+  type: object
+  required: [id, title, body, archived, created_at, updated_at, version]
+  properties:
+    id: { type: string, format: uuid }
+    title: { type: string }
+    body: { type: string }
+    archived: { type: boolean }
+    archived_at:
+      type: [string, "null"]
+      format: date-time
+    created_at: { type: string, format: date-time }
+    updated_at: { type: string, format: date-time }
+    version:
+      type: integer
+      description: Increases on every change; also returned as the ETag.
+@@Singular@@Input:
+  type: object
+  required: [title]
+  properties:
+    title:
+      type: string
+      minLength: 1
+      maxLength: 200
+    body:
+      type: string
+      maxLength: 10000
+      default: ""
+@@Singular@@List:
+  type: object
+  required: [items]
+  properties:
+    items:
+      type: array
+      items:
+        $ref: '#/@@Singular@@'
+    next_cursor:
+      type: [string, "null"]
+      description: Pass as `cursor` to fetch the next page; null on the last page.

@@ -4,7 +4,7 @@ The template ships foundations only (ADR 0008). Each project adds what it needs,
 
 | Extension | Where it plugs in | Notes |
 | --- | --- | --- |
-| New business module | `go run ./tools/newmodule <m>` (Step 5) then `docs/adding-a-module.md` | One fixed shape; archtest enforces it |
+| New business module | `make module name=<plural> singular=<singular>` then `docs/adding-a-module.md` | One fixed shape; archtest enforces it; templates are kept identical to `internal/notes` by a test |
 | Third-party API (Stripe, LlamaParse, ...) | Port in `<m>/app/ports.go`, adapter in `internal/integrations/<p>` with timeouts and `fake.go`, wired in `bootstrap` | Never call from inside a transaction; use a job or event |
 | Webhook from a provider | `platform/webhook` (built): add a `Verifier` and handlers to a `webhook.Registry`, pass it with `bootstrap.WithWebhooks` | Handlers are idempotent and re-fetch provider state; see below |
 | Durable workflows / concurrency limits | Inngest behind a `Workflows` port, or River Pro if the project accepts the cost | Not in the template; free River covers jobs and the outbox |

@@ -127,7 +127,17 @@ check: fmt-check vet gen-check lint test db-check vuln tidy-check ## Everything 
 	@echo "All checks passed."
 
 ##@ Template
-.PHONY: rename
+.PHONY: module newmodule-sync scaffold-smoke rename
+module: ## Scaffold a module: make module name=projects singular=project [apply=1]
+	@test -n "$(name)" -a -n "$(singular)" || (echo "usage: make module name=<plural> singular=<singular> [apply=1]"; exit 1)
+	$(GO) run ./tools/newmodule --name $(name) --singular $(singular) $(if $(apply),--apply,)
+
+newmodule-sync: ## Refresh the scaffold templates after changing internal/notes
+	$(GO) run ./tools/newmodule sync
+
+scaffold-smoke: ## Scaffold, wire, generate, build and test a new module in a scratch copy (needs Docker)
+	@scripts/scaffold-smoke.sh
+
 rename: ## Rename the project: make rename name=acme-api module=github.com/me/acme-api [apply=1]
 	@test -n "$(name)" -a -n "$(module)" || (echo "usage: make rename name=<project> module=<go module path> [apply=1]"; exit 1)
 	$(GO) run ./tools/rename --name $(name) --module $(module) $(if $(apply),--apply,)

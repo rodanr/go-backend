@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/domain"
 
 	"example.com/go-backend/internal/identity/events"
 	"example.com/go-backend/internal/platform/ids"
@@ -23,18 +23,18 @@ type SignupInput struct {
 // is already registered as for a new one (success with nothing to see), so the
 // endpoint cannot be used to find out who has an account.
 func (s *Service) Signup(ctx context.Context, in SignupInput) error {
-	email, err := identity.ParseEmail(in.Email)
+	email, err := domain.ParseEmail(in.Email)
 	if err != nil {
 		return err
 	}
-	if err := identity.ValidatePassword(in.Password, email); err != nil {
+	if err := domain.ValidatePassword(in.Password, email); err != nil {
 		return err
 	}
 
 	var inviteHash []byte
 	if !s.cfg.OpenSignup {
 		if !token.WellFormed(in.InviteCode, prefixInvite) {
-			return identity.ErrInvalidInvite
+			return domain.ErrInvalidInvite
 		}
 		inviteHash = token.Hash(in.InviteCode)
 	}
@@ -48,11 +48,11 @@ func (s *Service) Signup(ctx context.Context, in SignupInput) error {
 
 	now := s.clock.Now()
 	// An invitation proves control of the address, so the account starts verified.
-	user := identity.NewUser(ids.New(), email, hash, !s.cfg.OpenSignup, now)
+	user := domain.NewUser(ids.New(), email, hash, !s.cfg.OpenSignup, now)
 	registered := events.UserRegisteredV1{UserID: user.ID, Email: email.String(), At: now}
 
 	var verifyToken string
-	err = s.repo.InTx(ctx, func(tx identity.Repository) error {
+	err = s.repo.InTx(ctx, func(tx domain.Repository) error {
 		if inviteHash != nil {
 			// Redeem the invitation BEFORE creating the account. Its validity depends
 			// only on the invite and the address, so a bad invite fails identically
@@ -75,10 +75,10 @@ func (s *Service) Signup(ctx context.Context, in SignupInput) error {
 			return err
 		}
 		verifyToken = plain
-		return tx.CreateEmailToken(ctx, user.ID, identity.PurposeVerifyEmail, hash, now.Add(s.cfg.VerifyEmailTTL), now)
+		return tx.CreateEmailToken(ctx, user.ID, domain.PurposeVerifyEmail, hash, now.Add(s.cfg.VerifyEmailTTL), now)
 	})
 	switch {
-	case errors.Is(err, identity.ErrEmailTaken):
+	case errors.Is(err, domain.ErrEmailTaken):
 		// The answer stays identical to a fresh signup. If the existing account was
 		// never verified, treat this as the owner trying again: replace the pending
 		// password and send a fresh link, so a lost email cannot strand the address
@@ -105,7 +105,7 @@ var errAlreadyVerified = errors.New("account is already verified")
 // replaces the pending password hash and issues a new verification token. It
 // returns the token to email, or "" when there is nothing to do. Failures are
 // logged, never returned: the signup response must not depend on them.
-func (s *Service) refreshPendingSignup(ctx context.Context, email identity.Email, hash string, now time.Time) string {
+func (s *Service) refreshPendingSignup(ctx context.Context, email domain.Email, hash string, now time.Time) string {
 	existing, err := s.repo.FindByEmail(ctx, email)
 	if err != nil {
 		s.log.WarnContext(ctx, "repeat signup: lookup failed", "error", err)
@@ -119,8 +119,8 @@ func (s *Service) refreshPendingSignup(ctx context.Context, email identity.Email
 		s.log.WarnContext(ctx, "repeat signup: token generation failed", "error", err)
 		return ""
 	}
-	err = s.repo.InTx(ctx, func(tx identity.Repository) error {
-		if _, err := tx.Update(ctx, existing.ID, func(u *identity.User) ([]events.Event, error) {
+	err = s.repo.InTx(ctx, func(tx domain.Repository) error {
+		if _, err := tx.Update(ctx, existing.ID, func(u *domain.User) ([]events.Event, error) {
 			if u.Verified() {
 				return nil, errAlreadyVerified // verified while we were working
 			}
@@ -129,7 +129,7 @@ func (s *Service) refreshPendingSignup(ctx context.Context, email identity.Email
 		}); err != nil {
 			return err
 		}
-		return tx.CreateEmailToken(ctx, existing.ID, identity.PurposeVerifyEmail, tokenHash, now.Add(s.cfg.VerifyEmailTTL), now)
+		return tx.CreateEmailToken(ctx, existing.ID, domain.PurposeVerifyEmail, tokenHash, now.Add(s.cfg.VerifyEmailTTL), now)
 	})
 	switch {
 	case errors.Is(err, errAlreadyVerified):

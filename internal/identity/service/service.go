@@ -1,13 +1,13 @@
 // Package service holds the identity use cases: it orchestrates hashing, tokens,
-// mail and the identity.Repository, and says which events happened. The rules
-// live in the entity package. It never imports net/http, SQL or generated code.
+// mail and the domain.Repository, and says which events happened. The rules
+// live in identity/domain. It never imports net/http, SQL or generated code.
 package service
 
 import (
 	"log/slog"
 	"time"
 
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/domain"
 
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/jobs"
@@ -43,7 +43,7 @@ func DefaultConfig() Config {
 
 // Service holds the identity use cases.
 type Service struct {
-	repo   identity.Repository
+	repo   domain.Repository
 	hasher PasswordHasher
 	mailer Mailer
 	limits ratelimit.Limiter
@@ -54,6 +54,6 @@ type Service struct {
 }
 
 // New returns a Service.
-func New(repo identity.Repository, hasher PasswordHasher, mailer Mailer, limits ratelimit.Limiter, jobClient *jobs.Client, clk clock.Clock, log *slog.Logger, cfg Config) *Service {
+func New(repo domain.Repository, hasher PasswordHasher, mailer Mailer, limits ratelimit.Limiter, jobClient *jobs.Client, clk clock.Clock, log *slog.Logger, cfg Config) *Service {
 	return &Service{repo: repo, hasher: hasher, mailer: mailer, limits: limits, jobs: jobClient, clock: clk, log: log, cfg: cfg}
 }

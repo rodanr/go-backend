@@ -9,13 +9,13 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	identitydb "example.com/go-backend/internal/gen/db/identity"
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/domain"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
 )
 
 // StartSession creates a session for the user with its first token pair.
-func (s *Repository) StartSession(ctx context.Context, userID, sessionID ids.ID, t identity.Tokens, now time.Time) error {
+func (s *Repository) StartSession(ctx context.Context, userID, sessionID ids.ID, t domain.Tokens, now time.Time) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		q := identitydb.New(tx)
 		if err := q.CreateSession(ctx, identitydb.CreateSessionParams{ID: sessionID, UserID: userID, CreatedAt: now}); err != nil {
@@ -25,7 +25,7 @@ func (s *Repository) StartSession(ctx context.Context, userID, sessionID ids.ID,
 	})
 }
 
-func insertTokens(ctx context.Context, q *identitydb.Queries, sessionID ids.ID, t identity.Tokens, now time.Time) error {
+func insertTokens(ctx context.Context, q *identitydb.Queries, sessionID ids.ID, t domain.Tokens, now time.Time) error {
 	if err := q.CreateAccessToken(ctx, identitydb.CreateAccessTokenParams{
 		TokenHash: t.AccessHash, SessionID: sessionID, ExpiresAt: t.AccessExpires, CreatedAt: now,
 	}); err != nil {
@@ -45,8 +45,8 @@ func insertTokens(ctx context.Context, q *identitydb.Queries, sessionID ids.ID, 
 // concurrent requests presenting the same token only one succeeds. If the token
 // was already used, that is reuse: the session is revoked and Reused is returned
 // with a nil error, so the revocation commits instead of rolling back.
-func (s *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, next identity.Tokens, now time.Time) (identity.RotateResult, error) {
-	var res identity.RotateResult
+func (s *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, next domain.Tokens, now time.Time) (domain.RotateResult, error) {
+	var res domain.RotateResult
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		q := identitydb.New(tx)
 
@@ -56,7 +56,7 @@ func (s *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, ne
 			if err := insertTokens(ctx, q, row.SessionID, next, now); err != nil {
 				return err
 			}
-			res = identity.RotateResult{Outcome: identity.Rotated, UserID: row.UserID, SessionID: row.SessionID}
+			res = domain.RotateResult{Outcome: domain.Rotated, UserID: row.UserID, SessionID: row.SessionID}
 			return nil
 		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("use refresh token: %w", err)
@@ -65,7 +65,7 @@ func (s *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, ne
 		// Not usable. Distinguish "already used" (theft signal) from "unknown".
 		state, err := q.GetRefreshTokenState(ctx, presentedHash)
 		if errors.Is(err, pgx.ErrNoRows) {
-			res = identity.RotateResult{Outcome: identity.Invalid}
+			res = domain.RotateResult{Outcome: domain.Invalid}
 			return nil
 		}
 		if err != nil {
@@ -75,14 +75,14 @@ func (s *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, ne
 			if err := q.RevokeSession(ctx, &now, state.SessionID); err != nil {
 				return fmt.Errorf("revoke session after reuse: %w", err)
 			}
-			res = identity.RotateResult{Outcome: identity.Reused, SessionID: state.SessionID}
+			res = domain.RotateResult{Outcome: domain.Reused, SessionID: state.SessionID}
 			return nil
 		}
-		res = identity.RotateResult{Outcome: identity.Invalid} // expired, or its session was revoked
+		res = domain.RotateResult{Outcome: domain.Invalid} // expired, or its session was revoked
 		return nil
 	})
 	if err != nil {
-		return identity.RotateResult{}, err
+		return domain.RotateResult{}, err
 	}
 	return res, nil
 }

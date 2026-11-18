@@ -13,7 +13,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"example.com/go-backend/internal/gen/apiclient"
-	"example.com/go-backend/internal/identity"
+	identitydomain "example.com/go-backend/internal/identity/domain"
 	"example.com/go-backend/internal/platform/errs"
 )
 
@@ -66,7 +66,7 @@ func TestSignupWithInviteThenFullSessionLifecycle(t *testing.T) {
 		t.Fatalf("the refreshed access token must work: %d", res.StatusCode())
 	}
 	replay, _ := anon.RefreshSessionWithResponse(ctx, apiclient.RefreshInput{RefreshToken: pair.RefreshToken})
-	if replay.StatusCode() != http.StatusUnauthorized || problemCode(replay.ApplicationproblemJSON401) != identity.CodeInvalidRefresh {
+	if replay.StatusCode() != http.StatusUnauthorized || problemCode(replay.ApplicationproblemJSON401) != identitydomain.CodeInvalidRefresh {
 		t.Fatalf("replay: %d %s", replay.StatusCode(), replay.Body)
 	}
 	if res, _ := e.as("carol-2").GetMeWithResponse(ctx); res.StatusCode() != http.StatusUnauthorized {
@@ -119,7 +119,7 @@ func TestCredentialFailuresAreIdenticalOverTheWire(t *testing.T) {
 
 	for name, res := range map[string]*apiclient.LoginResponse{"wrong password": wrong, "unknown email": unknown} {
 		if res.StatusCode() != http.StatusUnauthorized || res.ApplicationproblemJSON401 == nil ||
-			res.ApplicationproblemJSON401.Code != identity.CodeInvalidCredentials {
+			res.ApplicationproblemJSON401.Code != identitydomain.CodeInvalidCredentials {
 			t.Errorf("%s: %d %s", name, res.StatusCode(), res.Body)
 		}
 	}
@@ -168,7 +168,7 @@ func TestChangePasswordEndsSessionsAndTheNewPasswordWorks(t *testing.T) {
 
 	if res, _ := e.as("alice-token").ChangePasswordWithResponse(ctx, apiclient.ChangePasswordJSONRequestBody{
 		CurrentPassword: str("not my password"), NewPassword: str(newPassword),
-	}); res.StatusCode() != http.StatusUnprocessableEntity || problemCode(res.ApplicationproblemJSON422) != identity.CodeWrongPassword {
+	}); res.StatusCode() != http.StatusUnprocessableEntity || problemCode(res.ApplicationproblemJSON422) != identitydomain.CodeWrongPassword {
 		t.Fatalf("wrong current password: %d %s", res.StatusCode(), res.Body)
 	}
 	if res, _ := e.as("alice-token").ChangePasswordWithResponse(ctx, apiclient.ChangePasswordJSONRequestBody{
@@ -200,7 +200,7 @@ func TestPasswordResetRequestNeverRevealsAccounts(t *testing.T) {
 		}
 	}
 	bad, _ := e.as("").ConfirmPasswordResetWithResponse(ctx, apiclient.PasswordResetConfirm{Token: "et_junk", NewPassword: str("a brand new passphrase")})
-	if bad.StatusCode() != http.StatusUnprocessableEntity || problemCode(bad.ApplicationproblemJSON422) != identity.CodeInvalidToken {
+	if bad.StatusCode() != http.StatusUnprocessableEntity || problemCode(bad.ApplicationproblemJSON422) != identitydomain.CodeInvalidToken {
 		t.Fatalf("junk reset token: %d %s", bad.StatusCode(), bad.Body)
 	}
 }

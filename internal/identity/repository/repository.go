@@ -1,5 +1,5 @@
 // Package repository is the storage layer of the identity feature: it implements
-// identity.Repository over Postgres. It is the only package that imports
+// domain.Repository over Postgres. It is the only package that imports
 // internal/gen/db/identity. It contains SQL, locking and mapping; no rules.
 //
 // Accounts are written with Create and Update (a pure closure under a row lock).
@@ -17,7 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	identitydb "example.com/go-backend/internal/gen/db/identity"
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/domain"
 	idevents "example.com/go-backend/internal/identity/events"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/events"
@@ -39,7 +39,7 @@ type Repository struct {
 	events events.Publisher
 }
 
-var _ identity.Repository = (*Repository)(nil)
+var _ domain.Repository = (*Repository)(nil)
 
 // New returns a Repository over the pool.
 func New(db DB, publisher events.Publisher) *Repository {
@@ -64,17 +64,17 @@ func (s *Repository) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 // operations (create the user AND consume the invite) commit or roll back
 // together. fn may run again after a deadlock retry: keep it free of side effects
 // outside the database.
-func (s *Repository) InTx(ctx context.Context, fn func(tx identity.Repository) error) error {
+func (s *Repository) InTx(ctx context.Context, fn func(tx domain.Repository) error) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error { return fn(s.WithTx(tx)) })
 }
 
 // Create inserts a new user and publishes its events in the same transaction.
-// A duplicate email returns identity.ErrEmailTaken.
-func (s *Repository) Create(ctx context.Context, u *identity.User, evs ...idevents.Event) error {
+// A duplicate email returns domain.ErrEmailTaken.
+func (s *Repository) Create(ctx context.Context, u *domain.User, evs ...idevents.Event) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := identitydb.New(tx).CreateUser(ctx, createUserParams(u)); err != nil {
 			if name, ok := pg.UniqueViolation(err); ok && name == "users_email_key" {
-				return identity.ErrEmailTaken
+				return domain.ErrEmailTaken
 			}
 			return fmt.Errorf("insert user: %w", err)
 		}
@@ -84,8 +84,8 @@ func (s *Repository) Create(ctx context.Context, u *identity.User, evs ...ideven
 
 // Update loads the user under a row lock, runs fn, saves and publishes events in
 // one transaction. fn must be pure (it can re-run after a deadlock retry).
-func (s *Repository) Update(ctx context.Context, id ids.ID, fn func(*identity.User) ([]idevents.Event, error)) (*identity.User, error) {
-	var out *identity.User
+func (s *Repository) Update(ctx context.Context, id ids.ID, fn func(*domain.User) ([]idevents.Event, error)) (*domain.User, error) {
+	var out *domain.User
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		q := identitydb.New(tx)
 		row, err := q.GetUserForUpdate(ctx, id)
@@ -118,7 +118,7 @@ func (s *Repository) Update(ctx context.Context, id ids.ID, fn func(*identity.Us
 }
 
 // FindByEmail returns the account with this address, or errs.ErrNotFound.
-func (s *Repository) FindByEmail(ctx context.Context, email identity.Email) (*identity.User, error) {
+func (s *Repository) FindByEmail(ctx context.Context, email domain.Email) (*domain.User, error) {
 	row, err := s.queries().GetUserByEmail(ctx, email.String())
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errs.ErrNotFound
@@ -130,7 +130,7 @@ func (s *Repository) FindByEmail(ctx context.Context, email identity.Email) (*id
 }
 
 // FindByID returns the account aggregate, or errs.ErrNotFound.
-func (s *Repository) FindByID(ctx context.Context, id ids.ID) (*identity.User, error) {
+func (s *Repository) FindByID(ctx context.Context, id ids.ID) (*domain.User, error) {
 	row, err := s.queries().GetUserByID(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errs.ErrNotFound

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/domain"
 
 	"example.com/go-backend/internal/identity/events"
 	"example.com/go-backend/internal/platform/errs"
@@ -29,11 +29,11 @@ func (s *Service) ChangePassword(ctx context.Context, userID ids.ID, in ChangePa
 	if err != nil {
 		return err
 	}
-	email, err := identity.ParseEmail(user.Email.String())
+	email, err := domain.ParseEmail(user.Email.String())
 	if err != nil {
 		return err
 	}
-	if err := identity.ValidatePassword(in.NewPassword, email); err != nil {
+	if err := domain.ValidatePassword(in.NewPassword, email); err != nil {
 		return err
 	}
 
@@ -41,7 +41,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID ids.ID, in ChangePa
 		// Inside a backoff window: a guessed "current password" is a login attempt,
 		// so the lock applies here too. Burn the time, check nothing.
 		s.hasher.DummyVerify(ctx, in.CurrentPassword)
-		return identity.ErrWrongPassword
+		return domain.ErrWrongPassword
 	}
 	ok, _, err := s.hasher.Verify(ctx, in.CurrentPassword, user.PasswordHash)
 	if err != nil {
@@ -50,13 +50,13 @@ func (s *Service) ChangePassword(ctx context.Context, userID ids.ID, in ChangePa
 	if !ok {
 		// A guessed "current password" is a login attempt: it counts toward throttling.
 		now := s.clock.Now()
-		if _, err := s.repo.Update(ctx, user.ID, func(u *identity.User) ([]events.Event, error) {
+		if _, err := s.repo.Update(ctx, user.ID, func(u *domain.User) ([]events.Event, error) {
 			u.RecordFailedLogin(now)
 			return []events.Event{events.LoginFailedV1{UserID: u.ID, Failures: u.FailedLogins, At: now}}, nil
 		}); err != nil {
 			return err
 		}
-		return identity.ErrWrongPassword
+		return domain.ErrWrongPassword
 	}
 
 	hash, err := s.hasher.Hash(ctx, in.NewPassword)
@@ -65,12 +65,12 @@ func (s *Service) ChangePassword(ctx context.Context, userID ids.ID, in ChangePa
 	}
 	now := s.clock.Now()
 	verifiedHash := user.PasswordHash
-	return s.repo.InTx(ctx, func(tx identity.Repository) error {
-		if _, err := tx.Update(ctx, user.ID, func(u *identity.User) ([]events.Event, error) {
+	return s.repo.InTx(ctx, func(tx domain.Repository) error {
+		if _, err := tx.Update(ctx, user.ID, func(u *domain.User) ([]events.Event, error) {
 			// Under the row lock: if a reset or another change committed since we
 			// verified, do not overwrite it with a password derived from the old one.
 			if u.PasswordHash != verifiedHash {
-				return nil, identity.ErrWrongPassword
+				return nil, domain.ErrWrongPassword
 			}
 			u.ChangePassword(hash, now)
 			return []events.Event{events.PasswordChangedV1{UserID: u.ID, At: now}}, nil
@@ -103,7 +103,7 @@ func (PasswordResetArgs) Kind() string { return "identity.password_reset" }
 // the lookup, token and email happen in a worker, so neither the response nor its
 // timing says anything about which addresses are registered.
 func (s *Service) RequestPasswordReset(ctx context.Context, rawEmail string) error {
-	email, err := identity.ParseEmail(rawEmail)
+	email, err := domain.ParseEmail(rawEmail)
 	if err != nil {
 		return nil //nolint:nilerr // a malformed address gets the same answer as an unknown one
 	}
@@ -127,7 +127,7 @@ func (w passwordResetWorker) Work(ctx context.Context, a PasswordResetArgs) erro
 // account, create a single-use token (superseding earlier ones) and email it.
 // Unknown addresses are a quiet no-op. It is idempotent enough to retry.
 func (s *Service) HandlePasswordReset(ctx context.Context, rawEmail string) error {
-	email, err := identity.ParseEmail(rawEmail)
+	email, err := domain.ParseEmail(rawEmail)
 	if err != nil {
 		return jobs.Cancel(err)
 	}
@@ -144,7 +144,7 @@ func (s *Service) HandlePasswordReset(ctx context.Context, rawEmail string) erro
 		return err
 	}
 	now := s.clock.Now()
-	if err := s.repo.CreateEmailToken(ctx, user.ID, identity.PurposeResetPassword, hash, now.Add(s.cfg.ResetTTL), now); err != nil {
+	if err := s.repo.CreateEmailToken(ctx, user.ID, domain.PurposeResetPassword, hash, now.Add(s.cfg.ResetTTL), now); err != nil {
 		return err
 	}
 	s.sendPasswordReset(ctx, email, plain)
@@ -161,9 +161,9 @@ type ConfirmPasswordResetInput struct {
 // session, and treats the address as verified (the link proved control of it).
 func (s *Service) ConfirmPasswordReset(ctx context.Context, in ConfirmPasswordResetInput) error {
 	if !token.WellFormed(in.Token, prefixEmail) {
-		return identity.ErrInvalidToken
+		return domain.ErrInvalidToken
 	}
-	if err := identity.ValidatePassword(in.NewPassword, ""); err != nil {
+	if err := domain.ValidatePassword(in.NewPassword, ""); err != nil {
 		return err
 	}
 	hash, err := s.hasher.Hash(ctx, in.NewPassword)
@@ -172,8 +172,8 @@ func (s *Service) ConfirmPasswordReset(ctx context.Context, in ConfirmPasswordRe
 	}
 
 	now := s.clock.Now()
-	return s.repo.InTx(ctx, func(tx identity.Repository) error {
-		userID, err := tx.ConsumeEmailToken(ctx, token.Hash(in.Token), identity.PurposeResetPassword, now)
+	return s.repo.InTx(ctx, func(tx domain.Repository) error {
+		userID, err := tx.ConsumeEmailToken(ctx, token.Hash(in.Token), domain.PurposeResetPassword, now)
 		if err != nil {
 			return err
 		}
@@ -183,14 +183,14 @@ func (s *Service) ConfirmPasswordReset(ctx context.Context, in ConfirmPasswordRe
 		if err != nil {
 			return err
 		}
-		email, err := identity.ParseEmail(user.Email.String())
+		email, err := domain.ParseEmail(user.Email.String())
 		if err != nil {
 			return err
 		}
-		if err := identity.ValidatePassword(in.NewPassword, email); err != nil {
+		if err := domain.ValidatePassword(in.NewPassword, email); err != nil {
 			return err
 		}
-		if _, err := tx.Update(ctx, userID, func(u *identity.User) ([]events.Event, error) {
+		if _, err := tx.Update(ctx, userID, func(u *domain.User) ([]events.Event, error) {
 			u.ChangePassword(hash, now)
 			evs := []events.Event{events.PasswordChangedV1{UserID: u.ID, At: now}}
 			if u.VerifyEmail(now) {

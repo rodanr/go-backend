@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/domain"
 
 	"example.com/go-backend/internal/platform/token"
 )
@@ -13,7 +13,7 @@ import (
 // whole session is revoked.
 func (s *Service) Refresh(ctx context.Context, refreshToken string) (Session, error) {
 	if !token.WellFormed(refreshToken, prefixRefresh) {
-		return Session{}, identity.ErrInvalidRefresh
+		return Session{}, domain.ErrInvalidRefresh
 	}
 	now := s.clock.Now()
 	sess, tokens, err := s.newTokens(now)
@@ -26,12 +26,12 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (Session, er
 		return Session{}, err
 	}
 	switch res.Outcome {
-	case identity.Rotated:
+	case domain.Rotated:
 		return sess, nil
-	case identity.Reused:
+	case domain.Reused:
 		s.log.WarnContext(ctx, "refresh token reuse detected; session revoked", "session_id", res.SessionID)
-		return Session{}, identity.ErrInvalidRefresh
+		return Session{}, domain.ErrInvalidRefresh
 	default:
-		return Session{}, identity.ErrInvalidRefresh
+		return Session{}, domain.ErrInvalidRefresh
 	}
 }

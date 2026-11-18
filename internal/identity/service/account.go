@@ -3,7 +3,7 @@ package service
 import (
 	"time"
 
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/domain"
 
 	"example.com/go-backend/internal/platform/ids"
 )
@@ -17,6 +17,6 @@ type Account struct {
 	CreatedAt     time.Time
 }
 
-func accountOf(u *identity.User) Account {
+func accountOf(u *domain.User) Account {
 	return Account{ID: u.ID, Email: u.Email.String(), EmailVerified: u.Verified(), CreatedAt: u.CreatedAt}
 }

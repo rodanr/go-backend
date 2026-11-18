@@ -4,13 +4,13 @@ import (
 	"context"
 	"net/url"
 
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/domain"
 )
 
 // Sending is best effort: a failing mailer is logged, never returned to the
 // caller, so an outage cannot fail signups or reveal which addresses exist.
 
-func (s *Service) sendVerification(ctx context.Context, to identity.Email, tok string) {
+func (s *Service) sendVerification(ctx context.Context, to domain.Email, tok string) {
 	s.send(ctx, Message{
 		To:      to.String(),
 		Subject: "Confirm your email address",
@@ -18,7 +18,7 @@ func (s *Service) sendVerification(ctx context.Context, to identity.Email, tok s
 	})
 }
 
-func (s *Service) sendPasswordReset(ctx context.Context, to identity.Email, tok string) {
+func (s *Service) sendPasswordReset(ctx context.Context, to domain.Email, tok string) {
 	s.send(ctx, Message{
 		To:      to.String(),
 		Subject: "Reset your password",

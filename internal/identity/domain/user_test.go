@@ -1,4 +1,4 @@
-package identity_test
+package domain_test
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/domain"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
 )
@@ -38,9 +38,9 @@ func TestParseEmail(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {
 			t.Parallel()
-			got, err := identity.ParseEmail(tt.in)
+			got, err := domain.ParseEmail(tt.in)
 			if tt.invalid {
-				if !errs.Is(err, identity.CodeInvalidEmail) {
+				if !errs.Is(err, domain.CodeInvalidEmail) {
 					t.Fatalf("err = %v, want invalid email", err)
 				}
 				return
@@ -54,7 +54,7 @@ func TestParseEmail(t *testing.T) {
 
 func TestValidatePassword(t *testing.T) {
 	t.Parallel()
-	email, _ := identity.ParseEmail("alice@example.com")
+	email, _ := domain.ParseEmail("alice@example.com")
 
 	tests := []struct {
 		name string
@@ -75,11 +75,11 @@ func TestValidatePassword(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			err := identity.ValidatePassword(tt.pw, email)
+			err := domain.ValidatePassword(tt.pw, email)
 			if tt.ok && err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
-			if !tt.ok && !errs.Is(err, identity.CodeWeakPassword) {
+			if !tt.ok && !errs.Is(err, domain.CodeWeakPassword) {
 				t.Fatalf("err = %v, want weak password", err)
 			}
 		})
@@ -103,21 +103,21 @@ func TestLockoutBackoffGrowsAndIsCapped(t *testing.T) {
 		{50, 15 * time.Minute},
 	}
 	for _, tt := range tests {
-		if got := identity.LockoutFor(tt.failures); got != tt.want {
+		if got := domain.LockoutFor(tt.failures); got != tt.want {
 			t.Errorf("LockoutFor(%d) = %s, want %s", tt.failures, got, tt.want)
 		}
 	}
 }
 
-func newUser(verified bool) *identity.User {
-	return identity.NewUser(ids.New(), "alice@example.com", "hash", verified, t0)
+func newUser(verified bool) *domain.User {
+	return domain.NewUser(ids.New(), "alice@example.com", "hash", verified, t0)
 }
 
 func TestNewUser(t *testing.T) {
 	t.Parallel()
 
 	u := newUser(false)
-	if err := u.CheckCanSignIn(); !errs.Is(err, identity.CodeEmailNotVerified) {
+	if err := u.CheckCanSignIn(); !errs.Is(err, domain.CodeEmailNotVerified) {
 		t.Fatalf("unverified user may not sign in: %v", err)
 	}
 	if u.Version != 1 || u.Verified() {

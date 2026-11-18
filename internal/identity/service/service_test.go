@@ -12,7 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/domain"
 	"example.com/go-backend/internal/identity/repository"
 	"example.com/go-backend/internal/identity/service"
 	"example.com/go-backend/internal/platform/clock"
@@ -193,10 +193,10 @@ func TestInviteOnlySignupFlow(t *testing.T) {
 	e := newEnv(t, false)
 	ctx := context.Background()
 
-	if err := e.svc.Signup(ctx, service.SignupInput{Email: "ann@example.com", Password: goodPassword}); code(err) != identity.CodeInvalidInvite {
+	if err := e.svc.Signup(ctx, service.SignupInput{Email: "ann@example.com", Password: goodPassword}); code(err) != domain.CodeInvalidInvite {
 		t.Fatalf("signup without an invite: %v", err)
 	}
-	if err := e.svc.Signup(ctx, service.SignupInput{Email: "ann@example.com", Password: goodPassword, InviteCode: "iv_nope"}); code(err) != identity.CodeInvalidInvite {
+	if err := e.svc.Signup(ctx, service.SignupInput{Email: "ann@example.com", Password: goodPassword, InviteCode: "iv_nope"}); code(err) != domain.CodeInvalidInvite {
 		t.Fatalf("signup with a junk invite: %v", err)
 	}
 
@@ -204,7 +204,7 @@ func TestInviteOnlySignupFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.svc.Signup(ctx, service.SignupInput{Email: "mallory@example.com", Password: goodPassword, InviteCode: invite}); code(err) != identity.CodeInvalidInvite {
+	if err := e.svc.Signup(ctx, service.SignupInput{Email: "mallory@example.com", Password: goodPassword, InviteCode: invite}); code(err) != domain.CodeInvalidInvite {
 		t.Fatalf("an invite must be bound to its address: %v", err)
 	}
 	if err := e.svc.Signup(ctx, service.SignupInput{Email: "Ann@Example.com", Password: goodPassword, InviteCode: invite}); err != nil {
@@ -234,10 +234,10 @@ func TestOpenSignupRequiresEmailVerification(t *testing.T) {
 		t.Fatalf("expected one verification email: %+v", msgs)
 	}
 
-	if _, err := e.login(t, "bea@example.com", "wrong password entirely"); code(err) != identity.CodeInvalidCredentials {
+	if _, err := e.login(t, "bea@example.com", "wrong password entirely"); code(err) != domain.CodeInvalidCredentials {
 		t.Fatalf("a wrong password must not reveal that the account is unverified: %v", code(err))
 	}
-	if _, err := e.login(t, "bea@example.com", goodPassword); code(err) != identity.CodeEmailNotVerified {
+	if _, err := e.login(t, "bea@example.com", goodPassword); code(err) != domain.CodeEmailNotVerified {
 		t.Fatalf("right password, unverified email: %v", code(err))
 	}
 
@@ -274,10 +274,10 @@ func TestSignupValidatesInputBeforeAnythingElse(t *testing.T) {
 	e := newEnv(t, true)
 	ctx := context.Background()
 
-	if err := e.svc.Signup(ctx, service.SignupInput{Email: "not-an-email", Password: goodPassword}); code(err) != identity.CodeInvalidEmail {
+	if err := e.svc.Signup(ctx, service.SignupInput{Email: "not-an-email", Password: goodPassword}); code(err) != domain.CodeInvalidEmail {
 		t.Fatalf("bad email: %v", code(err))
 	}
-	if err := e.svc.Signup(ctx, service.SignupInput{Email: "dan@example.com", Password: "short"}); code(err) != identity.CodeWeakPassword {
+	if err := e.svc.Signup(ctx, service.SignupInput{Email: "dan@example.com", Password: "short"}); code(err) != domain.CodeWeakPassword {
 		t.Fatalf("weak password: %v", code(err))
 	}
 	if e.hasher.hashes != 0 {
@@ -308,7 +308,7 @@ func TestEveryLoginFailureLooksTheSame(t *testing.T) {
 
 	for name, err := range map[string]error{"wrong password": wrongPassword, "unknown email": unknownEmail, "malformed email": malformedEmail} {
 		got, ok := errs.As(err)
-		if !ok || got.Code != identity.CodeInvalidCredentials || got.Message != identity.ErrInvalidCredentials.Message || got.Kind != errs.KindUnauthenticated {
+		if !ok || got.Code != domain.CodeInvalidCredentials || got.Message != domain.ErrInvalidCredentials.Message || got.Kind != errs.KindUnauthenticated {
 			t.Errorf("%s: %+v", name, err)
 		}
 	}
@@ -344,7 +344,7 @@ func TestLockoutBacksOffAndEventuallyExpires(t *testing.T) {
 
 	// Locked: even the correct password is refused, with the same generic error.
 	_, err := e.login(t, "hal@example.com", goodPassword)
-	if code(err) != identity.CodeInvalidCredentials {
+	if code(err) != domain.CodeInvalidCredentials {
 		t.Fatalf("during the backoff window: %v", code(err))
 	}
 	verifiesDuringLock := e.hasher.verifies
@@ -370,7 +370,7 @@ func TestLoginUpgradesWeakerStoredHashes(t *testing.T) {
 	// An account created under older, weaker parameters.
 	weak := password.NewHasher(password.Params{MemoryKiB: 32, Time: 1, Threads: 1, KeyLen: 32, SaltLen: 16}, 1)
 	oldHash, _ := weak.Hash(ctx, goodPassword)
-	user := identity.NewUser(ids.New(), "ivy@example.com", oldHash, true, start)
+	user := domain.NewUser(ids.New(), "ivy@example.com", oldHash, true, start)
 	if err := e.repo.Create(ctx, user); err != nil {
 		t.Fatal(err)
 	}
@@ -402,13 +402,13 @@ func TestRefreshRotatesAndReplayRevokesTheSession(t *testing.T) {
 	}
 
 	// Replaying the retired refresh token is a theft signal.
-	if _, err := e.svc.Refresh(ctx, first.RefreshToken); code(err) != identity.CodeInvalidRefresh {
+	if _, err := e.svc.Refresh(ctx, first.RefreshToken); code(err) != domain.CodeInvalidRefresh {
 		t.Fatalf("replay: %v", code(err))
 	}
 	if e.authenticated(second) {
 		t.Fatal("after a replay the whole session, including its newest tokens, must be revoked")
 	}
-	if _, err := e.svc.Refresh(ctx, second.RefreshToken); code(err) != identity.CodeInvalidRefresh {
+	if _, err := e.svc.Refresh(ctx, second.RefreshToken); code(err) != domain.CodeInvalidRefresh {
 		t.Fatalf("the newest refresh token must be dead too: %v", code(err))
 	}
 }
@@ -421,12 +421,12 @@ func TestRefreshRejectsJunkAndExpiredTokens(t *testing.T) {
 	sess := mustLogin(t, e, "kim@example.com")
 
 	for _, junk := range []string{"", "rt_short", sess.AccessToken, strings.Repeat("x", 60)} {
-		if _, err := e.svc.Refresh(ctx, junk); code(err) != identity.CodeInvalidRefresh {
+		if _, err := e.svc.Refresh(ctx, junk); code(err) != domain.CodeInvalidRefresh {
 			t.Errorf("junk %q: %v", junk, code(err))
 		}
 	}
 	e.clock.Advance(31 * 24 * time.Hour)
-	if _, err := e.svc.Refresh(ctx, sess.RefreshToken); code(err) != identity.CodeInvalidRefresh {
+	if _, err := e.svc.Refresh(ctx, sess.RefreshToken); code(err) != domain.CodeInvalidRefresh {
 		t.Fatalf("expired refresh token: %v", code(err))
 	}
 }
@@ -486,13 +486,13 @@ func TestChangePasswordRevokesEverySessionAndNeedsTheCurrentPassword(t *testing.
 	me, _ := e.svc.Authenticate(ctx, sess.AccessToken)
 
 	err := e.svc.ChangePassword(ctx, me.UserID, service.ChangePasswordInput{CurrentPassword: "definitely not it", NewPassword: "a brand new passphrase"})
-	if code(err) != identity.CodeWrongPassword {
+	if code(err) != domain.CodeWrongPassword {
 		t.Fatalf("wrong current password: %v", code(err))
 	}
 	if !e.authenticated(sess) {
 		t.Fatal("a failed change must not end the session")
 	}
-	if err := e.svc.ChangePassword(ctx, me.UserID, service.ChangePasswordInput{CurrentPassword: goodPassword, NewPassword: "short"}); code(err) != identity.CodeWeakPassword {
+	if err := e.svc.ChangePassword(ctx, me.UserID, service.ChangePasswordInput{CurrentPassword: goodPassword, NewPassword: "short"}); code(err) != domain.CodeWeakPassword {
 		t.Fatalf("weak new password: %v", code(err))
 	}
 
@@ -522,7 +522,7 @@ func TestGuessingTheCurrentPasswordCountsTowardLockout(t *testing.T) {
 		_ = e.svc.ChangePassword(ctx, me.UserID, service.ChangePasswordInput{CurrentPassword: "guessing wildly", NewPassword: "another long passphrase"})
 	}
 
-	if _, err := e.login(t, "oli@example.com", goodPassword); code(err) != identity.CodeInvalidCredentials {
+	if _, err := e.login(t, "oli@example.com", goodPassword); code(err) != domain.CodeInvalidCredentials {
 		t.Fatalf("a thief with a stolen token must not be able to brute-force the password unthrottled: %v", code(err))
 	}
 }
@@ -549,10 +549,10 @@ func TestPasswordResetFlow(t *testing.T) {
 	tok := e.mail.lastToken(t, "pam@example.com")
 
 	// A policy failure must not burn the link.
-	if err := e.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: tok, NewPassword: "short"}); code(err) != identity.CodeWeakPassword {
+	if err := e.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: tok, NewPassword: "short"}); code(err) != domain.CodeWeakPassword {
 		t.Fatalf("weak password: %v", code(err))
 	}
-	if err := e.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: tok, NewPassword: "pam@example.com"}); code(err) != identity.CodeWeakPassword {
+	if err := e.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: tok, NewPassword: "pam@example.com"}); code(err) != domain.CodeWeakPassword {
 		t.Fatalf("password equal to the email: %v", code(err))
 	}
 	if err := e.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: tok, NewPassword: "a fresh strong passphrase"}); err != nil {
@@ -565,7 +565,7 @@ func TestPasswordResetFlow(t *testing.T) {
 	if _, err := e.login(t, "pam@example.com", "a fresh strong passphrase"); err != nil {
 		t.Fatalf("the new password must work: %v", err)
 	}
-	if err := e.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: tok, NewPassword: "yet another passphrase"}); code(err) != identity.CodeInvalidToken {
+	if err := e.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: tok, NewPassword: "yet another passphrase"}); code(err) != domain.CodeInvalidToken {
 		t.Fatalf("a reset link must work only once: %v", code(err))
 	}
 }
@@ -582,11 +582,11 @@ func TestResetLinksExpireAndNewRequestsSupersedeOldOnes(t *testing.T) {
 	e.requestReset(t, "quin@example.com")
 	newer := e.mail.lastToken(t, "quin@example.com")
 
-	if err := e.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: older, NewPassword: "a fresh strong passphrase"}); code(err) != identity.CodeInvalidToken {
+	if err := e.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: older, NewPassword: "a fresh strong passphrase"}); code(err) != domain.CodeInvalidToken {
 		t.Fatalf("an older link must stop working once a newer one exists: %v", code(err))
 	}
 	e.clock.Advance(2 * time.Hour)
-	if err := e.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: newer, NewPassword: "a fresh strong passphrase"}); code(err) != identity.CodeInvalidToken {
+	if err := e.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: newer, NewPassword: "a fresh strong passphrase"}); code(err) != domain.CodeInvalidToken {
 		t.Fatalf("an expired link: %v", code(err))
 	}
 }
@@ -601,7 +601,7 @@ func TestVerificationTokenCannotResetAPassword(t *testing.T) {
 	verifyToken := e.mail.lastToken(t, "rex@example.com")
 
 	err := e.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: verifyToken, NewPassword: "attacker chosen passphrase"})
-	if code(err) != identity.CodeInvalidToken {
+	if code(err) != domain.CodeInvalidToken {
 		t.Fatalf("tokens are purpose-bound: %v", code(err))
 	}
 }
@@ -610,7 +610,7 @@ func TestVerifyEmailRejectsJunk(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, true)
 	for _, junk := range []string{"", "et_short", "garbage"} {
-		if err := e.verify(t, junk, goodPassword); code(err) != identity.CodeInvalidToken {
+		if err := e.verify(t, junk, goodPassword); code(err) != domain.CodeInvalidToken {
 			t.Errorf("%q: %v", junk, code(err))
 		}
 	}
@@ -626,7 +626,7 @@ func TestInviteModeSignupDoesNotRevealRegisteredAddresses(t *testing.T) {
 	existing := e.svc.Signup(ctx, service.SignupInput{Email: "taken@example.com", Password: goodPassword, InviteCode: bogus})
 	fresh := e.svc.Signup(ctx, service.SignupInput{Email: "free@example.com", Password: goodPassword, InviteCode: bogus})
 
-	if code(existing) != identity.CodeInvalidInvite || code(fresh) != identity.CodeInvalidInvite {
+	if code(existing) != domain.CodeInvalidInvite || code(fresh) != domain.CodeInvalidInvite {
 		t.Fatalf("a bad invite must fail the same way for a taken and a free address: %q vs %q", code(existing), code(fresh))
 	}
 }
@@ -665,7 +665,7 @@ func TestChangePasswordHonoursTheLoginLockout(t *testing.T) {
 
 	// Locked: even the correct current password is refused, and it is not even checked.
 	err := e.svc.ChangePassword(ctx, me.UserID, service.ChangePasswordInput{CurrentPassword: goodPassword, NewPassword: "another long passphrase"})
-	if code(err) != identity.CodeWrongPassword {
+	if code(err) != domain.CodeWrongPassword {
 		t.Fatalf("a locked account must refuse a password change: %v", code(err))
 	}
 	if e.hasher.verifies != verifies {
@@ -698,7 +698,7 @@ func TestRepeatSignupForAnUnverifiedAddressReplacesThePendingPasswordAndResendsT
 		t.Fatal("a repeat signup must send a fresh link")
 	}
 
-	if err := e.verify(t, first, goodPassword); code(err) != identity.CodeInvalidToken {
+	if err := e.verify(t, first, goodPassword); code(err) != domain.CodeInvalidToken {
 		t.Fatalf("the earlier link must be dead: %v", code(err))
 	}
 	if err := e.verify(t, second, goodPassword); err != nil {
@@ -742,10 +742,10 @@ func TestVerificationRequiresTheSignupPasswordSoASquatterCannotHaveTheOwnerActiv
 	link := e.mail.lastToken(t, "victim@example.com")
 
 	// The victim clicks the link and, not knowing that password, cannot complete it.
-	if err := e.verify(t, link, goodPassword); code(err) != identity.CodePasswordMismatch {
+	if err := e.verify(t, link, goodPassword); code(err) != domain.CodePasswordMismatch {
 		t.Fatalf("verifying with a password other than the signup one: %v", code(err))
 	}
-	if _, err := e.login(t, "victim@example.com", "the squatters long password"); code(err) != identity.CodeEmailNotVerified {
+	if _, err := e.login(t, "victim@example.com", "the squatters long password"); code(err) != domain.CodeEmailNotVerified {
 		t.Fatalf("the squatter's account must stay unusable: %v", code(err))
 	}
 
@@ -766,7 +766,7 @@ func TestLoginAttemptsPerAddressAreLimitedForKnownAndUnknownAddressesAlike(t *te
 		}
 	}
 	// Past the budget even the correct password is refused, with the usual generic error.
-	if _, err := e.login(t, "known@example.com", goodPassword); code(err) != identity.CodeInvalidCredentials {
+	if _, err := e.login(t, "known@example.com", goodPassword); code(err) != domain.CodeInvalidCredentials {
 		t.Fatalf("over the per-address budget: %v", code(err))
 	}
 

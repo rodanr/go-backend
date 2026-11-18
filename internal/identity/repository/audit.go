@@ -5,13 +5,13 @@ import (
 	"fmt"
 
 	identitydb "example.com/go-backend/internal/gen/db/identity"
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/domain"
 	"example.com/go-backend/internal/platform/ids"
 )
 
 // RecordAudit appends an entry. It is idempotent on EventID, so redelivered
 // events do not duplicate rows.
-func (s *Repository) RecordAudit(ctx context.Context, e identity.AuditEntry) error {
+func (s *Repository) RecordAudit(ctx context.Context, e domain.AuditEntry) error {
 	details := e.Details
 	if len(details) == 0 {
 		details = []byte("{}")
@@ -27,14 +27,14 @@ func (s *Repository) RecordAudit(ctx context.Context, e identity.AuditEntry) err
 }
 
 // ListAudit returns a user's most recent audit entries, newest first.
-func (s *Repository) ListAudit(ctx context.Context, userID ids.ID, limit int) ([]identity.AuditEntry, error) {
+func (s *Repository) ListAudit(ctx context.Context, userID ids.ID, limit int) ([]domain.AuditEntry, error) {
 	rows, err := s.queries().ListAuditEntries(ctx, &userID, int32(limit)) //nolint:gosec // callers pass small limits
 	if err != nil {
 		return nil, fmt.Errorf("list audit entries: %w", err)
 	}
-	out := make([]identity.AuditEntry, len(rows))
+	out := make([]domain.AuditEntry, len(rows))
 	for i, r := range rows {
-		out[i] = identity.AuditEntry{EventID: r.EventID, UserID: r.UserID, EventType: r.EventType, OccurredAt: r.OccurredAt, Details: r.Details}
+		out[i] = domain.AuditEntry{EventID: r.EventID, UserID: r.UserID, EventType: r.EventType, OccurredAt: r.OccurredAt, Details: r.Details}
 	}
 	return out, nil
 }
@@ -46,9 +46,9 @@ const (
 
 // Cleanup deletes expired tokens and invites, long-revoked sessions and old audit
 // entries in small batches, so it never holds long locks or a huge transaction.
-func (s *Repository) Cleanup(ctx context.Context, c identity.CleanupCutoffs) (identity.CleanupResult, error) {
+func (s *Repository) Cleanup(ctx context.Context, c domain.CleanupCutoffs) (domain.CleanupResult, error) {
 	q := s.queries()
-	var res identity.CleanupResult
+	var res domain.CleanupResult
 	steps := []struct {
 		name string
 		into *int64

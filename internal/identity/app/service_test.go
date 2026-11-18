@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"example.com/go-backend/internal/identity"
 	"example.com/go-backend/internal/identity/app"
 	idpg "example.com/go-backend/internal/identity/postgres"
@@ -100,6 +102,7 @@ func (m *mailbox) lastToken(t *testing.T, addr string) string {
 }
 
 type env struct {
+	pool   *pgxpool.Pool
 	svc    *app.Service
 	store  *idpg.Store
 	clock  *clock.Manual
@@ -109,14 +112,15 @@ type env struct {
 
 func newEnv(t *testing.T, open bool) *env {
 	t.Helper()
-	store := idpg.NewStore(testutil.NewDB(t), events.Discard{})
+	pool := testutil.NewDB(t)
+	store := idpg.NewStore(pool, events.Discard{})
 	clk := clock.NewManual(start)
 	mail := &mailbox{}
 	hasher := &countingHasher{Hasher: password.NewHasher(fastParams(), 4)}
 	cfg := app.DefaultConfig()
 	cfg.OpenSignup = open
 	svc := app.NewService(store, hasher, mail, clk, slog.New(slog.DiscardHandler), cfg)
-	return &env{svc: svc, store: store, clock: clk, mail: mail, hasher: hasher}
+	return &env{pool: pool, svc: svc, store: store, clock: clk, mail: mail, hasher: hasher}
 }
 
 // register creates a verified, ready-to-use account through the admin path.
@@ -585,4 +589,118 @@ func TestVerifyEmailRejectsJunk(t *testing.T) {
 			t.Errorf("%q: %v", junk, code(err))
 		}
 	}
+}
+
+func TestInviteModeSignupDoesNotRevealRegisteredAddresses(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, false)
+	ctx := context.Background()
+	e.register(t, "taken@example.com")
+	bogus := "iv_" + strings.Repeat("A", 43) // well-formed, never issued
+
+	existing := e.svc.Signup(ctx, app.SignupCmd{Email: "taken@example.com", Password: goodPassword, InviteCode: bogus})
+	fresh := e.svc.Signup(ctx, app.SignupCmd{Email: "free@example.com", Password: goodPassword, InviteCode: bogus})
+
+	if code(existing) != identity.CodeInvalidInvite || code(fresh) != identity.CodeInvalidInvite {
+		t.Fatalf("a bad invite must fail the same way for a taken and a free address: %q vs %q", code(existing), code(fresh))
+	}
+}
+
+func TestSignupWithAValidInviteForATakenAddressDoesNotBurnTheInvite(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, false)
+	ctx := context.Background()
+	e.register(t, "dup@example.com")
+	invite, _, _ := e.svc.CreateInvite(ctx, "dup@example.com")
+
+	if err := e.svc.Signup(ctx, app.SignupCmd{Email: "dup@example.com", Password: goodPassword, InviteCode: invite}); err != nil {
+		t.Fatalf("looks like success: %v", err)
+	}
+	var used int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM invites WHERE used_at IS NOT NULL`).Scan(&used); err != nil {
+		t.Fatal(err)
+	}
+	if used != 0 {
+		t.Fatal("a signup that creates nothing must not consume the invitation")
+	}
+}
+
+func TestChangePasswordHonoursTheLoginLockout(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, false)
+	ctx := context.Background()
+	e.register(t, "lock@example.com")
+	sess := mustLogin(t, e, "lock@example.com")
+	me, _ := e.svc.Authenticate(ctx, sess.AccessToken)
+
+	for range 5 {
+		_ = e.svc.ChangePassword(ctx, app.ChangePasswordCmd{UserID: me.UserID, CurrentPassword: "wrong guess here", NewPassword: "another long passphrase"})
+	}
+	verifies := e.hasher.verifies
+
+	// Locked: even the correct current password is refused, and it is not even checked.
+	err := e.svc.ChangePassword(ctx, app.ChangePasswordCmd{UserID: me.UserID, CurrentPassword: goodPassword, NewPassword: "another long passphrase"})
+	if code(err) != identity.CodeWrongPassword {
+		t.Fatalf("a locked account must refuse a password change: %v", code(err))
+	}
+	if e.hasher.verifies != verifies {
+		t.Fatal("a locked account must not verify guesses: no password oracle")
+	}
+
+	e.clock.Advance(2 * time.Minute)
+	if err := e.svc.ChangePassword(ctx, app.ChangePasswordCmd{UserID: me.UserID, CurrentPassword: goodPassword, NewPassword: "another long passphrase"}); err != nil {
+		t.Fatalf("after the window the change works: %v", err)
+	}
+}
+
+func TestRepeatSignupForAnUnverifiedAddressReplacesThePendingPasswordAndResendsTheLink(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, true)
+	ctx := context.Background()
+
+	// A squatter registers the victim's address with a password they know.
+	if err := e.svc.Signup(ctx, app.SignupCmd{Email: "vic@example.com", Password: "the squatters long password"}); err != nil {
+		t.Fatal(err)
+	}
+	first := e.mail.lastToken(t, "vic@example.com")
+
+	// The real owner signs up with their own password.
+	if err := e.svc.Signup(ctx, app.SignupCmd{Email: "vic@example.com", Password: goodPassword}); err != nil {
+		t.Fatal(err)
+	}
+	second := e.mail.lastToken(t, "vic@example.com")
+	if second == first {
+		t.Fatal("a repeat signup must send a fresh link")
+	}
+
+	if err := e.svc.VerifyEmail(ctx, first); code(err) != identity.CodeInvalidToken {
+		t.Fatalf("the earlier link must be dead: %v", code(err))
+	}
+	if err := e.svc.VerifyEmail(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.login(t, "vic@example.com", "the squatters long password"); err == nil {
+		t.Fatal("the squatter's password must not survive the owner's signup")
+	}
+	mustLogin(t, e, "vic@example.com")
+}
+
+func TestRepeatSignupForAVerifiedAddressChangesNothing(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, true)
+	ctx := context.Background()
+	e.register(t, "real@example.com")
+	before := len(e.mail.all())
+
+	if err := e.svc.Signup(ctx, app.SignupCmd{Email: "real@example.com", Password: "an attackers long password"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(e.mail.all()) != before {
+		t.Fatal("no email may be sent for an existing verified account")
+	}
+	if _, err := e.login(t, "real@example.com", "an attackers long password"); err == nil {
+		t.Fatal("an existing account's password must never be replaced by a signup")
+	}
+	mustLogin(t, e, "real@example.com")
 }

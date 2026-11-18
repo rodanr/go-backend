@@ -413,16 +413,19 @@ func TestInviteIsBoundToItsEmailAndSingleUse(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.ConsumeInvite(ctx, token.Hash(plain), "mallory@example.com", user.ID(), now); !errs.Is(err, identity.CodeInvalidInvite) {
+	if err := s.ConsumeInvite(ctx, token.Hash(plain), "mallory@example.com", now); !errs.Is(err, identity.CodeInvalidInvite) {
 		t.Fatalf("an invite must only work for the address it was issued to: %v", err)
 	}
-	if err := s.ConsumeInvite(ctx, token.Hash(plain), "alice@example.com", user.ID(), now.Add(48*time.Hour)); !errs.Is(err, identity.CodeInvalidInvite) {
+	if err := s.ConsumeInvite(ctx, token.Hash(plain), "alice@example.com", now.Add(48*time.Hour)); !errs.Is(err, identity.CodeInvalidInvite) {
 		t.Fatalf("expired invite: %v", err)
 	}
-	if err := s.ConsumeInvite(ctx, token.Hash(plain), "alice@example.com", user.ID(), now); err != nil {
+	if err := s.ConsumeInvite(ctx, token.Hash(plain), "alice@example.com", now); err != nil {
 		t.Fatalf("valid redemption: %v", err)
 	}
-	if err := s.ConsumeInvite(ctx, token.Hash(plain), "alice@example.com", user.ID(), now); !errs.Is(err, identity.CodeInvalidInvite) {
+	if err := s.LinkInviteUser(ctx, token.Hash(plain), user.ID()); err != nil {
+		t.Fatalf("link: %v", err)
+	}
+	if err := s.ConsumeInvite(ctx, token.Hash(plain), "alice@example.com", now); !errs.Is(err, identity.CodeInvalidInvite) {
 		t.Fatalf("a second redemption must fail: %v", err)
 	}
 }
@@ -442,7 +445,7 @@ func TestAtomicallyRollsBackEverythingOnFailure(t *testing.T) {
 		if err := tx.Create(ctx, carol); err != nil {
 			return err
 		}
-		if err := tx.ConsumeInvite(ctx, token.Hash(plain), "carol@example.com", carol.ID(), now); err != nil {
+		if err := tx.ConsumeInvite(ctx, token.Hash(plain), "carol@example.com", now); err != nil {
 			return err
 		}
 		return errBoom
@@ -455,8 +458,101 @@ func TestAtomicallyRollsBackEverythingOnFailure(t *testing.T) {
 		t.Fatal("the account must not exist after a rolled-back signup")
 	}
 	if err := s.Atomically(ctx, func(tx *postgres.Store) error {
-		return tx.ConsumeInvite(ctx, token.Hash(plain), "carol@example.com", ids.New(), now)
+		return tx.ConsumeInvite(ctx, token.Hash(plain), "carol@example.com", now)
 	}); errs.Is(err, identity.CodeInvalidInvite) {
 		t.Fatal("a failed signup must not burn the invitation")
+	}
+}
+
+func TestCleanupRemovesIdleSessionsButKeepsLiveOnes(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := context.Background()
+	u := mustUser(t, s, "alice@example.com", true)
+
+	idle, live := issue(t, time.Minute, time.Hour), issue(t, time.Minute, 90*24*time.Hour)
+	idleSession, liveSession := ids.New(), ids.New()
+	if err := s.StartSession(ctx, u.ID(), idleSession, idle.tokens, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartSession(ctx, u.ID(), liveSession, live.tokens, now); err != nil {
+		t.Fatal(err)
+	}
+
+	// Ten days later the idle session's tokens have long expired.
+	later := now.Add(10 * 24 * time.Hour)
+	res, err := s.Cleanup(ctx, postgres.CleanupCutoffs{Tokens: later.Add(-time.Hour), Session: later.Add(-time.Hour), Audit: later})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// One pass removes the expired tokens and then the session they leave empty.
+	if res.AccessTokens != 2 || res.RefreshTokens != 1 {
+		t.Fatalf("expired tokens must be deleted: %+v", res)
+	}
+	if res.Sessions != 1 {
+		t.Fatalf("an idle session must not live forever: %+v", res)
+	}
+	// The live session still has an unexpired refresh token and survives.
+	if res, _ := s.RotateRefresh(ctx, token.Hash(live.refresh), issue(t, time.Minute, time.Hour).tokens, later); res.Outcome != postgres.Rotated {
+		t.Fatalf("a session with a valid refresh token must survive cleanup, got %+v", res)
+	}
+}
+
+func TestConcurrentTokenRequestsLeaveExactlyOneWorkingLink(t *testing.T) {
+	t.Parallel()
+	pool := testutil.NewDB(t)
+	s := postgres.NewStore(pool, events.Discard{})
+	ctx := context.Background()
+	u := mustUser(t, s, "alice@example.com", true)
+
+	const requests = 8
+	var wg sync.WaitGroup
+	for range requests {
+		wg.Go(func() {
+			_, hash, _ := token.New(token.PrefixEmail)
+			if err := s.CreateEmailToken(ctx, u.ID(), identity.PurposeResetPassword, hash, now.Add(time.Hour), now); err != nil {
+				t.Errorf("create: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+
+	var live int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM email_tokens WHERE user_id = $1 AND purpose = 'reset_password' AND used_at IS NULL`, u.ID()).Scan(&live); err != nil {
+		t.Fatal(err)
+	}
+	if live != 1 {
+		t.Fatalf("%d reset links are live after %d concurrent requests, want exactly 1 (the newest)", live, requests)
+	}
+}
+
+func TestAuditLogIsAppendOnlyForTheRuntimeRole(t *testing.T) {
+	t.Parallel()
+	pool := testutil.NewDB(t)
+	s := postgres.NewStore(pool, events.Discard{})
+	ctx := context.Background()
+	u := mustUser(t, s, "alice@example.com", true)
+	uid := u.ID()
+	entry := postgres.AuditEntry{EventID: ids.New(), UserID: &uid, EventType: "identity.login_succeeded", OccurredAt: now}
+
+	if err := s.RecordAudit(ctx, entry); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecordAudit(ctx, entry); err != nil {
+		t.Fatalf("redelivery must be idempotent: %v", err)
+	}
+	if rows, _ := s.ListAudit(ctx, uid, 10); len(rows) != 1 {
+		t.Fatalf("rows = %d, want one despite redelivery", len(rows))
+	}
+
+	if _, err := pool.Exec(ctx, `UPDATE auth_audit_log SET event_type = 'tampered'`); err == nil {
+		t.Fatal("the runtime role must not be able to rewrite the audit log")
+	}
+	// Retention cleanup is still allowed to delete old entries.
+	if _, err := s.Cleanup(ctx, postgres.CleanupCutoffs{Tokens: now, Session: now, Audit: now.Add(time.Hour)}); err != nil {
+		t.Fatalf("cleanup must still delete old audit entries: %v", err)
+	}
+	if rows, _ := s.ListAudit(ctx, uid, 10); len(rows) != 0 {
+		t.Fatalf("old audit entries must be deleted by retention cleanup, got %d", len(rows))
 	}
 }

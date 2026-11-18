@@ -21,7 +21,9 @@
 - **Signup** is invite-only by default (`SIGNUP_MODE`); an invitation is bound to one address, single use, and consumed in the same transaction as the account.
 - Operator actions are available only through `app admin`, never over HTTP; passwords are read from stdin.
 
-Known limits: the rate limiter is per process; no MFA; queued email jobs briefly hold single-use tokens in the database (ADR 0009); the audit log is written by an event subscriber, so entries appear moments after the action, not inside the request.
+Hardening from review: invite redemption happens before account creation so a bad invitation fails identically for registered and unregistered addresses; a repeat open signup for an *unverified* address replaces the pending password and re-sends the link (a squatter\'s password does not survive, a lost email cannot strand an address); the lockout also guards password change; login and password change re-check the stored hash under the row lock so a session is never created from a credential that was just reset; webhook signatures cover timestamp, event id and type; the audit log is append-only for the runtime role and stores user ids, not email addresses.
+
+Known limits: in open-signup mode a squatter who registers a victim\'s address can still get the victim to verify an account that has the squatter\'s password if the victim clicks that first email and never signs up themselves (invite-only, the default, is immune); the timing of login and password-reset differs slightly between existing and unknown addresses (extra database writes), which the equal-hashing work does not hide completely; the rate limiter is per process; no MFA; queued email jobs briefly hold single-use tokens in the database (ADR 0009); the audit log is written by an event subscriber, so entries appear moments after the action, not inside the request.
 
 **Before a project stores real users' data, get the auth code externally reviewed.** The module ships with a dedicated test suite, which is not a substitute.
 

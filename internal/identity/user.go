@@ -149,6 +149,11 @@ func (u *User) UpgradeHash(newHash string, now time.Time) {
 // ID returns the user's identifier.
 func (u *User) ID() ids.ID { return u.id }
 
+// HasPasswordHash reports whether the stored hash is exactly h. The login flow
+// uses it under the row lock to detect that the password changed (or was reset)
+// after it was verified, so a session is never created from a stale credential.
+func (u *User) HasPasswordHash(h string) bool { return u.passwordHash == h }
+
 // PasswordHash returns the stored password hash for verification.
 func (u *User) PasswordHash() string { return u.passwordHash }
 

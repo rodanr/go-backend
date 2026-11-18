@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/httpx"
 	"example.com/go-backend/internal/platform/jobs"
 	"example.com/go-backend/internal/platform/webhook"
@@ -25,8 +27,14 @@ import (
 
 var secret = []byte("0123456789abcdef-test-secret")
 
-func sign(body string) string {
+var signedAt = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
+
+// sign signs exactly what the verifier expects: timestamp, id, type and body.
+func sign(ts time.Time, id, typ, body string) string {
 	mac := hmac.New(sha256.New, secret)
+	for _, part := range []string{strconv.FormatInt(ts.Unix(), 10), id, typ} {
+		mac.Write([]byte(part + "."))
+	}
 	mac.Write([]byte(body))
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
 }
@@ -52,7 +60,7 @@ func start(t *testing.T, workers bool, handler func(context.Context, webhook.Eve
 	h := &harness{pool: pool}
 	log := slog.New(slog.DiscardHandler)
 
-	verifier, err := webhook.NewHMACVerifier(secret, "X-Signature", "X-Event-Id", "X-Event-Type")
+	verifier, err := webhook.NewHMACVerifier(secret, "X-Signature", "X-Timestamp", "X-Event-Id", "X-Event-Type", clock.Fixed(signedAt))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,11 +111,17 @@ func start(t *testing.T, workers bool, handler func(context.Context, webhook.Eve
 	return h
 }
 
+// post sends a correctly timestamped delivery.
 func (h *harness) post(body, signature, id, typ string) *httptest.ResponseRecorder {
+	return h.postAt(body, signature, id, typ, signedAt)
+}
+
+func (h *harness) postAt(body, signature, id, typ string, ts time.Time) *httptest.ResponseRecorder {
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/webhooks/acme", strings.NewReader(body))
 	if signature != "" {
 		req.Header.Set("X-Signature", signature)
 	}
+	req.Header.Set("X-Timestamp", strconv.FormatInt(ts.Unix(), 10))
 	req.Header.Set("X-Event-Id", id)
 	req.Header.Set("X-Event-Type", typ)
 	rec := httptest.NewRecorder()
@@ -129,7 +143,7 @@ func TestValidDeliveryIsRecordedQueuedAndAcknowledged(t *testing.T) {
 	h := start(t, false, nil)
 	body := `{"amount":1200}`
 
-	rec := h.post(body, sign(body), "evt_1", "invoice.paid")
+	rec := h.post(body, sign(signedAt, "evt_1", "invoice.paid", body), "evt_1", "invoice.paid")
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
@@ -151,7 +165,7 @@ func TestForgedMissingAndTamperedSignaturesAreRejectedWithoutTrace(t *testing.T)
 		"missing":                       "",
 		"wrong secret":                  "sha256=" + strings.Repeat("ab", 32),
 		"not hex":                       "sha256=zzzz",
-		"signature of a different body": sign(`{"amount":1}`),
+		"signature of a different body": sign(signedAt, "evt_x", "invoice.paid", `{"amount":1}`),
 	} {
 		rec := h.post(body, sig, "evt_x", "invoice.paid")
 		if rec.Code != http.StatusUnauthorized {
@@ -172,7 +186,7 @@ func TestProviderRetriesAreAcknowledgedButProcessedOnce(t *testing.T) {
 	body := `{"amount":1200}`
 
 	for range 3 {
-		if rec := h.post(body, sign(body), "evt_dup", "invoice.paid"); rec.Code != http.StatusOK {
+		if rec := h.post(body, sign(signedAt, "evt_dup", "invoice.paid", body), "evt_dup", "invoice.paid"); rec.Code != http.StatusOK {
 			t.Fatalf("a retried delivery must still be acknowledged, got %d", rec.Code)
 		}
 	}
@@ -192,7 +206,7 @@ func TestConcurrentDuplicateDeliveriesQueueOneJob(t *testing.T) {
 
 	var wg sync.WaitGroup
 	for range 10 {
-		wg.Go(func() { h.post(body, sign(body), "evt_race", "invoice.paid") })
+		wg.Go(func() { h.post(body, sign(signedAt, "evt_race", "invoice.paid", body), "evt_race", "invoice.paid") })
 	}
 	wg.Wait()
 
@@ -206,7 +220,7 @@ func TestOversizedBodiesAreRefused(t *testing.T) {
 	h := start(t, false, nil)
 	body := strings.Repeat("x", 2<<20)
 
-	rec := h.post(body, sign(body), "evt_big", "invoice.paid")
+	rec := h.post(body, sign(signedAt, "evt_big", "invoice.paid", body), "evt_big", "invoice.paid")
 
 	if rec.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("status = %d, want 413", rec.Code)
@@ -241,7 +255,7 @@ func TestAcceptedEventIsProcessedByItsHandlerAndMarkedProcessed(t *testing.T) {
 	h := start(t, true, nil)
 	body := `{"amount":1200}`
 
-	h.post(body, sign(body), "evt_ok", "invoice.paid")
+	h.post(body, sign(signedAt, "evt_ok", "invoice.paid", body), "evt_ok", "invoice.paid")
 
 	eventually(t, "the handler", func() bool { return len(h.events()) == 1 })
 	if got := h.events()[0]; got.ID != "evt_ok" || got.Type != "invoice.paid" {
@@ -257,7 +271,7 @@ func TestUnhandledEventTypesAreAcknowledgedAndIgnored(t *testing.T) {
 	h := start(t, true, nil)
 	body := `{}`
 
-	if rec := h.post(body, sign(body), "evt_other", "something.else"); rec.Code != http.StatusOK {
+	if rec := h.post(body, sign(signedAt, "evt_other", "something.else", body), "evt_other", "something.else"); rec.Code != http.StatusOK {
 		t.Fatalf("status = %d", rec.Code)
 	}
 
@@ -280,7 +294,7 @@ func TestFailingHandlerIsRetried(t *testing.T) {
 	})
 	body := `{}`
 
-	h.post(body, sign(body), "evt_retry", "invoice.paid")
+	h.post(body, sign(signedAt, "evt_retry", "invoice.paid", body), "evt_retry", "invoice.paid")
 
 	eventually(t, "the retried handler to succeed", func() bool { return len(h.events()) == 1 })
 	if attempts.Load() < 2 {
@@ -290,10 +304,58 @@ func TestFailingHandlerIsRetried(t *testing.T) {
 
 func TestNewHMACVerifierValidatesItsConfiguration(t *testing.T) {
 	t.Parallel()
-	if _, err := webhook.NewHMACVerifier([]byte("short"), "S", "I", "T"); err == nil {
+	if _, err := webhook.NewHMACVerifier([]byte("short"), "S", "TS", "I", "T", clock.Fixed(signedAt)); err == nil {
 		t.Fatal("a short secret must be refused")
 	}
-	if _, err := webhook.NewHMACVerifier(secret, "", "I", "T"); err == nil {
+	if _, err := webhook.NewHMACVerifier(secret, "", "TS", "I", "T", clock.Fixed(signedAt)); err == nil {
 		t.Fatal("missing header names must be refused")
+	}
+	if _, err := webhook.NewHMACVerifier(secret, "S", "TS", "I", "T", nil); err == nil {
+		t.Fatal("a clock is required")
+	}
+}
+
+func TestTheSignatureCoversTheEventIdentityAndTimestamp(t *testing.T) {
+	t.Parallel()
+	h := start(t, false, nil)
+	body := `{"amount":1200}`
+	sig := sign(signedAt, "evt_real", "invoice.paid", body)
+
+	// Someone who captured one valid delivery replays it with a fresh id, or
+	// another type, hoping to bypass deduplication or pick another handler.
+	if rec := h.post(body, sig, "evt_forged", "invoice.paid"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("a changed event id: status %d, want 401", rec.Code)
+	}
+	if rec := h.post(body, sig, "evt_real", "customer.deleted"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("a changed event type: status %d, want 401", rec.Code)
+	}
+	if rec := h.postAt(body, sig, "evt_real", "invoice.paid", signedAt.Add(time.Second)); rec.Code != http.StatusUnauthorized {
+		t.Errorf("a changed timestamp: status %d, want 401", rec.Code)
+	}
+	if n := h.count(t, `SELECT count(*) FROM webhook_events`); n != 0 {
+		t.Fatalf("%d events recorded from forged deliveries", n)
+	}
+	if rec := h.post(body, sig, "evt_real", "invoice.paid"); rec.Code != http.StatusOK {
+		t.Fatalf("the genuine delivery must still be accepted: %d", rec.Code)
+	}
+}
+
+func TestStaleAndFutureTimestampsAreRejected(t *testing.T) {
+	t.Parallel()
+	h := start(t, false, nil)
+	body := `{}`
+
+	for name, ts := range map[string]time.Time{
+		"six minutes old":       signedAt.Add(-6 * time.Minute),
+		"months old (a replay)": signedAt.Add(-90 * 24 * time.Hour),
+		"from the future":       signedAt.Add(6 * time.Minute),
+	} {
+		if rec := h.postAt(body, sign(ts, "evt_t", "invoice.paid", body), "evt_t", "invoice.paid", ts); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s: status %d, want 401", name, rec.Code)
+		}
+	}
+	ok := signedAt.Add(-4 * time.Minute)
+	if rec := h.postAt(body, sign(ok, "evt_t", "invoice.paid", body), "evt_t", "invoice.paid", ok); rec.Code != http.StatusOK {
+		t.Errorf("inside the tolerance: status %d", rec.Code)
 	}
 }

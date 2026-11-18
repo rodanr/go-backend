@@ -9,6 +9,8 @@ CREATE ROLE app       LOGIN PASSWORD 'app';
 -- Only the owner may create objects; nobody gets the default public schema.
 ALTER DATABASE app OWNER TO app_owner;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
+-- The runtime role does not need temporary tables (PUBLIC has the privilege by default).
+REVOKE TEMPORARY ON DATABASE app FROM PUBLIC;
 CREATE SCHEMA app AUTHORIZATION app_owner;
 
 ALTER ROLE app_owner SET search_path = app;

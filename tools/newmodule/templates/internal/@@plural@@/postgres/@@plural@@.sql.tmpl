@@ -10,7 +10,9 @@ SELECT * FROM @@plural@@ WHERE id = @id FOR NO KEY UPDATE;
 SELECT * FROM @@plural@@
 WHERE owner_id = @owner_id
   AND (@include_archived::boolean OR archived_at IS NULL)
-  AND (sqlc.narg(after)::uuid IS NULL OR id < sqlc.narg(after)::uuid)
+  -- coalesce, not `IS NULL OR`: with a generic prepared plan the OR cannot be used
+  -- as an index condition and deep pages would scan every earlier row.
+  AND id < coalesce(sqlc.narg(after)::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)
 ORDER BY id DESC
 LIMIT @row_limit;
 

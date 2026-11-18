@@ -69,6 +69,7 @@ logout:
     responses:
       '204': { description: Signed out }
       '401': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
 logoutAll:
   post:
     operationId: LogoutAll
@@ -77,6 +78,7 @@ logoutAll:
     responses:
       '204': { description: Signed out everywhere }
       '401': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
 changePassword:
   post:
     operationId: ChangePassword
@@ -92,6 +94,7 @@ changePassword:
       '204': { description: Password changed }
       '400': { $ref: ../responses.yaml#/Problem }
       '401': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
       '422': { $ref: ../responses.yaml#/Problem }
 passwordReset:
   post:

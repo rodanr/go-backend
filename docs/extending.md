@@ -24,7 +24,7 @@ The template ships foundations only (ADR 0008). Each project adds what it needs,
 
 ### A webhook provider (Stripe example)
 
-1. Write a `Verifier` for the provider's scheme in `internal/integrations/<provider>` (Stripe signs `timestamp.body` with HMAC-SHA256 and a replay tolerance; use the provider's official verification helper if it has one). It returns `webhook.Event{ID, Type}`.
+1. Write a `Verifier` for the provider's scheme in `internal/integrations/<provider>` (Stripe signs `timestamp.body` with HMAC-SHA256 and a replay tolerance; use the provider's official verification helper if it has one). It returns `webhook.Event{ID, Type}`. **Make sure the signature covers the event id and type** (or that you read them from the signed body) and has a timestamp window: otherwise a captured delivery can be replayed under a new id. The bundled `HMACVerifier` signs `timestamp.id.type.body`.
 2. In the project's wiring, build a `webhook.Registry`: `reg.Add("stripe", verifier)` and `reg.Handle("stripe", "invoice.paid", handler)`. Handlers get only the event id and type: fetch the current object from the provider API by id (never trust arrival order) and make the effect idempotent.
 3. Pass the registry to `bootstrap.New` with `bootstrap.WithWebhooks(reg)`. The route is `POST /webhooks/stripe`. Test with a signed request like `internal/platform/webhook/webhook_test.go`.
 4. Configure the provider's webhook secret as an environment variable or `*_FILE` secret; add it to `config` and `.env.example`.

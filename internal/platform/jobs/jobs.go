@@ -156,8 +156,13 @@ func New(pool *pgxpool.Pool, client *Client, reg *Registry, cfg Config) (*Runner
 		// Completed jobs carry rendered emails and event envelopes: keep them only
 		// as long as debugging needs, then let River delete them.
 		CompletedJobRetentionPeriod: time.Hour,
-		DiscardedJobRetentionPeriod: 7 * 24 * time.Hour,
+		DiscardedJobRetentionPeriod: 24 * time.Hour,
 		CancelledJobRetentionPeriod: 24 * time.Hour,
+		// River's nightly REINDEX CONCURRENTLY needs table ownership, which the
+		// runtime role deliberately lacks; it would fail every night. An empty,
+		// non-nil list disables it. Reindex out of band as the schema owner if
+		// bloat ever matters.
+		ReindexerIndexNames: []string{},
 	}
 	if cfg.Workers > 0 {
 		rc.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}}

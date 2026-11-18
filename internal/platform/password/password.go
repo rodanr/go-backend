@@ -51,8 +51,8 @@ type Hasher struct {
 	params Params
 	sem    chan struct{}
 
-	dummyOnce sync.Once
-	dummy     string
+	dummyMu sync.Mutex
+	dummy   string
 }
 
 // NewHasher returns a Hasher allowing at most maxConcurrent simultaneous hashes.
@@ -112,12 +112,25 @@ func (h *Hasher) Verify(ctx context.Context, plain, encoded string) (ok, needsRe
 // it when the account does not exist so response timing does not reveal which
 // emails are registered.
 func (h *Hasher) DummyVerify(ctx context.Context, plain string) {
-	var err error
-	h.dummyOnce.Do(func() { h.dummy, err = h.Hash(context.WithoutCancel(ctx), "dummy-password-for-timing") })
-	if err != nil || h.dummy == "" {
-		return
+	dummy, err := h.dummyHash(ctx)
+	if err != nil {
+		return // the next call retries; a failed attempt must never disable the defence for good
 	}
-	_, _, _ = h.Verify(ctx, plain, h.dummy)
+	_, _, _ = h.Verify(ctx, plain, dummy)
+}
+
+func (h *Hasher) dummyHash(ctx context.Context) (string, error) {
+	h.dummyMu.Lock()
+	defer h.dummyMu.Unlock()
+	if h.dummy != "" {
+		return h.dummy, nil
+	}
+	d, err := h.Hash(context.WithoutCancel(ctx), "dummy-password-for-timing")
+	if err != nil {
+		return "", err
+	}
+	h.dummy = d
+	return d, nil
 }
 
 func weaker(stored, current Params) bool {

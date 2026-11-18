@@ -88,7 +88,9 @@ const listNotes = `-- name: ListNotes :many
 SELECT id, owner_id, title, body, archived_at, created_at, updated_at, version FROM notes
 WHERE owner_id = $1
   AND ($2::boolean OR archived_at IS NULL)
-  AND ($3::uuid IS NULL OR id < $3::uuid)
+  -- coalesce, not ` + "`" + `IS NULL OR` + "`" + `: with a generic prepared plan the OR cannot be used
+  -- as an index condition and deep pages would scan every earlier row.
+  AND id < coalesce($3::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)
 ORDER BY id DESC
 LIMIT $4
 `

@@ -34,6 +34,12 @@ func (s *Service) ChangePassword(ctx context.Context, cmd ChangePasswordCmd) err
 		return err
 	}
 
+	if !user.CanAttemptLogin(s.clock.Now()) {
+		// Inside a backoff window: a guessed "current password" is a login attempt,
+		// so the lock applies here too. Burn the time, check nothing.
+		s.hasher.DummyVerify(ctx, cmd.CurrentPassword)
+		return identity.ErrWrongPassword
+	}
 	ok, _, err := s.hasher.Verify(ctx, cmd.CurrentPassword, user.PasswordHash())
 	if err != nil {
 		return err
@@ -55,8 +61,14 @@ func (s *Service) ChangePassword(ctx context.Context, cmd ChangePasswordCmd) err
 		return err
 	}
 	now := s.clock.Now()
+	verifiedHash := user.PasswordHash()
 	return s.store.Atomically(ctx, func(tx *postgres.Store) error {
 		if _, err := tx.Update(ctx, user.ID(), func(u *identity.User) error {
+			// Under the row lock: if a reset or another change committed since we
+			// verified, do not overwrite it with a password derived from the old one.
+			if !u.HasPasswordHash(verifiedHash) {
+				return identity.ErrWrongPassword
+			}
 			u.ChangePassword(hash, now)
 			return nil
 		}); err != nil {

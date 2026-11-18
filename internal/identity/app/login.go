@@ -70,8 +70,15 @@ func (s *Service) Login(ctx context.Context, cmd LoginCmd) (Session, error) {
 	// One transaction: the counters reset, the hash upgrade and the session
 	// either all happen or none does.
 	sessionID := ids.New()
+	verifiedHash := user.PasswordHash()
 	err = s.store.Atomically(ctx, func(tx *postgres.Store) error {
 		if _, err := tx.Update(ctx, user.ID(), func(u *identity.User) error {
+			// Re-check under the row lock. A password change or reset that committed
+			// since we verified would have ended every session; creating one now from
+			// the old credential would defeat that.
+			if !u.HasPasswordHash(verifiedHash) || !u.CanAttemptLogin(now) {
+				return identity.ErrInvalidCredentials
+			}
 			u.RecordSuccessfulLogin(now)
 			if newHash != "" {
 				u.UpgradeHash(newHash, now)

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Proves the database layer from scratch, in a throwaway PostgreSQL 18:
 #   1. roles + schema bootstrap (deploy/postgres/init-roles.sql)
-#   2. every migration applies through the real `app migrate` command
+#   2. every migration applies through the real `app migrate` command, then rolls
+#      back to zero and applies again (so Down sections cannot rot)
 #   3. `sqlc vet` passes with the database analyzer
 #   4. squawk finds no unsafe migration patterns
 #   5. a schema dump matches the committed db/schema.sql
@@ -38,6 +39,9 @@ export SQLC_DATABASE_URL="$MIGRATE_DATABASE_URL"
 
 echo "==> applying migrations with 'app migrate'"
 go run ./cmd/app migrate 2>&1 | sed 's/^/    /'
+
+echo "==> every migration rolls back and re-applies cleanly (down to zero, then up)"
+go run ./tools/migrateroundtrip
 
 echo "==> verifying the runtime role works against the migrated schema"
 docker exec "$NAME" psql -v ON_ERROR_STOP=1 -U app -d app -Atc \

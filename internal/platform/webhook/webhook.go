@@ -26,11 +26,13 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/httpx"
 	"example.com/go-backend/internal/platform/jobs"
@@ -218,29 +220,50 @@ func (r *Registry) RegisterJobs(jr *jobs.Registry, db DB, log *slog.Logger) {
 	jobs.RegisterPeriodic(jr, 24*time.Hour, func() PurgeArgs { return PurgeArgs{} })
 }
 
-// HMACVerifier authenticates deliveries signed with HMAC-SHA256 over the raw
-// body, sent hex-encoded (optionally prefixed "sha256=") in a header. It is a
-// generic reference implementation and a base for providers with a simple scheme;
-// providers with timestamped or multi-part signatures write their own Verifier.
+// DefaultTolerance is how far a delivery's timestamp may be from now.
+const DefaultTolerance = 5 * time.Minute
+
+// HMACVerifier authenticates deliveries signed with HMAC-SHA256 over
+// "<timestamp>.<event id>.<event type>.<raw body>", sent hex-encoded (optionally
+// prefixed "sha256=") in a header. Covering the id, the type and the timestamp
+// matters: a signature over the body alone would let anyone who saw one delivery
+// replay it under a new event id (bypassing deduplication) or another event type
+// (selecting a different handler). The timestamp bounds replays to a short window.
+//
+// It is a generic reference implementation and a base for providers with a
+// similar scheme; a provider that signs differently (Stripe, GitHub, ...) writes
+// its own Verifier and must make sure its signature covers the event identity.
 type HMACVerifier struct {
 	// Secret is the shared signing secret (at least 16 bytes).
 	Secret []byte
 	// SignatureHeader carries the hex signature, for example "X-Signature".
 	SignatureHeader string
+	// TimestampHeader carries the Unix time in seconds the sender signed at.
+	TimestampHeader string
 	// EventIDHeader and EventTypeHeader carry the event identity.
 	EventIDHeader   string
 	EventTypeHeader string
+	// Tolerance is the accepted clock difference (DefaultTolerance when zero).
+	Tolerance time.Duration
+	// Clock supplies the current time (clock.System in production).
+	Clock clock.Clock
 }
 
 // NewHMACVerifier validates its configuration.
-func NewHMACVerifier(secret []byte, signatureHeader, eventIDHeader, eventTypeHeader string) (*HMACVerifier, error) {
+func NewHMACVerifier(secret []byte, signatureHeader, timestampHeader, eventIDHeader, eventTypeHeader string, clk clock.Clock) (*HMACVerifier, error) {
 	if len(secret) < 16 {
 		return nil, errors.New("webhook: signing secret must be at least 16 bytes")
 	}
-	if signatureHeader == "" || eventIDHeader == "" || eventTypeHeader == "" {
-		return nil, errors.New("webhook: signature, event id and event type headers are required")
+	if signatureHeader == "" || timestampHeader == "" || eventIDHeader == "" || eventTypeHeader == "" {
+		return nil, errors.New("webhook: signature, timestamp, event id and event type headers are required")
 	}
-	return &HMACVerifier{Secret: secret, SignatureHeader: signatureHeader, EventIDHeader: eventIDHeader, EventTypeHeader: eventTypeHeader}, nil
+	if clk == nil {
+		return nil, errors.New("webhook: a clock is required")
+	}
+	return &HMACVerifier{
+		Secret: secret, SignatureHeader: signatureHeader, TimestampHeader: timestampHeader,
+		EventIDHeader: eventIDHeader, EventTypeHeader: eventTypeHeader, Tolerance: DefaultTolerance, Clock: clk,
+	}, nil
 }
 
 // Verify implements Verifier.
@@ -249,10 +272,27 @@ func (v *HMACVerifier) Verify(r *http.Request, body []byte) (Event, error) {
 	if err != nil || len(got) == 0 {
 		return Event{}, ErrInvalidSignature
 	}
+	seconds, err := strconv.ParseInt(r.Header.Get(v.TimestampHeader), 10, 64)
+	if err != nil {
+		return Event{}, ErrInvalidSignature
+	}
+	tolerance := v.Tolerance
+	if tolerance <= 0 {
+		tolerance = DefaultTolerance
+	}
+	if skew := v.Clock.Now().Sub(time.Unix(seconds, 0)); skew > tolerance || skew < -tolerance {
+		return Event{}, ErrInvalidSignature
+	}
+
+	event := Event{ID: r.Header.Get(v.EventIDHeader), Type: r.Header.Get(v.EventTypeHeader)}
 	mac := hmac.New(sha256.New, v.Secret)
+	for _, part := range []string{strconv.FormatInt(seconds, 10), event.ID, event.Type} {
+		mac.Write([]byte(part))
+		mac.Write([]byte{'.'})
+	}
 	mac.Write(body)
 	if !hmac.Equal(got, mac.Sum(nil)) {
 		return Event{}, ErrInvalidSignature
 	}
-	return Event{ID: r.Header.Get(v.EventIDHeader), Type: r.Header.Get(v.EventTypeHeader)}, nil
+	return event, nil
 }

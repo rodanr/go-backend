@@ -8,7 +8,7 @@
 // A queued job carries the rendered message, which for password resets and
 // email verification contains a single-use token. That is a deliberate, bounded
 // exception to "job args are ids only": tokens expire (one hour to one day), are
-// single use, and River deletes completed jobs after an hour.
+// single use, and River deletes completed jobs after an hour and failed ones after a day.
 package mail
 
 import (

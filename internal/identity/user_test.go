@@ -212,3 +212,15 @@ func TestRehydrateRoundTripsWithoutEvents(t *testing.T) {
 		t.Fatal("rehydrate must round-trip and record nothing")
 	}
 }
+
+func TestHasPasswordHashDetectsAChangedCredential(t *testing.T) {
+	t.Parallel()
+	u := newUser(true)
+	if !u.HasPasswordHash("hash") {
+		t.Fatal("the current hash must match")
+	}
+	u.ChangePassword("new-hash", t0)
+	if u.HasPasswordHash("hash") {
+		t.Fatal("after a password change the old hash must no longer match: a login verified against it must be refused")
+	}
+}

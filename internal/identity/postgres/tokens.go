@@ -17,6 +17,13 @@ import (
 // earlier unused token of the same purpose, so only the newest link works.
 func (s *Store) CreateEmailToken(ctx context.Context, userID ids.ID, purpose identity.EmailPurpose, hash []byte, expires, now time.Time) error {
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		// Serialise issuance per (user, purpose). Under READ COMMITTED two concurrent
+		// requests would each miss the other's uncommitted token and both stay
+		// valid, breaking "only the newest link works". An advisory lock (not a lock
+		// on the users row) avoids a lock-order cycle with token consumption.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, userID.String()+":"+string(purpose)); err != nil {
+			return fmt.Errorf("lock email token issuance: %w", err)
+		}
 		q := identitydb.New(tx)
 		if err := q.InvalidateEmailTokens(ctx, identitydb.InvalidateEmailTokensParams{UserID: userID, Purpose: string(purpose), Now: &now}); err != nil {
 			return fmt.Errorf("invalidate email tokens: %w", err)
@@ -55,17 +62,25 @@ func (s *Store) CreateInvite(ctx context.Context, email identity.Email, hash []b
 }
 
 // ConsumeInvite redeems an invitation for exactly this address, or returns
-// identity.ErrInvalidInvite. It must run in the same transaction that creates
-// the user (use Atomically), so a failed signup does not burn the invitation.
-func (s *Store) ConsumeInvite(ctx context.Context, hash []byte, email identity.Email, usedBy ids.ID, now time.Time) error {
-	_, err := s.queries().ConsumeInvite(ctx, identitydb.ConsumeInviteParams{
-		CodeHash: hash, Email: email.String(), UsedBy: &usedBy, Now: &now,
-	})
+// identity.ErrInvalidInvite. It must run in the same transaction that creates the
+// user (use Atomically), so a failed signup does not burn the invitation. Call it
+// before creating the user: its outcome must not depend on whether the account
+// exists. Record who redeemed it afterwards with LinkInviteUser.
+func (s *Store) ConsumeInvite(ctx context.Context, hash []byte, email identity.Email, now time.Time) error {
+	_, err := s.queries().ConsumeInvite(ctx, identitydb.ConsumeInviteParams{CodeHash: hash, Email: email.String(), Now: &now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return identity.ErrInvalidInvite
 	}
 	if err != nil {
 		return fmt.Errorf("consume invite: %w", err)
+	}
+	return nil
+}
+
+// LinkInviteUser records which account redeemed an invitation.
+func (s *Store) LinkInviteUser(ctx context.Context, hash []byte, userID ids.ID) error {
+	if err := s.queries().LinkInviteUser(ctx, &userID, hash); err != nil {
+		return fmt.Errorf("link invite to user: %w", err)
 	}
 	return nil
 }

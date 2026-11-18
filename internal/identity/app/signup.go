@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"example.com/go-backend/internal/identity"
 	"example.com/go-backend/internal/identity/postgres"
@@ -50,11 +51,22 @@ func (s *Service) Signup(ctx context.Context, cmd SignupCmd) error {
 
 	var verifyToken string
 	err = s.store.Atomically(ctx, func(tx *postgres.Store) error {
+		if inviteHash != nil {
+			// Redeem the invitation BEFORE creating the account. Its validity depends
+			// only on the invite and the address, so a bad invite fails identically
+			// whether or not the address is taken. If the address is taken, Create
+			// fails afterwards and the transaction rolls back, so the invitation is
+			// not burned.
+			if err := tx.ConsumeInvite(ctx, inviteHash, email, now); err != nil {
+				return err
+			}
+			if err := tx.Create(ctx, user); err != nil {
+				return err
+			}
+			return tx.LinkInviteUser(ctx, inviteHash, user.ID())
+		}
 		if err := tx.Create(ctx, user); err != nil {
 			return err
-		}
-		if inviteHash != nil {
-			return tx.ConsumeInvite(ctx, inviteHash, email, user.ID(), now)
 		}
 		plain, hash, err := token.New(prefixEmail)
 		if err != nil {
@@ -65,7 +77,16 @@ func (s *Service) Signup(ctx context.Context, cmd SignupCmd) error {
 	})
 	switch {
 	case errors.Is(err, identity.ErrEmailTaken):
-		return nil // indistinguishable from success
+		// The answer stays identical to a fresh signup. If the existing account was
+		// never verified, treat this as the owner trying again: replace the pending
+		// password and send a fresh link, so a lost email cannot strand the address
+		// and an earlier squatter's password does not survive.
+		if s.cfg.OpenSignup {
+			if tok := s.refreshPendingSignup(ctx, email, hash, now); tok != "" {
+				s.sendVerification(ctx, email, tok)
+			}
+		}
+		return nil
 	case err != nil:
 		return err
 	}
@@ -74,4 +95,46 @@ func (s *Service) Signup(ctx context.Context, cmd SignupCmd) error {
 		s.sendVerification(ctx, email, verifyToken)
 	}
 	return nil
+}
+
+var errAlreadyVerified = errors.New("account is already verified")
+
+// refreshPendingSignup handles a repeat signup for an unverified address: it
+// replaces the pending password hash and issues a new verification token. It
+// returns the token to email, or "" when there is nothing to do. Failures are
+// logged, never returned: the signup response must not depend on them.
+func (s *Service) refreshPendingSignup(ctx context.Context, email identity.Email, hash string, now time.Time) string {
+	existing, err := s.store.FindByEmail(ctx, email)
+	if err != nil {
+		s.log.WarnContext(ctx, "repeat signup: lookup failed", "error", err)
+		return ""
+	}
+	if existing.State().EmailVerifiedAt != nil {
+		return "" // a real, verified account: a repeat signup changes nothing
+	}
+	plain, tokenHash, err := token.New(prefixEmail)
+	if err != nil {
+		s.log.WarnContext(ctx, "repeat signup: token generation failed", "error", err)
+		return ""
+	}
+	err = s.store.Atomically(ctx, func(tx *postgres.Store) error {
+		if _, err := tx.Update(ctx, existing.ID(), func(u *identity.User) error {
+			if u.State().EmailVerifiedAt != nil {
+				return errAlreadyVerified // verified while we were working
+			}
+			u.UpgradeHash(hash, now)
+			return nil
+		}); err != nil {
+			return err
+		}
+		return tx.CreateEmailToken(ctx, existing.ID(), identity.PurposeVerifyEmail, tokenHash, now.Add(s.cfg.VerifyEmailTTL), now)
+	})
+	switch {
+	case errors.Is(err, errAlreadyVerified):
+		return ""
+	case err != nil:
+		s.log.WarnContext(ctx, "repeat signup: refresh failed", "error", err)
+		return ""
+	}
+	return plain
 }

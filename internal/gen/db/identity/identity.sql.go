@@ -60,9 +60,9 @@ func (q *Queries) ConsumeEmailToken(ctx context.Context, arg ConsumeEmailTokenPa
 
 const consumeInvite = `-- name: ConsumeInvite :one
 UPDATE invites
-SET used_at = $1, used_by = $2
-WHERE code_hash = $3
-  AND email = $4
+SET used_at = $1
+WHERE code_hash = $2
+  AND email = $3
   AND used_at IS NULL
   AND expires_at > $1
 RETURNING email
@@ -70,18 +70,14 @@ RETURNING email
 
 type ConsumeInviteParams struct {
 	Now      *time.Time
-	UsedBy   *uuid.UUID
 	CodeHash []byte
 	Email    string
 }
 
+// Validity depends only on the invite and the address, never on whether an account
+// exists yet, so redeeming it first leaks nothing about registered emails.
 func (q *Queries) ConsumeInvite(ctx context.Context, arg ConsumeInviteParams) (string, error) {
-	row := q.db.QueryRow(ctx, consumeInvite,
-		arg.Now,
-		arg.UsedBy,
-		arg.CodeHash,
-		arg.Email,
-	)
+	row := q.db.QueryRow(ctx, consumeInvite, arg.Now, arg.CodeHash, arg.Email)
 	var email string
 	err := row.Scan(&email)
 	return email, err
@@ -299,9 +295,15 @@ func (q *Queries) DeleteOldAuditEntries(ctx context.Context, cutoff time.Time, b
 
 const deleteRevokedSessions = `-- name: DeleteRevokedSessions :execrows
 DELETE FROM sessions WHERE id IN (
-    SELECT x.id FROM sessions x WHERE x.revoked_at < $1 LIMIT $2)
+    SELECT x.id FROM sessions x
+    WHERE x.revoked_at < $1
+       OR (x.created_at < $1
+           AND NOT EXISTS (SELECT 1 FROM refresh_tokens r WHERE r.session_id = x.id))
+    LIMIT $2)
 `
 
+// Sessions that were revoked long ago, and sessions that simply went idle: no
+// refresh token left (all expired and cleaned up) and created before the cutoff.
 func (q *Queries) DeleteRevokedSessions(ctx context.Context, cutoff *time.Time, batch int32) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteRevokedSessions, cutoff, batch)
 	if err != nil {
@@ -434,6 +436,15 @@ type InvalidateEmailTokensParams struct {
 
 func (q *Queries) InvalidateEmailTokens(ctx context.Context, arg InvalidateEmailTokensParams) error {
 	_, err := q.db.Exec(ctx, invalidateEmailTokens, arg.Now, arg.UserID, arg.Purpose)
+	return err
+}
+
+const linkInviteUser = `-- name: LinkInviteUser :exec
+UPDATE invites SET used_by = $1 WHERE code_hash = $2
+`
+
+func (q *Queries) LinkInviteUser(ctx context.Context, usedBy *uuid.UUID, codeHash []byte) error {
+	_, err := q.db.Exec(ctx, linkInviteUser, usedBy, codeHash)
 	return err
 }
 

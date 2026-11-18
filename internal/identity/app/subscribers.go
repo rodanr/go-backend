@@ -20,7 +20,9 @@ const auditSubscriber = "identity.audit_log"
 func (s *Service) RegisterSubscribers(reg *events.Registry) {
 	events.Subscribe(reg, auditSubscriber, idevents.TypeUserRegistered, 1,
 		func(ctx context.Context, env events.Envelope, p idevents.UserRegisteredV1) error {
-			return s.audit(ctx, env, p.UserID, map[string]any{"email": p.Email})
+			// The audit log keeps the user id only: the email address stays in the
+			// account row, so deleting the account removes it everywhere.
+			return s.audit(ctx, env, p.UserID, nil)
 		})
 	events.Subscribe(reg, auditSubscriber, idevents.TypeEmailVerified, 1,
 		func(ctx context.Context, env events.Envelope, p idevents.EmailVerifiedV1) error {

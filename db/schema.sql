@@ -701,6 +701,20 @@ CREATE INDEX river_notification_topic_id_idx ON app.river_notification USING btr
 
 
 --
+-- Name: sessions_created_at_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX sessions_created_at_idx ON app.sessions USING btree (created_at);
+
+
+--
+-- Name: sessions_revoked_at_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX sessions_revoked_at_idx ON app.sessions USING btree (revoked_at) WHERE (revoked_at IS NOT NULL);
+
+
+--
 -- Name: sessions_user_id_idx; Type: INDEX; Schema: app; Owner: -
 --
 

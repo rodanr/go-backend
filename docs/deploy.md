@@ -12,6 +12,7 @@ CREATE ROLE app       LOGIN PASSWORD '…';   -- runtime, DML only
 ALTER DATABASE <db> OWNER TO app_owner;
 CREATE SCHEMA app AUTHORIZATION app_owner;
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
+REVOKE TEMPORARY ON DATABASE <db> FROM PUBLIC;
 ALTER ROLE app_owner SET search_path = app;
 ALTER ROLE app       SET search_path = app;
 ALTER ROLE app SET statement_timeout = '10s';

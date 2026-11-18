@@ -95,13 +95,18 @@ INSERT INTO invites (code_hash, email, expires_at, created_at)
 VALUES (@code_hash, @email, @expires_at, @created_at);
 
 -- name: ConsumeInvite :one
+-- Validity depends only on the invite and the address, never on whether an account
+-- exists yet, so redeeming it first leaks nothing about registered emails.
 UPDATE invites
-SET used_at = @now, used_by = @used_by
+SET used_at = @now
 WHERE code_hash = @code_hash
   AND email = @email
   AND used_at IS NULL
   AND expires_at > @now
 RETURNING email;
+
+-- name: LinkInviteUser :exec
+UPDATE invites SET used_by = @used_by WHERE code_hash = @code_hash;
 
 -- ------------------------------------------------------------ audit log
 
@@ -133,8 +138,14 @@ DELETE FROM invites WHERE code_hash IN (
     SELECT x.code_hash FROM invites x WHERE x.expires_at < @cutoff LIMIT @batch);
 
 -- name: DeleteRevokedSessions :execrows
+-- Sessions that were revoked long ago, and sessions that simply went idle: no
+-- refresh token left (all expired and cleaned up) and created before the cutoff.
 DELETE FROM sessions WHERE id IN (
-    SELECT x.id FROM sessions x WHERE x.revoked_at < @cutoff LIMIT @batch);
+    SELECT x.id FROM sessions x
+    WHERE x.revoked_at < @cutoff
+       OR (x.created_at < @cutoff
+           AND NOT EXISTS (SELECT 1 FROM refresh_tokens r WHERE r.session_id = x.id))
+    LIMIT @batch);
 
 -- name: DeleteOldAuditEntries :execrows
 DELETE FROM auth_audit_log WHERE id IN (

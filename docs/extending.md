@@ -26,6 +26,7 @@ If the thing you need has no recipe, add one here as part of the change.
 | Login hardening (lockout abuse, credential stuffing) | Per-(account, client IP) throttling, step-up checks, breached-password screening in `identity` | Recipe below; each option trades one risk for another |
 | Refresh-token retry window | A short reuse grace in `identity/repository` `RotateRefresh` | Recipe below; weakens theft detection slightly |
 | Metrics | Prometheus handler or OTel metrics | Recipe below |
+| Front end API client | The spec published with each release; the front end repo generates its own typed client | Recipe below; nothing front end specific lands in this repo |
 | Release / deploy workflow | `.github/workflows/release.yml` building and pushing the image with provenance | Recipe below |
 | Scheduled security scan | Weekly workflow: govulncheck, image scan | |
 | Schema docs | tbls generating `docs/schema/` | |
@@ -169,6 +170,18 @@ The template follows the OAuth 2.0 Security BCP: refresh tokens are single use, 
 3. In `RotateRefresh` (`internal/identity/repository/sessions.go`), when the token is already used but unexpired, its session is live and `now - used_at <= RefreshReuseGrace`, issue a fresh pair on the same session and return `Rotated`. Outside the window keep today's behaviour: revoke the session and return `Reused`.
 4. The trade-off: inside the window a thief holding the same token also gets a valid pair, and the earlier pair stays valid until its own expiry. Log every grace-window use (session id only) so it is visible, and record an ADR that amends the single-use rule.
 5. Test: a retry inside the window succeeds and the new pair works; a replay after the window revokes the session; expired and revoked sessions stay invalid; two concurrent retries do not create two live chains.
+
+### Front end API client (React, separate repo)
+
+This repo stays backend only. The contract is the OpenAPI spec; the front end repo generates its own typed client from it, so no front end code or tooling lands here.
+
+1. **Publish the spec with each release.** `api/bundled.yaml` is generated and not committed, so build it in the release workflow (see "Release workflow"): `npx --yes @redocly/cli@<version> bundle api/openapi.yaml --config api/redocly.yaml -o bundled.yaml`, then attach `bundled.yaml` to the GitHub release for the tag (`gh release upload` or `softprops/action-gh-release`, pinned like `ci.yml`). The `oasdiff` check already in `ci.yml` is what keeps a released spec from breaking clients; keep the `breaking-api` label and ADR rule.
+2. **Get the spec in the front end repo.** While the repo is private the release asset needs a token: locally `gh release download v1.4.0 -R <owner>/<repo> -p bundled.yaml -D api/`, and in front end CI a fine-grained read-only token stored as a secret. To try unreleased API changes, point the generator at a sibling checkout (`../go-backend/api/bundled.yaml` after `make gen`).
+3. **Generate with Orval** (default: hooks for TanStack Query from one config). In the front end repo: `npm i -D -E orval` (exact version, because 8.x minors have changed behaviour, for example the Zod v4 default and the `$ref` allow-list; read the release notes before upgrading), an `orval.config.ts` whose `input` is the downloaded spec and whose `output` writes under `src/api/`, and an `"api:gen": "orval"` script.
+4. **Commit the generated output** for a small team so API changes show up in review, and never edit it by hand: change the spec here and regenerate. If you prefer not to commit it, run `api:gen` in `postinstall` and in CI.
+5. **Upgrade deliberately.** The front end pins a spec version; moving to a new one is a PR that regenerates and lets TypeScript show what broke.
+6. **Alternatives.** `openapi-typescript` with `openapi-fetch` generates types only and keeps the lock-in smallest, at the cost of writing your own TanStack Query layer. `@hey-api/openapi-ts` gives a lean SDK but is pre-1.0 and ships breaking changes in minor releases, so pin it exactly. If several apps need the client, publish it once as a private package (GitHub Packages) from the release workflow instead of generating it in each repo.
+7. Test: download the spec for a tag, run `api:gen`, and check the front end type-checks; then make a breaking change in a branch and check the `oasdiff` job fails.
 
 ### Release workflow
 

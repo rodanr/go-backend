@@ -375,3 +375,27 @@ func CheckRequired(modulePath string, pkgs []Package) []Violation {
 	slices.SortFunc(out, func(a, b Violation) int { return strings.Compare(a.Package+a.Import, b.Package+b.Import) })
 	return out
 }
+
+// bannedPackageNames are names that describe what a package holds instead of
+// what it does. They become dumping grounds, so AGENTS.md forbids them.
+var bannedPackageNames = []string{"util", "utils", "common", "helper", "helpers", "model", "models", "misc"}
+
+// CheckPackageNames reports packages whose own name is one of the banned
+// catch-all names.
+func CheckPackageNames(modulePath string, pkgs []Package) []Violation {
+	var out []Violation
+	for _, p := range pkgs {
+		name := p.ImportPath[strings.LastIndex(p.ImportPath, "/")+1:]
+		if p.ImportPath == modulePath || !slices.Contains(bannedPackageNames, name) {
+			continue
+		}
+		out = append(out, Violation{
+			Package: p.ImportPath,
+			Import:  "(package name " + name + ")",
+			Rule:    "package names say what a package does, never util, common, helpers or models",
+			Fix:     "name the package after its purpose (for example `page`, `password`) or move the code next to its only caller",
+		})
+	}
+	slices.SortFunc(out, func(a, b Violation) int { return strings.Compare(a.Package, b.Package) })
+	return out
+}

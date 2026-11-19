@@ -142,6 +142,23 @@ func TestRequiredSubpackages(t *testing.T) {
 	}
 }
 
+// TestPackageNames proves packages named after what they hold (util, common,
+// helpers, models) are rejected anywhere under internal/, cmd/ and tools/.
+func TestPackageNames(t *testing.T) {
+	t.Parallel()
+
+	ok := []archtest.Package{{ImportPath: in("notes/domain")}, {ImportPath: in("platform/httpx")}, {ImportPath: mod + "/cmd/app"}}
+	if v := archtest.CheckPackageNames(mod, ok); len(v) != 0 {
+		t.Fatalf("good names flagged: %v", v)
+	}
+	for _, bad := range []string{"platform/util", "notes/helpers", "common", "identity/models", "platform/httpx/utils"} {
+		v := archtest.CheckPackageNames(mod, []archtest.Package{{ImportPath: in(bad)}})
+		if len(v) != 1 || !strings.Contains(v[0].Rule, "package names") || v[0].Fix == "" {
+			t.Fatalf("%s: expected one package-name violation with a fix, got %v", bad, v)
+		}
+	}
+}
+
 // write creates a Go file (and its directories) under root for the source
 // checks below.
 func write(t *testing.T, root, rel, src string) {
@@ -260,6 +277,7 @@ func TestRepository(t *testing.T) {
 
 	violations := archtest.Check(mod, pkgs)
 	violations = append(violations, archtest.CheckRequired(mod, pkgs)...)
+	violations = append(violations, archtest.CheckPackageNames(mod, pkgs)...)
 	goStmts, err := archtest.CheckNoGoStatements(root)
 	if err != nil {
 		t.Fatal(err)

@@ -99,6 +99,42 @@ func TestKeysDoNotContainTheEmailAddress(t *testing.T) {
 	}
 }
 
+// An IPv6 client normally controls a whole /64, so keying on the full address
+// would let it rotate source addresses and never meet the limit.
+func TestKeyForIPGroupsIPv6ByPrefixAndUnmapsIPv4(t *testing.T) {
+	t.Parallel()
+
+	same := [][2]string{
+		{"2001:db8:1:2::1", "2001:db8:1:2:ffff:ffff:ffff:ffff"}, // one /64
+		{"2001:DB8:1:2::1", "2001:db8:1:2:0:0:0:1"},             // spelling does not matter
+		{"::ffff:198.51.100.7", "198.51.100.7"},                 // IPv4-mapped is the same client
+	}
+	for _, p := range same {
+		if ratelimit.KeyForIP("s", p[0]) != ratelimit.KeyForIP("s", p[1]) {
+			t.Errorf("%s and %s must share a key", p[0], p[1])
+		}
+	}
+
+	different := [][2]string{
+		{"2001:db8:1:2::1", "2001:db8:1:3::1"}, // neighbouring /64s
+		{"198.51.100.7", "198.51.100.8"},       // IPv4 stays per address
+		{"198.51.100.7", "2001:db8::7"},
+	}
+	for _, p := range different {
+		if ratelimit.KeyForIP("s", p[0]) == ratelimit.KeyForIP("s", p[1]) {
+			t.Errorf("%s and %s must not share a key", p[0], p[1])
+		}
+	}
+
+	if ratelimit.KeyForIP("a", "198.51.100.7") == ratelimit.KeyForIP("b", "198.51.100.7") {
+		t.Error("different scopes must have different keys")
+	}
+	// Anything that is not an address keeps its own key instead of failing open.
+	if ratelimit.KeyForIP("s", "not-an-ip") == ratelimit.KeyForIP("s", "other") {
+		t.Error("unparseable values must not collapse into one key")
+	}
+}
+
 func contains(s, sub string) bool {
 	for i := 0; i+len(sub) <= len(s); i++ {
 		if s[i:i+len(sub)] == sub {

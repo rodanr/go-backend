@@ -12,6 +12,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -36,8 +37,23 @@ func KeyForEmail(scope, email string) string {
 	return scope + ":email:" + hex.EncodeToString(sum[:16])
 }
 
-// KeyForIP returns a limiter key for a client IP.
-func KeyForIP(scope, ip string) string { return scope + ":ip:" + ip }
+// KeyForIP returns a limiter key for a client IP. An IPv6 client normally controls
+// a whole /64, so it is keyed by that prefix: otherwise it could rotate source
+// addresses and never meet the limit. IPv4-mapped IPv6 addresses count as the
+// IPv4 address they carry. A value that is not an address keeps its own key.
+func KeyForIP(scope, ip string) string { return scope + ":ip:" + normalizeIP(ip) }
+
+func normalizeIP(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	addr = addr.WithZone("").Unmap()
+	if addr.Is4() {
+		return addr.String()
+	}
+	return netip.PrefixFrom(addr, 64).Masked().String()
+}
 
 // Postgres is a Limiter backed by the rate_limits table.
 type Postgres struct {

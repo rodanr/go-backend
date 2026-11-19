@@ -398,6 +398,30 @@ func TestRateLimitIgnoresForgedForwardingHeadersByDefault(t *testing.T) {
 	}
 }
 
+func TestRateLimitTreatsAnIPv6PrefixAsOneClient(t *testing.T) {
+	t.Parallel()
+
+	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	h := httpx.RateLimit(ratelimit.NewMemory(clock.NewManual(rateLimitStart)), "t", 1, time.Minute, "", httpx.NewResponder(discardLogger()))(ok)
+	from := func(remote string) int {
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil)
+		req.RemoteAddr = remote
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	if got := from("[2001:db8:1:2::1]:4000"); got != http.StatusNoContent {
+		t.Fatalf("first request = %d", got)
+	}
+	if got := from("[2001:db8:1:2:aaaa:bbbb:cccc:dddd]:4001"); got != http.StatusTooManyRequests {
+		t.Fatalf("rotating addresses inside one /64 must not evade the limit, got %d", got)
+	}
+	if got := from("[2001:db8:1:3::1]:4002"); got != http.StatusNoContent {
+		t.Fatalf("another /64 must have its own budget, got %d", got)
+	}
+}
+
 func TestOnPrefixAppliesOnlyToMatchingPaths(t *testing.T) {
 	t.Parallel()
 

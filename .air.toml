@@ -3,7 +3,7 @@ tmp_dir = "tmp"
 
 [build]
   cmd = "go build -o ./tmp/app ./cmd/app"
-  bin = "./tmp/app serve"
+  entrypoint = ["./tmp/app", "serve"]
   include_ext = ["go", "sql", "yaml"]
   exclude_dir = ["tmp", "bin", "docs", ".git", ".claude", "internal/gen"]
   exclude_regex = ["_test\\.go$"]

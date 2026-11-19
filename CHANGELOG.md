@@ -5,6 +5,7 @@ Use this log to cherry-pick later fixes. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+- Added: recipes in `docs/extending.md` for OpenTelemetry, metrics, CORS, idempotency keys, multi-tenancy, OAuth login, cookie sessions with CSRF, TOTP multi-factor authentication and a release workflow; `AGENTS.md` points agents to them.
 - Changed (breaking for code using `platform/token` constants): the token prefixes moved from `platform/token` to `identity/domain` (`token.PrefixAccess` is now `domain.TokenPrefixAccess`, and likewise for `Refresh`, `Email` and `Invite`), so `platform` holds no feature knowledge. The prefix values are unchanged, so tokens already issued stay valid. `token.New` and `token.WellFormed` still take the prefix as an argument.
 - Changed: `identity/repository` methods use the receiver `r`, like `notes` and the scaffold templates.
 

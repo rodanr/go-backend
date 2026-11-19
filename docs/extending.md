@@ -1,6 +1,6 @@
 # Extending the template
 
-The template ships foundations only (ADR 0008). Each project adds what it needs, one extension at a time, with its own tests and an ADR when it changes a decision. This page says where each extension plugs in. Recipes marked *planned* are written when the supporting step lands.
+The template ships foundations only (ADR 0008). Each project adds what it needs, one extension at a time, with its own tests and an ADR when it changes a decision. This page says where each extension plugs in.
 
 | Extension | Where it plugs in | Notes |
 | --- | --- | --- |
@@ -8,15 +8,15 @@ The template ships foundations only (ADR 0008). Each project adds what it needs,
 | Third-party API (Stripe, LlamaParse, ...) | Port in `<m>/service/ports.go`, adapter in `internal/integrations/<p>` with timeouts and `fake.go`, wired in `bootstrap` | Never call from inside a transaction; use a job or event |
 | Webhook from a provider | `platform/webhook` (built): add a `Verifier` and handlers to a `webhook.Registry`, pass it with `bootstrap.WithWebhooks` | Handlers are idempotent and re-fetch provider state; see below |
 | Durable workflows / concurrency limits | Inngest behind a `Workflows` port, or River Pro if the project accepts the cost | Not in the template; free River covers jobs and the outbox |
-| OpenTelemetry | `otelhttp` in the middleware chain, `otelpgx` on the pool, `otelriver` on the job client, `trace_id` in the slog context handler | Exporter off by default |
-| Idempotency keys | `idempotency_keys` table + middleware on opted-in POSTs, 24h retention | Add a spec header parameter per operation |
-| OAuth / social login | `golang.org/x/oauth2` + `go-oidc`, a `user_identities` table, new `identity` use cases | Keep behind the `Authenticator` port |
-| Browser cookies + CSRF | Cookie refresh token mode in `identity`, `http.CrossOriginProtection` | Template is Bearer-only on purpose |
-| Multi-tenancy | `tenant_id` on every table and query, tenant in `authctx`, an sqlc vet rule; **decide before the first migration** | Costly to retrofit: `start-project` asks up front |
-| CORS | `go-chi/cors` or a small middleware with an allowlist | Off by default |
-| Multi-factor authentication | TOTP secrets and recovery codes in `identity` (new tables, use cases, spec paths), enforced in `Login` before issuing a session | Template has none; add before real users if the data warrants it |
-| Metrics | Prometheus handler or OTel metrics | Choose per hosting environment |
-| Release / deploy workflow | `.github/workflows/release.yml` building and pushing the image with provenance | Registry-agnostic; GHCR optional |
+| OpenTelemetry | `otelhttp` in the middleware chain, `otelpgx` on the pool, `otelriver` on the job client, `trace_id` in the slog context handler | Recipe below |
+| Idempotency keys | `idempotency_keys` table + middleware on opted-in POSTs, 24h retention | Recipe below |
+| OAuth / social login | `golang.org/x/oauth2` + `go-oidc`, a `user_identities` table, new `identity` use cases | Recipe below |
+| Browser cookies + CSRF | Cookie refresh token mode in `identity`, `http.CrossOriginProtection` | Recipe below |
+| Multi-tenancy | `tenant_id` on every table and query, tenant in `authctx`, an sqlc vet rule; **decide before the first migration** | Recipe below |
+| CORS | `go-chi/cors` or a small middleware with an allowlist | Recipe below |
+| Multi-factor authentication | TOTP secrets and recovery codes in `identity` (new tables, use cases, spec paths), enforced in `Login` before issuing a session | Recipe below |
+| Metrics | Prometheus handler or OTel metrics | Recipe below |
+| Release / deploy workflow | `.github/workflows/release.yml` building and pushing the image with provenance | Recipe below |
 | Scheduled security scan | Weekly workflow: govulncheck, image scan | |
 | Schema docs | tbls generating `docs/schema/` | |
 | Claude GitHub workflows | `anthropics/claude-code-action` for PR review | Needs a paid API key, so not included |
@@ -54,3 +54,96 @@ River's SQL is vendored (`migrations/00005_river.sql`). To upgrade: bump the `ri
 ### Sending email through a provider
 
 The SMTP adapter works with any provider's SMTP relay (set `SMTP_ADDR`, `SMTP_USERNAME`, `SMTP_PASSWORD_FILE`, `SMTP_FROM`, `SMTP_REQUIRE_TLS=true`). For an HTTP API provider, add an adapter implementing `mail.Sender` in `internal/integrations/<provider>` and pass it with `bootstrap.WithSender`.
+
+### OpenTelemetry tracing
+
+Adds traces for HTTP, Postgres and River. Off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set; everything else uses the standard `OTEL_*` environment variables (service name, sampler, headers).
+
+1. Add the OpenTelemetry Go SDK (`go.opentelemetry.io/otel`, `.../sdk`) and the OTLP exporter (`.../exporters/otlp/otlptrace/otlptracehttp`). Put the setup in a small new package `internal/platform/telemetry` (a new platform package needs a short ADR, so write one) with `Setup(ctx) (shutdown func(context.Context) error, err error)`. When the endpoint variable is empty it installs nothing and returns a no-op shutdown.
+2. In `cmd/app/main.go` call `Setup` in `serve` before `pg.Connect`, and stop it as a `lifecycle.Service` (or in the same shutdown path) so spans flush after the HTTP server drains.
+3. HTTP: add `otelhttp.NewMiddleware("http")` (`go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp`) to the root `httpx.Chain` in `internal/bootstrap/app.go`, right after `httpx.RequestIDMiddleware()`. `Chain` lists the outermost first, so the span then covers access log, recovery and everything inside, and the request id exists for the log line. Skip health probes with `otelhttp.WithFilter` returning false for `/livez` and `/readyz`.
+4. Postgres: in `internal/platform/pg` set `cfg.ConnConfig.Tracer = otelpgx.NewTracer()` (`github.com/exaring/otelpgx`) on the pool config before creating the pool.
+5. Jobs: pass the `otelriver` middleware (`github.com/riverqueue/rivercontrib/otelriver`) in the River client config in `internal/platform/jobs`.
+6. Logs: in `internal/platform/logging` wrap the handler (next to `contextHandler`) so `Handle` adds `trace_id` and `span_id` from `trace.SpanContextFromContext(ctx)` when valid.
+7. Test: use the SDK's in-memory span recorder to assert a request produces a span named by the route and no span for `/livez`; assert the no-op path when the endpoint is unset. Run `make check`. Record an ADR if it changes a decision.
+
+### Metrics
+
+Prefer OpenTelemetry metrics (same SDK as tracing) over a second library.
+
+1. Add the OTel metric SDK and either the Prometheus exporter (`go.opentelemetry.io/otel/exporters/prometheus`) or the OTLP metric exporter, chosen per hosting environment. Extend the `telemetry` package from the tracing recipe (or create it, with its ADR) to install a meter provider.
+2. RED metrics (rate, errors, duration) come from the same `otelhttp` middleware. Keep label cardinality low: use the route pattern (`r.Pattern`), never the raw path, and never user or object ids as labels.
+3. Pool metrics: read `pool.Stat()` in an observable gauge callback registered where the pool is created (`internal/platform/pg`). River queue depth: an observable gauge that counts available jobs by queue with a read-only query, or use River's own metrics middleware if the project already adopted `otelriver`.
+4. Prometheus only: serve `/metrics` on a separate internal listener and port (a new config value, for example `METRICS_ADDR`, empty means off), started as a second `lifecycle.Service` in `Run`. Never mount it on the public mux or under `/v1`.
+5. Test: scrape the handler in a unit test and assert the expected metric names; assert the public handler returns 404 for `/metrics`. Record an ADR if it changes a decision.
+
+### CORS
+
+Only needed when a browser client on another origin calls the API. Off by default.
+
+1. Add `CORS_ALLOWED_ORIGINS` (comma-separated, exact origins) to `internal/platform/config` and `.env.example`. Empty means no CORS headers at all.
+2. Write one file, `internal/platform/httpx/cors.go`: a `Middleware` that checks `Origin` against the allowlist, sets `Access-Control-Allow-Origin` to that exact origin (never `*`), always adds `Vary: Origin`, and answers `OPTIONS` preflight itself with `204`, `Access-Control-Allow-Methods`, `Access-Control-Allow-Headers` (at least `Authorization`, `Content-Type`, and `Idempotency-Key` if used) and a `Max-Age`.
+3. Add it to the root `httpx.Chain` in `internal/bootstrap/app.go`, before the `/v1` mux, so preflight is answered before authentication and contract validation (a preflight carries no token and would fail both). Place it after `RequestIDMiddleware` so it is logged.
+4. Set `Access-Control-Expose-Headers` for response headers the client must read (`ETag`, `Location`, `Retry-After`) if the API uses them.
+5. This template is Bearer-only, so credentials mode (`Allow-Credentials`) is not needed; do not add it. It is not CSRF protection: that is `http.CrossOriginProtection` for cookie sessions (see the cookie recipe).
+6. Test: table test for allowed origin, unknown origin, preflight, and no `Origin`. Record an ADR if it changes a decision.
+
+### Idempotency keys
+
+Lets clients retry a POST safely. Opt in per operation.
+
+1. New migration (`make migration name=idempotency_keys`, follow `.claude/rules/migrations.md` and the `add-migration` skill): table `idempotency_keys` with `principal_id`, `key`, `request_hash`, `status` (`in_progress` or `done`), `response_status`, `response_body`, `created_at`, primary key `(principal_id, key)`. Grant the runtime role only what it needs.
+2. In `api/`, add an `Idempotency-Key` header parameter to each opted-in POST operation, then `make gen`.
+3. Middleware in `internal/platform/httpx` (or a small `internal/platform/idempotency` package, with an ADR), applied only to the opted-in operations and placed after authentication so the principal is known. It hashes method, path and body, then inserts the `in_progress` row (`ON CONFLICT DO NOTHING`).
+4. Outcomes: same key and same hash with a `done` row replays the stored status and body; same key and a different hash returns a 422 problem; a row still `in_progress` returns 409. A handler cannot share a transaction with the middleware, so the row is written first as `in_progress` and updated to `done` with the response afterwards. If the handler fails with a 5xx, delete the row so the client may retry.
+5. Cleanup: a periodic job deleting rows older than 24 hours, with a `RegisterJobs(jr, db, clk)` function registered in `internal/bootstrap/app.go` like `ratelimit.RegisterJobs`.
+6. Test against real Postgres: first call, replay, mismatched body, concurrent in-flight call, and the purge. Record an ADR if it changes a decision.
+
+### Tenancy (multi-tenancy)
+
+Decide before the first project migration: retrofitting touches every table and query.
+
+1. Migration: a `tenants` table, and a `tenant_id uuid NOT NULL REFERENCES tenants` column on every tenant-owned table. Make `tenant_id` the leading column of every index and unique constraint on those tables (a unique name is unique per tenant, not globally).
+2. Put the tenant in the principal in `internal/platform/authctx`, resolved by the `Authenticator` from the session. Handlers and use cases read it from `ctx`; it is never taken from the request body or a path parameter.
+3. Every sqlc query on tenant-owned tables takes and filters by `tenant_id`. Enforce it with a rule in `sqlc.yaml` under `rules:` (same style as `update-needs-where`) that fails any query touching a tenant table without `tenant_id` in its `WHERE`, and add the rule to each module's `rules` list.
+4. Repository methods take the tenant from `ctx`, so a caller cannot forget it. A row from another tenant is reported as `errs` not found, never forbidden.
+5. Optional defence in depth: Postgres row-level security with a policy on `tenant_id = current_setting('app.tenant_id')::uuid`, set per transaction with `set_config(..., true)`. This needs the setting in every transaction, so decide it in an ADR.
+6. Test with two tenants against real Postgres: a read, update and delete of tenant A's row as tenant B returns not found, for each module. Jobs and events carry the tenant id alongside the entity id. Record an ADR.
+
+### OAuth / social login
+
+1. Add `golang.org/x/oauth2` and `github.com/coreos/go-oidc/v3/oidc`. Provider client id and secret come from config (`*_FILE` secret for the secret); add to `.env.example`.
+2. Migration: `user_identities` (`id`, `user_id` FK to `app.users`, `provider`, `subject`, `email`, `created_at`) with `UNIQUE (provider, subject)`.
+3. New use cases in `internal/identity/service`, one file each: start login (generate `state`, a nonce and a PKCE verifier, store them short-lived server side or in a signed cookie, return the provider URL) and callback (check `state`, exchange the code with the verifier, verify the ID token and nonce with `go-oidc`).
+4. Callback logic: find the identity by `(provider, subject)` and log that user in; otherwise link or create a user. Only trust the provider's email when it is marked verified; never link to an existing account by an unverified email. The linking rule is an entity method in `domain`.
+5. Issue our own access and refresh tokens exactly as `Login` does today; the provider token is discarded. Keep the provider calls behind the `Authenticator`-style port with a fake for tests (a third-party boundary), and add the spec paths in `api/` first.
+6. Test with a fake provider: new user, returning user, unverified email, bad state. Record an ADR.
+
+### Browser cookie sessions + CSRF
+
+Only for browser clients that should not hold tokens in JavaScript. The template is Bearer-only on purpose.
+
+1. Add a config switch (for example `AUTH_COOKIE_MODE`) documented in `.env.example` and `docs/`. In cookie mode login and refresh set the refresh token in a cookie: `HttpOnly`, `Secure`, `SameSite=Lax` (or `Strict`), `Path=/v1/auth`, with the same lifetime as the refresh token; the body no longer returns it.
+2. Refresh and logout read the cookie; change the spec in `api/` accordingly and regenerate.
+3. Wrap state-changing routes with `http.CrossOriginProtection` (standard library, Go 1.25+) as a middleware in `internal/platform/httpx`, configured with the trusted origins if the front end is on another origin. Place it in the root chain before the `/v1` mux.
+4. Keep Bearer access tokens short-lived and in memory on the client; only the refresh token is a cookie.
+5. If the front end is on another origin also add the CORS recipe, with credentials allowed for that one exact origin.
+6. Test: refresh with and without the cookie, a cross-origin POST is rejected, cookie attributes are set. Record an ADR.
+
+### Multi-factor authentication (TOTP)
+
+1. Migration: `user_mfa` (`user_id`, `secret_encrypted`, `confirmed_at`) and `mfa_recovery_codes` (`user_id`, `code_hash`, `used_at`). Encrypt the secret with a key from config (`*_FILE`); hash recovery codes the way `platform/token` stores tokens.
+2. Use cases in `internal/identity/service`, one file each: begin enrollment (generate a secret, return the `otpauth://` URI), confirm enrollment (verify a code, set `confirmed_at`, return recovery codes once), disable. Use a maintained TOTP library; do not write the algorithm.
+3. Enforce it in `Login`: when the user has MFA confirmed, return a short-lived "mfa pending" token instead of a session. A new `VerifyMFA` use case takes that token plus a TOTP or recovery code and then issues the session. Reject a TOTP time step already used.
+4. Rate-limit verification with the existing `ratelimit.Limiter` per user and per IP, like the auth endpoints in `internal/bootstrap/app.go`.
+5. Add spec paths in `api/` first, then regenerate. Audit enrollment, disable and recovery-code use.
+6. Test: login without MFA, with MFA and a good code, a bad code, a reused code, a recovery code once, and throttling. Record an ADR.
+
+### Release workflow
+
+1. Add `.github/workflows/release.yml` triggered on tags `v*`, with `permissions` limited to `contents: read`, `packages: write`, `id-token: write`, `attestations: write` (drop what you do not use).
+2. Steps: `actions/checkout`, `docker/setup-buildx-action`, `docker/login-action` for your registry, `docker/metadata-action` for tags from the git tag, then `docker/build-push-action` with the repository `Dockerfile`, `push: true`, `provenance: mode=max` and `sbom: true`. Pass the version as a build argument so `main.version` is set (see `app version`). Pin actions the same way `ci.yml` does.
+3. Keep it registry-agnostic: the registry host, image name and credentials are variables and secrets, not hard-coded (GHCR is one choice).
+4. Optionally sign the image by digest with cosign keyless signing, using the build step's `digest` output.
+5. Gate it: run `make check` (or call the CI workflow) before building, and never publish on a failing run.
+6. Test by pushing a tag on a fork or a pre-release tag first and pulling the image to check `docker run ... version`. Record an ADR if it changes a decision.

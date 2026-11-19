@@ -4,7 +4,7 @@ The template produces a plain OCI image (`make image`): a static binary on distr
 
 ## Database roles (one-time, per database)
 
-Roles are cluster-wide, so they are created outside migrations (locally: `deploy/postgres/init-roles.sh`). On a managed database run as an admin:
+Roles are cluster-wide, so they are created outside migrations (locally: `deploy/postgres/init-roles.sql`). On a managed database run as an admin:
 
 ```sql
 CREATE ROLE app_owner LOGIN PASSWORD '…';   -- owns objects, used only by `app migrate`

@@ -38,6 +38,11 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 - Early returns; keep the happy path unindented. Doc comments on exports explain why, not what.
 - A little duplication beats a premature abstraction.
 
+## Extensions
+
+Before adding infrastructure the template does not ship (tracing, metrics, CORS, idempotency keys, OAuth, MFA, tenancy, third-party APIs, webhooks), follow its recipe in `docs/extending.md` instead of inventing an approach.
+Add one extension at a time, with tests; record an ADR when it changes a decision (ADR 0008). If no recipe exists, write one there as part of the change.
+
 ## Definition of done
 
 `make check` passes with real output pasted into your report (never "should pass"); new behaviour has tests that failed first; docs and ADRs updated when a decision changed.

@@ -16,6 +16,7 @@ The template ships foundations only (ADR 0008). Each project adds what it needs,
 | CORS | `go-chi/cors` or a small middleware with an allowlist | Recipe below |
 | Multi-factor authentication | TOTP secrets and recovery codes in `identity` (new tables, use cases, spec paths), enforced in `Login` before issuing a session | Recipe below |
 | Login hardening (lockout abuse, credential stuffing) | Per-(account, client IP) throttling, step-up checks, breached-password screening in `identity` | Recipe below; each option trades one risk for another |
+| Refresh-token retry window | A short reuse grace in `identity/repository` `RotateRefresh` | Recipe below; weakens theft detection slightly |
 | Metrics | Prometheus handler or OTel metrics | Recipe below |
 | Release / deploy workflow | `.github/workflows/release.yml` building and pushing the image with provenance | Recipe below |
 | Scheduled security scan | Weekly workflow: govulncheck, image scan | |
@@ -150,6 +151,16 @@ The template locks an account after repeated failures (`identity/domain/user.go`
 4. **Screen new passwords against a breached-password list** (for example a k-anonymity range lookup) in the service (`Signup`, `ChangePassword`, `ConfirmPasswordReset`) through a port, because the domain does no I/O. This raises the cost of stuffing without touching availability.
 5. **Multi-factor authentication** (recipe below) is the strongest answer to stuffing and makes the lockout less necessary.
 6. Whichever you pick: keep the password-reset recovery path working and tested, keep identical failure responses and the dummy hashing, and add tests for an attacker who knows only the email address and for a botnet using many addresses. Record an ADR.
+
+### Tolerate a retried refresh (reuse grace window)
+
+The template follows the OAuth 2.0 Security BCP: refresh tokens are single use, and presenting a used one revokes the whole session as a theft signal. A client that retries after losing the response (a flaky mobile network) is therefore signed out. Prefer fixing this in the client first: serialise refreshes so only one is in flight, and store the new pair before using it. Add a server-side window only if that is not enough:
+
+1. Add a constant such as `RefreshReuseGrace = 10 * time.Second` in `internal/identity/domain`. Keep it short: it is the time during which a stolen token still works once.
+2. Extend `GetRefreshTokenState` in `internal/identity/repository/identity.sql` to also return the token's `expires_at` and the session's `revoked_at`, then `make gen`.
+3. In `RotateRefresh` (`internal/identity/repository/sessions.go`), when the token is already used but unexpired, its session is live and `now - used_at <= RefreshReuseGrace`, issue a fresh pair on the same session and return `Rotated`. Outside the window keep today's behaviour: revoke the session and return `Reused`.
+4. The trade-off: inside the window a thief holding the same token also gets a valid pair, and the earlier pair stays valid until its own expiry. Log every grace-window use (session id only) so it is visible, and record an ADR that amends the single-use rule.
+5. Test: a retry inside the window succeeds and the new pair works; a replay after the window revokes the session; expired and revoked sessions stay invalid; two concurrent retries do not create two live chains.
 
 ### Release workflow
 

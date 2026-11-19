@@ -1,6 +1,10 @@
 # AGENTS.md
 
-API-only Go server template: modular monolith, Postgres 18, spec-first. Read `docs/architecture.md` for the why.
+## What this repo is
+
+A template for Go backends that serve a JSON API. One binary (a modular monolith), Postgres 18 as the only required service, and an OpenAPI contract that comes first. Features follow one fixed shape, and tests enforce it.
+
+Read `docs/architecture.md` for the why and `docs/glossary.md` for unfamiliar terms.
 Per-layer rules load automatically from `.claude/rules/` when you touch matching files.
 
 ## Commands

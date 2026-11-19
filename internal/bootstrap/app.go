@@ -209,7 +209,7 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	mux.Handle("/v1/", httpx.Chain(apiMux,
 		// Cheapest check first: throttle credential endpoints per client IP.
 		httpx.OnPrefix("/v1/auth/", httpx.RateLimit(limiter, "auth", cfg.AuthRateLimit, time.Minute, cfg.TrustedProxyHeader, resp)),
-		authctx.Middleware(), // outermost: installs the principal holder
+		authctx.Middleware(), // installs the principal holder before validation and authentication
 		httpx.ValidateAndAuthenticate(spec, o.authn, resp), // security first, then the contract
 	))
 	if o.webhooks != nil {

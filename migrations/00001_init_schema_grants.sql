@@ -31,3 +31,4 @@ ALTER DEFAULT PRIVILEGES FOR ROLE app_owner IN SCHEMA app
     REVOKE USAGE, SELECT ON SEQUENCES FROM app;
 REVOKE USAGE ON SCHEMA app FROM app;
 -- +goose StatementEnd
+-- throwaway edit to prove the CI check fails

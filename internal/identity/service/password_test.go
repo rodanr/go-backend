@@ -194,3 +194,31 @@ func TestPasswordResetRequestsAreQueuedAndThrottledPerAddress(t *testing.T) {
 		t.Fatal("the request itself must send nothing: delivery happens in the worker")
 	}
 }
+
+// The lockout refuses even the correct password, so the owner's way back in is
+// the emailed reset link. This pins that guarantee: a reset must clear the lock.
+func TestALockedAccountRecoversThroughPasswordReset(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, false)
+	ctx := context.Background()
+	e.register(t, "lia@example.com")
+
+	for range 5 {
+		_, _ = e.login(t, "lia@example.com", "guessing wildly")
+	}
+	if _, err := e.login(t, "lia@example.com", goodPassword); code(err) != domain.CodeInvalidCredentials {
+		t.Fatalf("a locked account must refuse even the correct password: %v", code(err))
+	}
+
+	e.requestReset(t, "lia@example.com")
+	tok := e.mail.lastToken(t, "lia@example.com")
+	const fresh = "a recovered passphrase"
+	if err := e.svc.ConfirmPasswordReset(ctx, service.ConfirmPasswordResetInput{Token: tok, NewPassword: fresh}); err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+
+	// No clock advance: the lock must be gone because of the reset, not because time passed.
+	if _, err := e.login(t, "lia@example.com", fresh); err != nil {
+		t.Fatalf("after a reset the owner must be able to sign in at once: %v", err)
+	}
+}

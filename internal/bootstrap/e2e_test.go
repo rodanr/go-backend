@@ -86,22 +86,22 @@ type env struct {
 
 const testPassword = "correct horse battery staple"
 
-func newEnv(t *testing.T) *env { return newEnvWith(t, nil) }
+func newEnv(t *testing.T) *env { return newEnvWith(t, nil, false) }
 
 // newJobsEnv is newEnvWith plus running background workers and a fake mail
 // sender, for tests that follow an effect through the job queue.
 func newJobsEnv(t *testing.T, vars map[string]string) *env {
 	t.Helper()
-	return newEnvWith(t, vars, withWorkers)
+	return newEnvWith(t, vars, true, withWorkers)
 }
 
-// withWorkers marks an env to run the job runner; see newEnvWith.
+// withWorkers makes the job runner poll quickly; pass it with workers=true.
 var withWorkers = bootstrap.WithJobPollInterval(200 * time.Millisecond)
 
 // newEnvWith starts the real application against a fresh database. alice and bob
 // are created through the admin path and signed in through the real API, so
 // every notes test exercises the real identity module.
-func newEnvWith(t *testing.T, extra map[string]string, opts ...bootstrap.Option) *env {
+func newEnvWith(t *testing.T, extra map[string]string, workers bool, opts ...bootstrap.Option) *env {
 	t.Helper()
 	vars := map[string]string{"DATABASE_URL": "postgres://app:app@localhost:5432/app?sslmode=disable"}
 	maps.Copy(vars, extra)
@@ -116,7 +116,7 @@ func newEnvWith(t *testing.T, extra map[string]string, opts ...bootstrap.Option)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(opts) > 1 { // any option beyond the sender means the caller wants workers
+	if workers {
 		svc := app.Jobs()
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error, 1)

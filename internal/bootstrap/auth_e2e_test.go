@@ -12,8 +12,10 @@ import (
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
+	"example.com/go-backend/internal/bootstrap"
 	"example.com/go-backend/internal/gen/apiclient"
 	identitydomain "example.com/go-backend/internal/identity/domain"
+	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/errs"
 )
 
@@ -207,7 +209,10 @@ func TestPasswordResetRequestNeverRevealsAccounts(t *testing.T) {
 
 func TestAuthEndpointsAreRateLimitedPerClient(t *testing.T) {
 	t.Parallel()
-	e := newEnvWith(t, map[string]string{"AUTH_RATE_LIMIT": "8"})
+	// The limiter counts per wall-clock minute. Pin its clock to one minute so the
+	// test cannot straddle a window boundary and see the counter reset mid-way.
+	pinned := clock.Fixed(time.Now().UTC().Truncate(time.Minute))
+	e := newEnvWith(t, map[string]string{"AUTH_RATE_LIMIT": "8"}, false, bootstrap.WithClock(pinned))
 	ctx := context.Background()
 	anon := e.as("")
 

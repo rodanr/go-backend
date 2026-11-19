@@ -116,6 +116,21 @@ jobs:
             exit 1
           fi
 
+  migrations:
+    name: migrations (merged files are immutable)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fail if a merged migration was edited, deleted or renamed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: scripts/check-migrations-immutable.sh "$BASE_SHA"
+
   image:
     name: image (build and smoke)
     runs-on: ubuntu-24.04
@@ -214,7 +229,7 @@ jobs:
   # which fails if any job above failed or was cancelled.
   ci-ok:
     if: always()
-    needs: [go, gen, db, contract, image, secrets, commits, rename-smoke, scaffold-smoke]
+    needs: [go, gen, db, contract, migrations, image, secrets, commits, rename-smoke, scaffold-smoke]
     runs-on: ubuntu-24.04
     steps:
       - name: All required jobs passed

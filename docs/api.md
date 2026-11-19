@@ -1,6 +1,6 @@
 # API conventions
 
-Decided up front because clients depend on them and they are expensive to change later. The generated contract lands in Step 2; these rules apply from the first endpoint.
+Decided up front because clients depend on them and they are expensive to change later. These rules apply from the first endpoint.
 
 - **Versioning:** every route is under `/v1`. Evolve additively. A breaking change fails the oasdiff CI job, needs the `breaking-api` label and an ADR.
 - **Errors:** `application/problem+json` (RFC 9457) with `type`, `title`, `status`, `detail`, a stable machine-readable `code`, `request_id`, and optional field-level `errors[]`. Codes are `resource.not_found`-style names defined in `internal/platform/errs/codes.go` (shared) and `"<module>.<reason>"` in each module. A published code is never renamed.

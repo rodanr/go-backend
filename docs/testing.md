@@ -21,9 +21,9 @@
 
 | Mistake | Caught by |
 | --- | --- |
-| Editing generated code | Claude hook, deny rule, CI `gen-check` (Step 2) |
-| Spec/SQL changed without regenerating | Stop hook nudge, CI `gen-check` (Step 2) |
-| Editing a committed migration | Claude hook; CI immutability check (Step 2) |
+| Editing generated code | Claude hook, deny rule, CI `gen-check` |
+| Spec/SQL changed without regenerating | Stop hook nudge, CI `gen-check` |
+| Editing a committed migration | Claude hook; CI `migrations` job (`scripts/check-migrations-immutable.sh`) |
 | Wrong layer import, cross-feature import, `go` statement in business code, a `Repository` fake, entity fields assigned outside the entity | `internal/archtest` |
 | `time.Now`, `http.DefaultClient`, `fmt.Print` in business code | golangci `forbidigo` |
 | `pgtype` leaking out of `mapping.go`; pgx in a feature's service package; mocks; zap/logrus | golangci `depguard` |

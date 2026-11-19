@@ -12,9 +12,13 @@ import (
 )
 
 // Login throttling: after lockoutThreshold consecutive failures the account
-// refuses attempts for an exponentially growing window, capped at maxLockout.
-// It is a backoff, not a permanent lock, so an attacker cannot lock a victim out
-// for good. The IP rate limiter handles distributed guessing.
+// refuses every attempt, even with the correct password, for an exponentially
+// growing window capped at maxLockout. This protects the account from guessing
+// that is spread over many addresses. The cost is that anyone who knows the
+// address can keep it locked by failing again each time a window ends. The
+// owner's way back in is a password reset, which clears the lock (see
+// TestALockedAccountRecoversThroughPasswordReset). A project that prefers to
+// throttle per address follows the login-hardening recipe in docs/extending.md.
 const (
 	lockoutThreshold = 5
 	baseLockout      = time.Minute

@@ -5,6 +5,8 @@ Use this log to cherry-pick later fixes. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+- Fixed (security): per-IP rate limits key IPv6 clients by their /64 and treat IPv4-mapped addresses as the IPv4 they carry. Before, a client with an IPv6 prefix could rotate source addresses and never meet the limit on `/v1/auth/*`.
+- Changed: the login lockout is described accurately (a locked account refuses the correct password; a password reset is the recovery path and now has a test). `docs/extending.md` gains a login-hardening recipe for projects that want a different trade-off.
 - Added: recipes in `docs/extending.md` for OpenTelemetry, metrics, CORS, idempotency keys, multi-tenancy, OAuth login, cookie sessions with CSRF, TOTP multi-factor authentication and a release workflow; `AGENTS.md` points agents to them.
 - Changed (breaking for code using `platform/token` constants): the token prefixes moved from `platform/token` to `identity/domain` (`token.PrefixAccess` is now `domain.TokenPrefixAccess`, and likewise for `Refresh`, `Email` and `Invite`), so `platform` holds no feature knowledge. The prefix values are unchanged, so tokens already issued stay valid. `token.New` and `token.WellFormed` still take the prefix as an argument.
 - Changed: `identity/repository` methods use the receiver `r`, like `notes` and the scaffold templates.

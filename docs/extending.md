@@ -15,6 +15,7 @@ The template ships foundations only (ADR 0008). Each project adds what it needs,
 | Multi-tenancy | `tenant_id` on every table and query, tenant in `authctx`, an sqlc vet rule; **decide before the first migration** | Recipe below |
 | CORS | `go-chi/cors` or a small middleware with an allowlist | Recipe below |
 | Multi-factor authentication | TOTP secrets and recovery codes in `identity` (new tables, use cases, spec paths), enforced in `Login` before issuing a session | Recipe below |
+| Login hardening (lockout abuse, credential stuffing) | Per-(account, client IP) throttling, step-up checks, breached-password screening in `identity` | Recipe below; each option trades one risk for another |
 | Metrics | Prometheus handler or OTel metrics | Recipe below |
 | Release / deploy workflow | `.github/workflows/release.yml` building and pushing the image with provenance | Recipe below |
 | Scheduled security scan | Weekly workflow: govulncheck, image scan | |
@@ -138,6 +139,17 @@ Only for browser clients that should not hold tokens in JavaScript. The template
 4. Rate-limit verification with the existing `ratelimit.Limiter` per user and per IP, like the auth endpoints in `internal/bootstrap/app.go`.
 5. Add spec paths in `api/` first, then regenerate. Audit enrollment, disable and recovery-code use.
 6. Test: login without MFA, with MFA and a good code, a bad code, a reused code, a recovery code once, and throttling. Record an ADR.
+
+### Harden login against lockout abuse and credential stuffing
+
+The template locks an account after repeated failures (`identity/domain/user.go`). That stops guessing spread over many addresses, but anyone who knows an email can keep that account locked, because a locked account refuses even the correct password. Decide what your product needs; each option trades one risk for another, so change one thing at a time:
+
+1. **Throttle per account and client IP instead of per account.** Key the limiter on a hash of the address plus the client IP (a `ratelimit.KeyForEmailIP` next to `KeyForEmail`), and stop refusing the correct password on the account lock. A stranger then exhausts only their own budget. The cost: a botnet gets that budget per address it controls, which makes credential stuffing easier. To get the client IP into the service, set it from `httpx.ClientIP` in a middleware, read it in the handler and pass it in `LoginInput`; the service must not import `httpx`.
+2. **Set `TRUSTED_PROXY_HEADER` behind a proxy.** Without it every client shares the proxy's address, so any per-IP key collapses into one shared budget.
+3. **Add a step-up check instead of a hard refusal.** After repeated failures require a CAPTCHA or an emailed code rather than refusing outright. This needs a small provider port in `service/ports.go` (see the third-party recipe).
+4. **Screen new passwords against a breached-password list** (for example a k-anonymity range lookup) in the service (`Signup`, `ChangePassword`, `ConfirmPasswordReset`) through a port, because the domain does no I/O. This raises the cost of stuffing without touching availability.
+5. **Multi-factor authentication** (recipe below) is the strongest answer to stuffing and makes the lockout less necessary.
+6. Whichever you pick: keep the password-reset recovery path working and tested, keep identical failure responses and the dummy hashing, and add tests for an attacker who knows only the email address and for a botnet using many addresses. Record an ADR.
 
 ### Release workflow
 

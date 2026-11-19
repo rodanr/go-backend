@@ -1,6 +1,15 @@
 # Adding a feature (module)
 
-Every feature follows the shape of `internal/notes`, the reference implementation: handler -> service -> repository, one package per layer under one folder, with no Go files directly in the feature folder ([ADR 0011](decisions/0011-layer-subpackages.md), [ADR 0012](decisions/0012-domain-folder.md)). Read it first: it is small and every convention appears in it, and `docs/request-walkthrough.md` follows one request through it. Scaffold it with `make module name=projects singular=project` (a preview; add `apply=1` to write). The generator renders templates that are kept identical to `internal/notes` by a test, writes the files, a migration, the sqlc entry and the OpenAPI paths, and prints the few lines for `internal/bootstrap`. `make scaffold-smoke` proves the whole flow builds and passes in CI.
+Every feature follows the shape of `internal/notes`, the reference implementation: handler -> service -> repository, with one package per layer and no Go files directly in the feature folder ([ADR 0011](decisions/0011-layer-subpackages.md), [ADR 0012](decisions/0012-domain-folder.md)). It is small and shows every convention, so read it first. [request-walkthrough.md](request-walkthrough.md) follows one request through it.
+
+The quickest way to start is the scaffolder:
+
+```sh
+make module name=projects singular=project           # preview what it would write
+make module name=projects singular=project apply=1  # write it
+```
+
+It copies the `notes` example under your names and writes the files, a migration, the sqlc entry and the OpenAPI paths. It then prints the few lines you add to `internal/bootstrap`. A test keeps its templates identical to `internal/notes`, and `make scaffold-smoke` proves in CI that a freshly scaffolded feature builds and passes.
 
 ## Steps
 

@@ -1,6 +1,8 @@
 # Architecture
 
-A **modular monolith**: one deployable binary, business capabilities separated into features (modules) with enforced boundaries. Postgres 18 is the only required infrastructure.
+This template is a **modular monolith**: one program you deploy as a single unit, with the business code split into separate features (modules) that are kept apart by rules the build enforces. Postgres 18 is the only infrastructure you need.
+
+Unfamiliar word? See the [glossary](glossary.md).
 
 ## Repository map
 
@@ -45,7 +47,7 @@ internal/<m>/worker/      optional: job workers and event subscribers; they call
 | read another feature's data | interface | declared in `<m>/service/ports.go`, wired in bootstrap |
 | background work | job or subscriber | the use case in `<m>/service`, the registration in `<m>/worker` |
 
-Quick test: if the code decides a **rule**, it is the domain (the entity); if it decides **steps**, the service; **SQL**, the repository; **JSON or HTTP**, the handler. In everyday words: Service = the use cases, Repository = the store.
+A quick way to decide: if the code is a **rule**, it belongs in the domain (the entity). If it is a sequence of **steps**, it belongs in the service. **SQL** goes in the repository, and **JSON or HTTP** goes in the handler. In everyday terms, the service holds the use cases and the repository is the store.
 
 ```mermaid
 flowchart LR
@@ -62,7 +64,20 @@ flowchart LR
     worker --> service
 ```
 
-Three kinds of types never mix: database rows (`repository`), the entity (`domain`) and API types (`handler`). Dependencies point inward and `internal/archtest` fails the build on a wrong import and prints the fix: the domain package imports only `errs`, `ids` and its own `events`; the service imports no `net/http`, SQL or generated code and reaches storage through `domain.Repository`; no Go files sit directly in a feature folder; the repository implements that interface and never imports the service; another feature may import only your `events`; `platform` never imports features; only `cmd/` imports `bootstrap`. It also fails on a hand-written `Repository` fake and on assigning entity fields outside the entity.
+Three kinds of types never mix: database rows (`repository`), the entity (`domain`) and API types (`handler`). Dependencies point inward, toward the domain.
+
+### Rules the build enforces
+
+`internal/archtest` fails the build on a wrong import and prints how to fix it. It checks that:
+
+- the domain package imports only `errs`, `ids` and its own `events`;
+- the service imports no `net/http`, SQL or generated code, and reaches storage through `domain.Repository`;
+- no Go files sit directly in a feature folder;
+- the repository implements that interface and never imports the service;
+- another feature imports only your `events`;
+- `platform` never imports a feature;
+- only `cmd/` imports `bootstrap`;
+- nobody writes a `Repository` fake by hand or assigns entity fields outside the entity.
 
 ### Growing
 
@@ -70,23 +85,42 @@ A feature that passes 3,000 non-test Go lines is a candidate for splitting into 
 
 ## Write path
 
-`Repository.Update(ctx, id, fn)` opens a transaction (or joins one), locks the row with `SELECT … FOR NO KEY UPDATE`, loads the entity, runs a **pure** closure (no I/O, no clock) that returns the events the change caused, saves, publishes those events and commits. The use case cannot forget the lock, the save or the events. A deadlock victim is retried up to three times (`pg.InTx`), which is why closures must be safe to re-run.
+All changes to existing data go through `Repository.Update(ctx, id, fn)`. It:
 
-Cross-feature writes happen through events published in the same transaction as a River job (transactional outbox), so a committed change always has its follow-up work and a rolled-back one never does.
+1. opens a transaction (or joins one);
+2. locks the row with `SELECT … FOR NO KEY UPDATE`;
+3. loads the entity and runs your function `fn`, which must be **pure** (no I/O, no clock) and returns the events the change caused;
+4. saves the entity, publishes those events and commits.
+
+Because every write takes this path, a use case cannot forget the lock, the save or the events. If Postgres picks your transaction to cancel after a deadlock, it is retried up to three times (`pg.InTx`), so `fn` must be safe to run again.
+
+Features talk to each other through events. An event is saved in the same transaction as a River job (the transactional outbox), so a committed change always gets its follow-up work, and a rolled-back change never does.
 
 ## Errors
 
-Entities and services return `*errs.Error` (kind, stable code, safe message, optional field errors). `platform/httpx` maps kinds to RFC 9457 problem responses in exactly one place. Unknown errors become a generic 500; the cause is logged, never returned.
+Entities and services return `*errs.Error`, which carries a kind, a stable code, a safe message and optional field errors. `platform/httpx` turns these into standard problem responses (RFC 9457) in exactly one place. An unknown error becomes a generic 500: the cause is logged, never sent to the client.
 
 ## Operations model
 
-`APP_ROLE=all|api|worker` selects what a process runs. Readiness (`/readyz`) checks the database and that migrations are current and turns unready on SIGTERM; liveness (`/livez`) never touches dependencies. Shutdown order: unready, drain delay, stop HTTP, stop workers, close the pool.
+`APP_ROLE=all|api|worker` chooses what a process runs.
+
+- **Readiness** (`/readyz`) checks the database and that migrations are current. It reports not ready as soon as the process receives SIGTERM.
+- **Liveness** (`/livez`) never touches dependencies.
+- **Shutdown order:** report not ready, wait for the drain delay, stop HTTP, stop workers, close the database pool.
 
 ## What exists today
 
-Platform packages, bootstrap, health, migrations, test database tooling, architecture tests, the OpenAPI/sqlc pipeline, the `notes` reference feature, the `identity` feature, River-backed jobs and the transactional event outbox, queued email with an SMTP adapter, a generic webhook receiver, the feature scaffolder and the Claude skills and agents, all with end-to-end tests. See `docs/platform.md` for the shared packages and `docs/request-walkthrough.md` to follow one request through the code.
+- Shared platform packages, bootstrap, health checks and migrations
+- Test database tooling and architecture tests
+- The OpenAPI and sqlc pipeline
+- The `notes` reference feature and the `identity` feature
+- River-backed jobs and the transactional event outbox
+- Queued email with an SMTP adapter, and a generic webhook receiver
+- The feature scaffolder, and the Claude skills and agents
 
-## Verified in the build (spikes)
+All of it has end-to-end tests. See [platform.md](platform.md) for the shared packages and [request-walkthrough.md](request-walkthrough.md) to follow one request through the code.
+
+## Notes: what was verified while building the template
 
 - OpenAPI 3.1 works end to end: redocly lint and bundle, oapi-codegen (strict server, client), kin-openapi request and response validation, including `type: [T, "null"]`. The contract validator evaluates security before parameters and body, so anonymous callers get 401 before any 400.
 - The standard-library `ServeMux` works with the generated strict server and the validator middleware; no router dependency is needed.

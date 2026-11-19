@@ -1,6 +1,14 @@
 # Extending the template
 
-The template ships foundations only (ADR 0008). Each project adds what it needs, one extension at a time, with its own tests and an ADR when it changes a decision. This page says where each extension plugs in.
+The template ships only the foundations every project needs ([ADR 0008](decisions/0008-foundations-only-and-extensions.md)). Everything else is a recipe on this page: add what your project needs, one extension at a time.
+
+How to use this page:
+
+1. Find your extension in the table to see where it plugs in.
+2. Follow its recipe below, if it has one.
+3. Add tests with the change. If it changes an earlier decision, record it in an ADR (see [write-adr](../.claude/skills/write-adr/SKILL.md)). This applies to every recipe, so it is not repeated in each.
+
+If the thing you need has no recipe, add one here as part of the change.
 
 | Extension | Where it plugs in | Notes |
 | --- | --- | --- |
@@ -67,7 +75,7 @@ Adds traces for HTTP, Postgres and River. Off unless `OTEL_EXPORTER_OTLP_ENDPOIN
 4. Postgres: in `internal/platform/pg` set `cfg.ConnConfig.Tracer = otelpgx.NewTracer()` (`github.com/exaring/otelpgx`) on the pool config before creating the pool.
 5. Jobs: pass the `otelriver` middleware (`github.com/riverqueue/rivercontrib/otelriver`) in the River client config in `internal/platform/jobs`.
 6. Logs: in `internal/platform/logging` wrap the handler (next to `contextHandler`) so `Handle` adds `trace_id` and `span_id` from `trace.SpanContextFromContext(ctx)` when valid.
-7. Test: use the SDK's in-memory span recorder to assert a request produces a span named by the route and no span for `/livez`; assert the no-op path when the endpoint is unset. Run `make check`. Record an ADR if it changes a decision.
+7. Test: use the SDK's in-memory span recorder to assert a request produces a span named by the route and no span for `/livez`; assert the no-op path when the endpoint is unset. Run `make check`.
 
 ### Metrics
 
@@ -77,7 +85,7 @@ Prefer OpenTelemetry metrics (same SDK as tracing) over a second library.
 2. RED metrics (rate, errors, duration) come from the same `otelhttp` middleware. Keep label cardinality low: use the route pattern (`r.Pattern`), never the raw path, and never user or object ids as labels.
 3. Pool metrics: read `pool.Stat()` in an observable gauge callback registered where the pool is created (`internal/platform/pg`). River queue depth: an observable gauge that counts available jobs by queue with a read-only query, or use River's own metrics middleware if the project already adopted `otelriver`.
 4. Prometheus only: serve `/metrics` on a separate internal listener and port (a new config value, for example `METRICS_ADDR`, empty means off), started as a second `lifecycle.Service` in `Run`. Never mount it on the public mux or under `/v1`.
-5. Test: scrape the handler in a unit test and assert the expected metric names; assert the public handler returns 404 for `/metrics`. Record an ADR if it changes a decision.
+5. Test: scrape the handler in a unit test and assert the expected metric names; assert the public handler returns 404 for `/metrics`.
 
 ### CORS
 
@@ -88,7 +96,7 @@ Only needed when a browser client on another origin calls the API. Off by defaul
 3. Add it to the root `httpx.Chain` in `internal/bootstrap/app.go`, before the `/v1` mux, so preflight is answered before authentication and contract validation (a preflight carries no token and would fail both). Place it after `RequestIDMiddleware` so it is logged.
 4. Set `Access-Control-Expose-Headers` for response headers the client must read (`ETag`, `Location`, `Retry-After`) if the API uses them.
 5. This template is Bearer-only, so credentials mode (`Allow-Credentials`) is not needed; do not add it. It is not CSRF protection: that is `http.CrossOriginProtection` for cookie sessions (see the cookie recipe).
-6. Test: table test for allowed origin, unknown origin, preflight, and no `Origin`. Record an ADR if it changes a decision.
+6. Test: table test for allowed origin, unknown origin, preflight, and no `Origin`.
 
 ### Idempotency keys
 
@@ -99,7 +107,7 @@ Lets clients retry a POST safely. Opt in per operation.
 3. Middleware in `internal/platform/httpx` (or a small `internal/platform/idempotency` package, with an ADR), applied only to the opted-in operations and placed after authentication so the principal is known. It hashes method, path and body, then inserts the `in_progress` row (`ON CONFLICT DO NOTHING`).
 4. Outcomes: same key and same hash with a `done` row replays the stored status and body; same key and a different hash returns a 422 problem; a row still `in_progress` returns 409. A handler cannot share a transaction with the middleware, so the row is written first as `in_progress` and updated to `done` with the response afterwards. If the handler fails with a 5xx, delete the row so the client may retry.
 5. Cleanup: a periodic job deleting rows older than 24 hours, with a `RegisterJobs(jr, db, clk)` function registered in `internal/bootstrap/app.go` like `ratelimit.RegisterJobs`.
-6. Test against real Postgres: first call, replay, mismatched body, concurrent in-flight call, and the purge. Record an ADR if it changes a decision.
+6. Test against real Postgres: first call, replay, mismatched body, concurrent in-flight call, and the purge.
 
 ### Tenancy (multi-tenancy)
 
@@ -169,4 +177,4 @@ The template follows the OAuth 2.0 Security BCP: refresh tokens are single use, 
 3. Keep it registry-agnostic: the registry host, image name and credentials are variables and secrets, not hard-coded (GHCR is one choice).
 4. Optionally sign the image by digest with cosign keyless signing, using the build step's `digest` output.
 5. Gate it: run `make check` (or call the CI workflow) before building, and never publish on a failing run.
-6. Test by pushing a tag on a fork or a pre-release tag first and pulling the image to check `docker run ... version`. Record an ADR if it changes a decision.
+6. Test by pushing a tag on a fork or a pre-release tag first and pulling the image to check `docker run ... version`.

@@ -21,9 +21,25 @@
 - **Signup** is invite-only by default (`SIGNUP_MODE`); an invitation is bound to one address, single use, and consumed in the same transaction as the account.
 - Operator actions are available only through `app admin`, never over HTTP; passwords are read from stdin.
 
-Hardening from review: invite redemption happens before account creation so a bad invitation fails identically for registered and unregistered addresses; a repeat open signup for an *unverified* address replaces the pending password and re-sends the link; **email verification requires the password chosen at signup**, so someone who registers another person's address cannot have the owner activate that account (a wrong password does not burn the link); password-reset requests are queued and processed by a worker, so neither the response nor its timing depends on whether the address exists; the lockout also guards password change; login and password change re-check the stored hash under the row lock so a session is never created from a credential that was just reset; webhook signatures cover timestamp, event id and type; the audit log is append-only for the runtime role and stores user ids, not email addresses.
+### Hardening from review
 
-Known limits: no multi-factor authentication (an extension: TOTP behind the same `Authenticator` boundary); a wrong-password login for an existing account still does slightly more database work than one for an unknown address (the equal hashing work and the shared per-address counter hide most of it, not all); an attacker who knows an address can keep it locked: a locked account refuses even the correct password, every new failure starts another window of up to 15 minutes, and the per-address login budget (20 per 15 minutes) and the password-reset request budget (3 per hour) can be spent the same way. The owner's way back is the emailed password reset, which clears the lock (covered by a test). This is the price of the account-wide backoff, which is what protects against guessing spread over many addresses; a project that needs a different trade-off follows the login-hardening recipe in `docs/extending.md`; per-IP limits key IPv6 clients by their /64 (a client normally controls the whole prefix), and behind a proxy `TRUSTED_PROXY_HEADER` must be set, otherwise every client shares the proxy's address and one budget; queued email jobs briefly hold single-use tokens and, for resets, the address (ADR 0009); the audit log is written by an event subscriber, so entries appear moments after the action.
+- Invite redemption happens before account creation, so a bad invitation fails identically for registered and unregistered addresses.
+- A repeat open signup for an *unverified* address replaces the pending password and re-sends the link.
+- **Email verification requires the password chosen at signup.** Someone who registers another person's address cannot get the owner to activate that account, and a wrong password does not burn the link.
+- Password-reset requests are queued and handled by a worker, so neither the response nor its timing depends on whether the address exists.
+- The lockout also guards password change.
+- Login and password change re-check the stored hash under the row lock, so a session is never created from a credential that was just reset.
+- Webhook signatures cover the timestamp, event id and type.
+- The audit log is append-only for the runtime role and stores user ids, not email addresses.
+
+### Known limits
+
+- **No multi-factor authentication.** It is an extension: TOTP behind the same `Authenticator` boundary (recipe in `docs/extending.md`).
+- **Timing.** A wrong-password login for an existing account does slightly more database work than one for an unknown address. The equal hashing work and the shared per-address counter hide most of the difference, but not all of it.
+- **Lockout can be abused.** Anyone who knows an address can keep that account locked: a locked account refuses even the correct password, and every new failure starts another window of up to 15 minutes. The per-address login budget (20 per 15 minutes) and the password-reset request budget (3 per hour) can be spent the same way. The owner's way back is the emailed password reset, which clears the lock (covered by a test). This is the price of the account-wide backoff, which protects against guessing spread over many addresses. If your project needs a different trade-off, follow the login-hardening recipe in `docs/extending.md`.
+- **Per-IP limits.** IPv6 clients are keyed by their /64, because a client normally controls the whole prefix. Behind a proxy, `TRUSTED_PROXY_HEADER` must be set; otherwise every client shares the proxy's address and one budget.
+- **Queued email jobs** briefly hold single-use tokens and, for resets, the address (ADR 0009).
+- **Audit log timing.** It is written by an event subscriber, so entries appear moments after the action.
 
 **Before a project stores real users' data, get the auth code externally reviewed.** The module ships with a dedicated test suite, which is not a substitute.
 

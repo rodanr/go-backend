@@ -5,6 +5,8 @@ Use this log to cherry-pick later fixes. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+- Changed: the README and docs are rewritten in plainer language. Added `docs/glossary.md`, a documentation index with a suggested reading order, and list formats for the architecture rules and known security limits. No behaviour change.
+
 - Fixed (security): per-IP rate limits key IPv6 clients by their /64 and treat IPv4-mapped addresses as the IPv4 they carry. Before, a client with an IPv6 prefix could rotate source addresses and never meet the limit on `/v1/auth/*`.
 - Changed: the login lockout is described accurately (a locked account refuses the correct password; a password reset is the recovery path and now has a test). `docs/extending.md` gains login-hardening and refresh-retry recipes for projects that want a different trade-off.
 - Added: recipes in `docs/extending.md` for OpenTelemetry, metrics, CORS, idempotency keys, multi-tenancy, OAuth login, cookie sessions with CSRF, TOTP multi-factor authentication and a release workflow; `AGENTS.md` points agents to them.

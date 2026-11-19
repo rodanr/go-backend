@@ -30,6 +30,9 @@ setup: $(BIN)/golangci-lint $(BIN)/lefthook ## Install pinned tools and git hook
 doctor: ## Check the local toolchain
 	@scripts/doctor.sh
 
+.PHONY: tools
+tools: $(BIN)/golangci-lint ## Install the pinned golangci-lint (used by CI)
+
 $(BIN)/golangci-lint:
 	GOBIN=$(BIN) $(GO) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 

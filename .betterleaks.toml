@@ -17,3 +17,8 @@ regexes = [
 description = "Throwaway passwords used as fixtures in tests (only the generic password rule; real credential patterns are still caught in tests)"
 targetRules = ["generic-password"]
 paths = ['''_test\.go$''']
+
+[[allowlists]]
+description = "Module checksums (h1:...) in go.sum and tools.sum are public hashes, not API keys"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)(go|tools)\.sum$''']

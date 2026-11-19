@@ -45,7 +45,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Tools
-        run: make bin/golangci-lint
+        run: make tools
       - run: make fmt-check
       - run: make vet
       - run: make lint
@@ -191,6 +191,15 @@ jobs:
     name: scaffold smoke (a generated module builds and passes its tests)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 3s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

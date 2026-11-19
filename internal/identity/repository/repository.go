@@ -47,46 +47,46 @@ func New(db DB, publisher events.Publisher) *Repository {
 }
 
 // WithTx returns a Repository that joins the caller's transaction.
-func (s *Repository) WithTx(tx pgx.Tx) *Repository {
-	return &Repository{q: tx, tx: tx, events: s.events}
+func (r *Repository) WithTx(tx pgx.Tx) *Repository {
+	return &Repository{q: tx, tx: tx, events: r.events}
 }
 
-func (s *Repository) queries() *identitydb.Queries { return identitydb.New(s.q) }
+func (r *Repository) queries() *identitydb.Queries { return identitydb.New(r.q) }
 
-func (s *Repository) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
-	if s.tx != nil {
-		return fn(s.tx)
+func (r *Repository) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
+	if r.tx != nil {
+		return fn(r.tx)
 	}
-	return pg.InTx(ctx, s.begin, fn)
+	return pg.InTx(ctx, r.begin, fn)
 }
 
 // InTx runs fn with a Repository joined to one transaction, so several
 // operations (create the user AND consume the invite) commit or roll back
 // together. fn may run again after a deadlock retry: keep it free of side effects
 // outside the database.
-func (s *Repository) InTx(ctx context.Context, fn func(tx domain.Repository) error) error {
-	return s.inTx(ctx, func(tx pgx.Tx) error { return fn(s.WithTx(tx)) })
+func (r *Repository) InTx(ctx context.Context, fn func(tx domain.Repository) error) error {
+	return r.inTx(ctx, func(tx pgx.Tx) error { return fn(r.WithTx(tx)) })
 }
 
 // Create inserts a new user and publishes its events in the same transaction.
 // A duplicate email returns domain.ErrEmailTaken.
-func (s *Repository) Create(ctx context.Context, u *domain.User, evs ...idevents.Event) error {
-	return s.inTx(ctx, func(tx pgx.Tx) error {
+func (r *Repository) Create(ctx context.Context, u *domain.User, evs ...idevents.Event) error {
+	return r.inTx(ctx, func(tx pgx.Tx) error {
 		if err := identitydb.New(tx).CreateUser(ctx, createUserParams(u)); err != nil {
 			if name, ok := pg.UniqueViolation(err); ok && name == "users_email_key" {
 				return domain.ErrEmailTaken
 			}
 			return fmt.Errorf("insert user: %w", err)
 		}
-		return s.publish(ctx, tx, evs)
+		return r.publish(ctx, tx, evs)
 	})
 }
 
 // Update loads the user under a row lock, runs fn, saves and publishes events in
 // one transaction. fn must be pure (it can re-run after a deadlock retry).
-func (s *Repository) Update(ctx context.Context, id ids.ID, fn func(*domain.User) ([]idevents.Event, error)) (*domain.User, error) {
+func (r *Repository) Update(ctx context.Context, id ids.ID, fn func(*domain.User) ([]idevents.Event, error)) (*domain.User, error) {
 	var out *domain.User
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+	err := r.inTx(ctx, func(tx pgx.Tx) error {
 		q := identitydb.New(tx)
 		row, err := q.GetUserForUpdate(ctx, id)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -105,7 +105,7 @@ func (s *Repository) Update(ctx context.Context, id ids.ID, fn func(*domain.User
 		if err != nil {
 			return fmt.Errorf("update user %s: %w", id, err)
 		}
-		if err := s.publish(ctx, tx, evs); err != nil {
+		if err := r.publish(ctx, tx, evs); err != nil {
 			return err
 		}
 		out = userFromRow(saved)
@@ -118,8 +118,8 @@ func (s *Repository) Update(ctx context.Context, id ids.ID, fn func(*domain.User
 }
 
 // FindByEmail returns the account with this address, or errs.ErrNotFound.
-func (s *Repository) FindByEmail(ctx context.Context, email domain.Email) (*domain.User, error) {
-	row, err := s.queries().GetUserByEmail(ctx, email.String())
+func (r *Repository) FindByEmail(ctx context.Context, email domain.Email) (*domain.User, error) {
+	row, err := r.queries().GetUserByEmail(ctx, email.String())
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errs.ErrNotFound
 	}
@@ -130,8 +130,8 @@ func (s *Repository) FindByEmail(ctx context.Context, email domain.Email) (*doma
 }
 
 // FindByID returns the account aggregate, or errs.ErrNotFound.
-func (s *Repository) FindByID(ctx context.Context, id ids.ID) (*domain.User, error) {
-	row, err := s.queries().GetUserByID(ctx, id)
+func (r *Repository) FindByID(ctx context.Context, id ids.ID) (*domain.User, error) {
+	row, err := r.queries().GetUserByID(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errs.ErrNotFound
 	}

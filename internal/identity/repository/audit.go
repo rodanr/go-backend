@@ -11,12 +11,12 @@ import (
 
 // RecordAudit appends an entry. It is idempotent on EventID, so redelivered
 // events do not duplicate rows.
-func (s *Repository) RecordAudit(ctx context.Context, e domain.AuditEntry) error {
+func (r *Repository) RecordAudit(ctx context.Context, e domain.AuditEntry) error {
 	details := e.Details
 	if len(details) == 0 {
 		details = []byte("{}")
 	}
-	err := s.queries().InsertAuditEntry(ctx, identitydb.InsertAuditEntryParams{
+	err := r.queries().InsertAuditEntry(ctx, identitydb.InsertAuditEntryParams{
 		ID: ids.New(), EventID: e.EventID, UserID: e.UserID, EventType: e.EventType,
 		OccurredAt: e.OccurredAt, Details: details,
 	})
@@ -27,14 +27,14 @@ func (s *Repository) RecordAudit(ctx context.Context, e domain.AuditEntry) error
 }
 
 // ListAudit returns a user's most recent audit entries, newest first.
-func (s *Repository) ListAudit(ctx context.Context, userID ids.ID, limit int) ([]domain.AuditEntry, error) {
-	rows, err := s.queries().ListAuditEntries(ctx, &userID, int32(limit)) //nolint:gosec // callers pass small limits
+func (r *Repository) ListAudit(ctx context.Context, userID ids.ID, limit int) ([]domain.AuditEntry, error) {
+	rows, err := r.queries().ListAuditEntries(ctx, &userID, int32(limit)) //nolint:gosec // callers pass small limits
 	if err != nil {
 		return nil, fmt.Errorf("list audit entries: %w", err)
 	}
 	out := make([]domain.AuditEntry, len(rows))
-	for i, r := range rows {
-		out[i] = domain.AuditEntry{EventID: r.EventID, UserID: r.UserID, EventType: r.EventType, OccurredAt: r.OccurredAt, Details: r.Details}
+	for i, row := range rows {
+		out[i] = domain.AuditEntry{EventID: row.EventID, UserID: row.UserID, EventType: row.EventType, OccurredAt: row.OccurredAt, Details: row.Details}
 	}
 	return out, nil
 }
@@ -46,8 +46,8 @@ const (
 
 // Cleanup deletes expired tokens and invites, long-revoked sessions and old audit
 // entries in small batches, so it never holds long locks or a huge transaction.
-func (s *Repository) Cleanup(ctx context.Context, c domain.CleanupCutoffs) (domain.CleanupResult, error) {
-	q := s.queries()
+func (r *Repository) Cleanup(ctx context.Context, c domain.CleanupCutoffs) (domain.CleanupResult, error) {
+	q := r.queries()
 	var res domain.CleanupResult
 	steps := []struct {
 		name string

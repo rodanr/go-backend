@@ -12,7 +12,7 @@ import (
 
 // publish writes the events to the outbox inside tx. Every write path calls it,
 // so an event cannot be forgotten.
-func (s *Repository) publish(ctx context.Context, tx pgx.Tx, evs []idevents.Event) error {
+func (r *Repository) publish(ctx context.Context, tx pgx.Tx, evs []idevents.Event) error {
 	if len(evs) == 0 {
 		return nil
 	}
@@ -24,7 +24,7 @@ func (s *Repository) publish(ctx context.Context, tx pgx.Tx, evs []idevents.Even
 		}
 		envelopes = append(envelopes, env)
 	}
-	if err := s.events.Publish(ctx, tx, envelopes...); err != nil {
+	if err := r.events.Publish(ctx, tx, envelopes...); err != nil {
 		return fmt.Errorf("publish identity events: %w", err)
 	}
 	return nil

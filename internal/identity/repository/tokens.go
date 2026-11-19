@@ -15,8 +15,8 @@ import (
 
 // CreateEmailToken stores a single-use token for the user and invalidates any
 // earlier unused token of the same purpose, so only the newest link works.
-func (s *Repository) CreateEmailToken(ctx context.Context, userID ids.ID, purpose domain.EmailPurpose, hash []byte, expires, now time.Time) error {
-	return s.inTx(ctx, func(tx pgx.Tx) error {
+func (r *Repository) CreateEmailToken(ctx context.Context, userID ids.ID, purpose domain.EmailPurpose, hash []byte, expires, now time.Time) error {
+	return r.inTx(ctx, func(tx pgx.Tx) error {
 		// Serialise issuance per (user, purpose). Under READ COMMITTED two concurrent
 		// requests would each miss the other's uncommitted token and both stay
 		// valid, breaking "only the newest link works". An advisory lock (not a lock
@@ -39,8 +39,8 @@ func (s *Repository) CreateEmailToken(ctx context.Context, userID ids.ID, purpos
 
 // PeekEmailToken returns the user a still-valid token belongs to without using it
 // up, or domain.ErrInvalidToken.
-func (s *Repository) PeekEmailToken(ctx context.Context, hash []byte, purpose domain.EmailPurpose, now time.Time) (ids.ID, error) {
-	userID, err := s.queries().PeekEmailToken(ctx, identitydb.PeekEmailTokenParams{TokenHash: hash, Purpose: string(purpose), Now: now})
+func (r *Repository) PeekEmailToken(ctx context.Context, hash []byte, purpose domain.EmailPurpose, now time.Time) (ids.ID, error) {
+	userID, err := r.queries().PeekEmailToken(ctx, identitydb.PeekEmailTokenParams{TokenHash: hash, Purpose: string(purpose), Now: now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ids.Nil(), domain.ErrInvalidToken
 	}
@@ -53,8 +53,8 @@ func (s *Repository) PeekEmailToken(ctx context.Context, hash []byte, purpose do
 // ConsumeEmailToken marks a token used and returns its user. Unknown, expired,
 // already-used and wrong-purpose tokens all return domain.ErrInvalidToken, so
 // a caller cannot probe which tokens exist.
-func (s *Repository) ConsumeEmailToken(ctx context.Context, hash []byte, purpose domain.EmailPurpose, now time.Time) (ids.ID, error) {
-	userID, err := s.queries().ConsumeEmailToken(ctx, identitydb.ConsumeEmailTokenParams{TokenHash: hash, Purpose: string(purpose), Now: &now})
+func (r *Repository) ConsumeEmailToken(ctx context.Context, hash []byte, purpose domain.EmailPurpose, now time.Time) (ids.ID, error) {
+	userID, err := r.queries().ConsumeEmailToken(ctx, identitydb.ConsumeEmailTokenParams{TokenHash: hash, Purpose: string(purpose), Now: &now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ids.Nil(), domain.ErrInvalidToken
 	}
@@ -65,8 +65,8 @@ func (s *Repository) ConsumeEmailToken(ctx context.Context, hash []byte, purpose
 }
 
 // CreateInvite stores a single-use signup invitation bound to an address.
-func (s *Repository) CreateInvite(ctx context.Context, email domain.Email, hash []byte, expires, now time.Time) error {
-	if err := s.queries().CreateInvite(ctx, identitydb.CreateInviteParams{
+func (r *Repository) CreateInvite(ctx context.Context, email domain.Email, hash []byte, expires, now time.Time) error {
+	if err := r.queries().CreateInvite(ctx, identitydb.CreateInviteParams{
 		CodeHash: hash, Email: email.String(), ExpiresAt: expires, CreatedAt: now,
 	}); err != nil {
 		return fmt.Errorf("create invite: %w", err)
@@ -79,8 +79,8 @@ func (s *Repository) CreateInvite(ctx context.Context, email domain.Email, hash 
 // user (use Atomically), so a failed signup does not burn the invitation. Call it
 // before creating the user: its outcome must not depend on whether the account
 // exists. Record who redeemed it afterwards with LinkInviteUser.
-func (s *Repository) ConsumeInvite(ctx context.Context, hash []byte, email domain.Email, now time.Time) error {
-	_, err := s.queries().ConsumeInvite(ctx, identitydb.ConsumeInviteParams{CodeHash: hash, Email: email.String(), Now: &now})
+func (r *Repository) ConsumeInvite(ctx context.Context, hash []byte, email domain.Email, now time.Time) error {
+	_, err := r.queries().ConsumeInvite(ctx, identitydb.ConsumeInviteParams{CodeHash: hash, Email: email.String(), Now: &now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.ErrInvalidInvite
 	}
@@ -91,8 +91,8 @@ func (s *Repository) ConsumeInvite(ctx context.Context, hash []byte, email domai
 }
 
 // LinkInviteUser records which account redeemed an invitation.
-func (s *Repository) LinkInviteUser(ctx context.Context, hash []byte, userID ids.ID) error {
-	if err := s.queries().LinkInviteUser(ctx, &userID, hash); err != nil {
+func (r *Repository) LinkInviteUser(ctx context.Context, hash []byte, userID ids.ID) error {
+	if err := r.queries().LinkInviteUser(ctx, &userID, hash); err != nil {
 		return fmt.Errorf("link invite to user: %w", err)
 	}
 	return nil

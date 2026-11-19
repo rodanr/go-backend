@@ -15,8 +15,8 @@ import (
 )
 
 // StartSession creates a session for the user with its first token pair.
-func (s *Repository) StartSession(ctx context.Context, userID, sessionID ids.ID, t domain.Tokens, now time.Time) error {
-	return s.inTx(ctx, func(tx pgx.Tx) error {
+func (r *Repository) StartSession(ctx context.Context, userID, sessionID ids.ID, t domain.Tokens, now time.Time) error {
+	return r.inTx(ctx, func(tx pgx.Tx) error {
 		q := identitydb.New(tx)
 		if err := q.CreateSession(ctx, identitydb.CreateSessionParams{ID: sessionID, UserID: userID, CreatedAt: now}); err != nil {
 			return fmt.Errorf("create session: %w", err)
@@ -45,9 +45,9 @@ func insertTokens(ctx context.Context, q *identitydb.Queries, sessionID ids.ID, 
 // concurrent requests presenting the same token only one succeeds. If the token
 // was already used, that is reuse: the session is revoked and Reused is returned
 // with a nil error, so the revocation commits instead of rolling back.
-func (s *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, next domain.Tokens, now time.Time) (domain.RotateResult, error) {
+func (r *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, next domain.Tokens, now time.Time) (domain.RotateResult, error) {
 	var res domain.RotateResult
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+	err := r.inTx(ctx, func(tx pgx.Tx) error {
 		q := identitydb.New(tx)
 
 		row, err := q.UseRefreshToken(ctx, &now, presentedHash)
@@ -89,8 +89,8 @@ func (s *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, ne
 
 // Authenticate resolves an access token to its user and session, or returns
 // errs.ErrUnauthenticated. A revoked session fails immediately.
-func (s *Repository) Authenticate(ctx context.Context, accessHash []byte, now time.Time) (userID, sessionID ids.ID, err error) {
-	row, err := s.queries().AuthenticateAccessToken(ctx, accessHash, now)
+func (r *Repository) Authenticate(ctx context.Context, accessHash []byte, now time.Time) (userID, sessionID ids.ID, err error) {
+	row, err := r.queries().AuthenticateAccessToken(ctx, accessHash, now)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ids.Nil(), ids.Nil(), errs.ErrUnauthenticated
 	}
@@ -101,16 +101,16 @@ func (s *Repository) Authenticate(ctx context.Context, accessHash []byte, now ti
 }
 
 // RevokeSession ends one session (idempotent).
-func (s *Repository) RevokeSession(ctx context.Context, sessionID ids.ID, now time.Time) error {
-	if err := s.queries().RevokeSession(ctx, &now, sessionID); err != nil {
+func (r *Repository) RevokeSession(ctx context.Context, sessionID ids.ID, now time.Time) error {
+	if err := r.queries().RevokeSession(ctx, &now, sessionID); err != nil {
 		return fmt.Errorf("revoke session: %w", err)
 	}
 	return nil
 }
 
 // RevokeAllSessions ends every session of a user (idempotent).
-func (s *Repository) RevokeAllSessions(ctx context.Context, userID ids.ID, now time.Time) error {
-	if err := s.queries().RevokeUserSessions(ctx, &now, userID); err != nil {
+func (r *Repository) RevokeAllSessions(ctx context.Context, userID ids.ID, now time.Time) error {
+	if err := r.queries().RevokeUserSessions(ctx, &now, userID); err != nil {
 		return fmt.Errorf("revoke user sessions: %w", err)
 	}
 	return nil

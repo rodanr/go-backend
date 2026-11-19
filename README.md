@@ -1,88 +1,143 @@
+<div align="center">
+
 # go-backend
 
-A minimal, production-minded template for an **API-only Go server**: modular monolith, Postgres 18, spec-first OpenAPI, free and open-source tooling only. It is the starting point for new projects, built to be extended by people and AI agents without the code turning into spaghetti.
+**A well-organised starting point for Go backends that serve a JSON API.**
 
-> Status: feature-complete foundation. Platform packages, the `notes` reference module, first-party `identity` (signup, sign-in, rotating refresh tokens, password recovery, audit log), River-backed jobs with a transactional event outbox, queued email (SMTP adapter + fake), a generic webhook receiver, a module scaffolder, an OpenAPI 3.1 + sqlc pipeline with contract validation, architecture tests, Docker, CI and Claude Code skills and review agents. Before real users: get the auth code externally reviewed (`docs/security.md`). See `docs/architecture.md`.
+Go · Postgres 18 · OpenAPI-first · jobs, email and sign-in included
 
-## Quickstart (about 5 minutes)
+</div>
 
-Requirements: Go (see `go.mod`), Docker with Compose v2, `jq`, Node.js (for OpenAPI tooling later).
+---
+
+## Why this exists
+
+Starting a backend usually means choosing a folder structure, wiring a database and agreeing on conventions. This template makes those decisions up front, so you can begin with your first feature.
+
+It is also built for working with AI coding agents. The rules are written down, and tests fail with a helpful message when someone (a person or an agent) puts code in the wrong place.
+
+## What you get
+
+- **Sign-in that works out of the box.** Sign up (invite-only by default), sign in, rotating refresh tokens, password recovery and an audit log.
+- **A contract you can trust.** Describe your API in OpenAPI first; the server code and the SQL layer are generated from it, and requests are checked against it.
+- **Background work that cannot get lost.** Jobs and events run on Postgres, so a change and its follow-up work are saved together or not at all.
+- **Email and webhooks.** Queued email (SMTP, with a fake for tests and Mailpit for local dev) and a generic webhook receiver.
+- **Guard rails.** Architecture tests that stop wrong imports, plus lint, vulnerability scanning, CI and Git hooks.
+- **Tooling for growth.** A scaffolder for new features, a rename tool, a small Docker image and ready-made Claude Code skills and review agents.
+- **A worked example.** The `notes` feature shows every convention in one small place.
+
+Only Postgres is required to run it. Anything not every project needs (tracing, metrics, OAuth, multi-tenancy and so on) is a step-by-step recipe in [`docs/extending.md`](docs/extending.md), not code you have to carry.
+
+> Before real users arrive, have the sign-in code reviewed by someone outside the project. See [`docs/security.md`](docs/security.md).
+
+## Quickstart
+
+You need Go (the version is in `go.mod`), Docker with Compose v2, `jq` and Node.js (used for OpenAPI tooling).
 
 ```sh
-make setup     # install pinned tools + git hooks, create .env
-make up        # Postgres 18 + Mailpit (dev mail catcher)
-make migrate   # apply migrations as the schema owner
-make dev       # run with hot reload on :8080
-curl localhost:8080/readyz
+make setup     # install the pinned tools and Git hooks, create .env
+make up        # start Postgres 18 and Mailpit (a local inbox for dev email)
+make migrate   # create the database tables
+make dev       # run the server with hot reload on :8080
 
-# create your first account (invite-only signup is the default):
+curl localhost:8080/readyz   # should answer OK
+```
+
+<details>
+<summary>Create your first account</summary>
+
+Sign-up is invite-only by default, so make the first user from the command line:
+
+```sh
 go run ./cmd/app admin create-user you@example.com   # reads the password from stdin
-# or issue an invitation code for someone to sign up with:
+# or hand someone an invitation code:
 go run ./cmd/app admin invite friend@example.com
 ```
 
-`make doctor` diagnoses a broken setup. `make help` lists every target.
+</details>
+
+Something not working? `make doctor` checks your setup, and `make help` lists every command.
+
+## How a request flows
+
+Every feature has the same simple shape, so you always know where things live:
+
+```mermaid
+flowchart LR
+    Client --> handler["handler<br/>HTTP in, HTTP out"]
+    handler --> service["service<br/>the steps of a use case"]
+    service --> domain["domain<br/>the business rules"]
+    service --> repo["repository<br/>SQL"]
+    repo --> pg[(Postgres)]
+    repo -. "saved together" .-> jobs["jobs and events"]
+```
+
+### Where do I write what?
+
+| I want to... | Write it in |
+| --- | --- |
+| change the API contract | `api/*.yaml`, then `make gen` |
+| add a business rule | the entity: a method in `internal/<m>/domain/<entity>.go` |
+| add a use case (a sequence of steps) | `internal/<m>/service/<usecase>.go` (one file each) |
+| change SQL or how things are saved | `internal/<m>/repository/` and its `.sql` file |
+| map JSON and HTTP to a use case | `internal/<m>/handler/` |
+| run work from a job or an event | the use case in `<m>/service`, registered in `<m>/worker` |
+| call a third party | a port in `<m>/service/ports.go`, an adapter in `internal/integrations/<p>` |
+
+New here? Read [`docs/README.md`](docs/README.md) for a reading order, then [`docs/request-walkthrough.md`](docs/request-walkthrough.md), which follows one request through the code, file by file.
 
 ## Everyday commands
 
 | Command | What it does |
 | --- | --- |
-| `make test-unit` | Fast loop, no Docker (under a second to a few seconds) |
-| `make test` | Full suite against real Postgres, with race detector |
+| `make test-unit` | Fast checks with no Docker (seconds). Run it all the time. |
+| `make test` | The full suite against a real Postgres, with the race detector |
 | `make check` | Everything CI runs: format, vet, lint, tests, vulnerability scan, tidy |
 | `make gen` / `make gen-check` | Regenerate code from `api/` and SQL / fail if generated code is stale |
-| `make module name=projects singular=project` | Scaffold a new feature (preview; `apply=1` writes) |
-| `make migration name=add_x` | New forward-only migration |
-| `make db-check` | Fresh Postgres 18: migrations, sqlc vet, squawk, schema snapshot |
-| `make build` / `make image` | Binary / container image (distroless, non-root, ~23 MB) |
+| `make module name=projects singular=project` | Scaffold a new feature (a preview; add `apply=1` to write it) |
+| `make migration name=add_x` | Create a new database migration |
+| `make db-check` | Prove migrations and queries on a fresh Postgres 18 |
+| `make build` / `make image` | Build the binary / a small container image (about 23 MB, non-root) |
 
-## Layout
+## What is where
+
+<details>
+<summary>Project layout</summary>
 
 ```
-api/                 OpenAPI contract and its tooling config (redocly.yaml, codegen/)
-cmd/app/             the binary: serve | migrate | healthcheck | version
-internal/<feature>/  business features, e.g. notes and identity: domain/, service/, repository/, handler/, events/, optional worker/ (folders only)
-internal/platform/   shared infrastructure (config, pg, httpx, errs, health, ...)
-internal/bootstrap/  composition root: one wire_<feature>.go each, the only place that knows all features
-internal/archtest/   tests that enforce the architecture (wrong imports fail the build)
-internal/testutil/   fresh migrated Postgres database per test
-migrations/          goose SQL, forward-only
-tools/rename/        turns this template into a new project
-tools/newmodule/     scaffolds a new feature from the reference implementation
-docs/                architecture, decisions (ADRs), operations
-.claude/             Claude Code rules, hooks, skills for agent-driven development
+api/                 the OpenAPI contract and its tooling config
+cmd/app/             the program: serve | migrate | healthcheck | version
+internal/<feature>/  one folder per feature (notes, identity, ...), with
+                     domain/ service/ repository/ handler/ events/ and an optional worker/
+internal/platform/   shared plumbing (config, database, HTTP helpers, errors, health, ...)
+internal/bootstrap/  the one place that plugs every feature together
+internal/archtest/   tests that enforce the architecture
+internal/testutil/   a fresh, migrated Postgres database for each test
+migrations/          database migrations (SQL, only ever added, never edited)
+tools/rename/        turns this template into your project
+tools/newmodule/     scaffolds a new feature from the notes example
+docs/                guides, decisions and operations notes
+.claude/             rules, hooks and skills for Claude Code
 ```
 
-### Where do I write what?
+</details>
 
-Every feature (`internal/notes` is the reference) is handler -> service -> repository, one package per layer (`<m>/domain` entity, `<m>/service`, `<m>/repository`, `<m>/handler`, `<m>/events`):
-
-| I want to... | Write it in |
-| --- | --- |
-| change the API contract | `api/*.yaml`, then `make gen` |
-| add a business rule | the entity: `internal/<m>/domain/<entity>.go` (a method) |
-| add a use case (steps) | `internal/<m>/service/<usecase>.go` (one file each) |
-| change SQL or saving | `internal/<m>/repository/` and its `.sql` file |
-| map JSON/HTTP to a use case | `internal/<m>/handler/` |
-| run work from a job or an event | the use case in `<m>/service`, registered in `<m>/worker` |
-| call a third party | a port in `<m>/service/ports.go`, an adapter in `internal/integrations/<p>` |
-
-Start with `docs/README.md` (reading order) and `docs/request-walkthrough.md` (one request, file by file).
-
-## Start a new project from this template
+## Start your own project
 
 ```sh
-make rename name=acme-api module=github.com/acme/acme-api          # preview
-make rename name=acme-api module=github.com/acme/acme-api apply=1   # apply
+make rename name=acme-api module=github.com/acme/acme-api          # preview the changes
+make rename name=acme-api module=github.com/acme/acme-api apply=1  # make them
 ```
 
-or ask Claude Code to run the `/start-project` skill, which also handles the example module, fresh git history and choosing extensions. See `docs/extending.md` for what you can add later.
+Or ask Claude Code to run the `/start-project` skill. It also handles the example feature, fresh Git history and picking extensions. What you can add later is listed in [`docs/extending.md`](docs/extending.md).
 
 ## Principles
 
-- **Foundations only.** Anything not needed by every project is a documented recipe, not template code.
-- **Free and open-source.** No paid service is required to build, test or run.
-- **Mechanical guardrails over conventions.** Import rules, lint rules, hooks and CI catch mistakes; humans and agents get fast, specific feedback.
-- **Decisions are recorded.** `docs/decisions/` explains why; changing a decision means a new ADR.
+- **Start small.** The template ships only what every project needs. Everything else is a documented recipe.
+- **Free tools only.** You never need a paid service to build, test or run it.
+- **Automated guard rails.** Import rules, lint, hooks and CI catch mistakes early, and the messages say how to fix them.
+- **Write decisions down.** [`docs/decisions/`](docs/decisions/README.md) explains why things are the way they are. To change one, add a new decision.
 
-Proprietary: all rights reserved. Not published.
+## Licence
+
+This template is proprietary, all rights reserved, and not published. The tools it is built on are all free and open source.

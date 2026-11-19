@@ -5,6 +5,9 @@ Use this log to cherry-pick later fixes. Format: [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+- Changed (breaking for code using `platform/token` constants): the token prefixes moved from `platform/token` to `identity/domain` (`token.PrefixAccess` is now `domain.TokenPrefixAccess`, and likewise for `Refresh`, `Email` and `Invite`), so `platform` holds no feature knowledge. The prefix values are unchanged, so tokens already issued stay valid. `token.New` and `token.WellFormed` still take the prefix as an argument.
+- Changed: `identity/repository` methods use the receiver `r`, like `notes` and the scaffold templates.
+
 ## [0.4.0]
 
 - Changed (breaking layout, ADRs 0011 and 0012): one sub-package per layer, and a feature folder holds only sub-packages. `internal/<m>/domain` is the entity (rules, domain errors, the `Repository` interface in `repository.go`); use cases, ports, jobs, event subscribers and mail helpers are in `internal/<m>/service`; `repository`, `handler` and `events` are unchanged. There are no Go files directly in `internal/<m>`; a `README.md` describes the folders. `NewService` is now `service.New`, imported in bootstrap as `<m>svc`. The repository imports `domain` and never `service`. Job kinds, subscriber names, event names and error codes are unchanged. To adopt in a project derived from 0.3.0: move the entity files and the `Repository` interface into `<m>/domain`, move use-case files into `<m>/service`, qualify names with `domain.` / `service.`, replace `doc.go` with a README, and take the archtest rules, `.claude/rules`, skills and scaffold templates from this version.

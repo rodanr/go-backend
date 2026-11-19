@@ -87,8 +87,11 @@ type Config struct {
 	SMTPRequireTLS bool   `env:"SMTP_REQUIRE_TLS" envDefault:"false"`
 }
 
-// secretVars lists variables that may also be supplied as <NAME>_FILE.
-var secretVars = []string{"DATABASE_URL", "DATABASE_DIRECT_URL", "MIGRATE_DATABASE_URL", "SMTP_PASSWORD"}
+// secretVars lists variables that may also be supplied as <NAME>_FILE. It is a
+// function so the package keeps no global state.
+func secretVars() []string {
+	return []string{"DATABASE_URL", "DATABASE_DIRECT_URL", "MIGRATE_DATABASE_URL", "SMTP_PASSWORD"}
+}
 
 // Load reads configuration from the process environment.
 func Load() (Config, error) {
@@ -252,7 +255,7 @@ func redactURL(raw string) string {
 func resolveFileSecrets(vars map[string]string) (map[string]string, error) {
 	out := make(map[string]string, len(vars))
 	maps.Copy(out, vars)
-	for _, name := range secretVars {
+	for _, name := range secretVars() {
 		path := out[name+"_FILE"]
 		if path == "" || out[name] != "" {
 			continue

@@ -8,12 +8,15 @@ linters:
   default: standard
   enable:
     - bodyclose      # unclosed HTTP response bodies
+    - containedctx   # no context.Context stored in a struct
     - contextcheck   # context not propagated
     - depguard       # banned imports (see settings)
     - errname        # ErrFoo / FooError naming
     - errorlint      # errors.Is/As instead of == and type assertions
     - exhaustive     # missing enum cases in switch
     - forbidigo      # banned identifiers (see settings)
+    - gochecknoglobals # no package-level mutable state
+    - gochecknoinits # no init() functions
     - gosec          # security checks
     - nilerr         # returning nil when err != nil
     - noctx          # HTTP requests without context
@@ -77,6 +80,7 @@ linters:
       require-specific: true
     revive:
       rules:
+        - name: context-as-argument
         - name: exported
         - name: package-comments
         - name: error-return
@@ -111,6 +115,10 @@ linters:
         text: fmt\.
       - path: _test\.go
         linters: [gosec, revive]
+      # Lookup tables and one-time setup in tests, the architecture rules,
+      # test infrastructure and the dev tools are not business state.
+      - path: (_test\.go|internal/archtest/|internal/testutil/|tools/)
+        linters: [gochecknoglobals]
 
 formatters:
   enable:

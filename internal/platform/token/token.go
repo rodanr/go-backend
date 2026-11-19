@@ -16,21 +16,14 @@ import (
 	"strings"
 )
 
-// Prefixes identify what a token is for.
-const (
-	PrefixAccess  = "at_"
-	PrefixRefresh = "rt_"
-	PrefixEmail   = "et_"
-	PrefixInvite  = "iv_"
-)
-
 const (
 	secretBytes = 32
 	// secretLen is the length of the base64url encoding of secretBytes.
 	secretLen = 43
 )
 
-// New returns a fresh token with the given prefix and the hash to store.
+// New returns a fresh token with the given prefix and the hash to store. The
+// caller chooses the prefix: it identifies what the token is for.
 func New(prefix string) (plain string, hash []byte, err error) {
 	b := make([]byte, secretBytes)
 	if _, err := rand.Read(b); err != nil {

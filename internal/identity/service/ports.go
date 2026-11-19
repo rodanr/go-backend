@@ -3,7 +3,7 @@ package service
 import (
 	"context"
 
-	"example.com/go-backend/internal/platform/token"
+	"example.com/go-backend/internal/identity/domain"
 )
 
 // PasswordHasher hashes and verifies passwords. *password.Hasher satisfies it.
@@ -31,8 +31,8 @@ type Mailer interface {
 
 // Token prefixes used by this module.
 const (
-	prefixAccess  = token.PrefixAccess
-	prefixRefresh = token.PrefixRefresh
-	prefixEmail   = token.PrefixEmail
-	prefixInvite  = token.PrefixInvite
+	prefixAccess  = domain.TokenPrefixAccess
+	prefixRefresh = domain.TokenPrefixRefresh
+	prefixEmail   = domain.TokenPrefixEmail
+	prefixInvite  = domain.TokenPrefixInvite
 )

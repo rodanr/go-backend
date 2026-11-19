@@ -45,11 +45,11 @@ type issued struct {
 
 func issue(t *testing.T, accessTTL, refreshTTL time.Duration) issued {
 	t.Helper()
-	a, ah, err := token.New(token.PrefixAccess)
+	a, ah, err := token.New(domain.TokenPrefixAccess)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, rh, err := token.New(token.PrefixRefresh)
+	r, rh, err := token.New(domain.TokenPrefixRefresh)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +362,7 @@ func TestEmailTokensAreSingleUseAndPurposeBound(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	u := mustUser(t, s, "alice@example.com", false)
-	plain, hash, _ := token.New(token.PrefixEmail)
+	plain, hash, _ := token.New(domain.TokenPrefixEmail)
 	if err := s.CreateEmailToken(ctx, u.ID, domain.PurposeVerifyEmail, hash, now.Add(time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
@@ -385,8 +385,8 @@ func TestEmailTokensExpireAndANewOneInvalidatesTheOld(t *testing.T) {
 	ctx := context.Background()
 	u := mustUser(t, s, "alice@example.com", true)
 
-	oldPlain, oldHash, _ := token.New(token.PrefixEmail)
-	newPlain, newHash, _ := token.New(token.PrefixEmail)
+	oldPlain, oldHash, _ := token.New(domain.TokenPrefixEmail)
+	newPlain, newHash, _ := token.New(domain.TokenPrefixEmail)
 	if err := s.CreateEmailToken(ctx, u.ID, domain.PurposeResetPassword, oldHash, now.Add(time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +407,7 @@ func TestInviteIsBoundToItsEmailAndSingleUse(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	user := mustUser(t, s, "alice@example.com", true)
-	plain, hash, _ := token.New(token.PrefixInvite)
+	plain, hash, _ := token.New(domain.TokenPrefixInvite)
 	if err := s.CreateInvite(ctx, "alice@example.com", hash, now.Add(24*time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func TestInTxRollsBackEverythingOnFailure(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	ctx := context.Background()
-	plain, hash, _ := token.New(token.PrefixInvite)
+	plain, hash, _ := token.New(domain.TokenPrefixInvite)
 	if err := s.CreateInvite(ctx, "carol@example.com", hash, now.Add(time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
@@ -508,7 +508,7 @@ func TestConcurrentTokenRequestsLeaveExactlyOneWorkingLink(t *testing.T) {
 	var wg sync.WaitGroup
 	for range requests {
 		wg.Go(func() {
-			_, hash, _ := token.New(token.PrefixEmail)
+			_, hash, _ := token.New(domain.TokenPrefixEmail)
 			if err := s.CreateEmailToken(ctx, u.ID, domain.PurposeResetPassword, hash, now.Add(time.Hour), now); err != nil {
 				t.Errorf("create: %v", err)
 			}

@@ -14,6 +14,8 @@ You review code in this repository for architectural correctness. Read `AGENTS.m
 - **Cross-feature coupling:** reaching into another feature's data without a consumer-side interface, foreign keys between features, shared mutable state.
 - **Idempotency:** event subscribers, job workers, and webhook handlers that are not safe to run twice.
 - **Layers:** entity fields assigned outside `<entity>.go` and `postgres/mapping.go` (archtest catches the obvious ones), HTTP or database types leaking into the feature root, orchestration (clock, jobs, rate limits, third-party calls) creeping into an entity file, `postgres/` calling a use case, `httpapi/` or `postgres/` doing more than mapping. A use case file with more than one verb, or a use case file that is really entity logic, is a smell.
-- **Tests:** mocks or fakes of our own code (including a feature's `Repository`); missing concurrency tests for new write rules; tests that skip instead of fail without Docker.
+- **Cross-feature transactions and shared types:** a `pgx.Tx` or SQL join crossing two features, another feature's entity struct used as a field or parameter, or a port that returns the provider's types instead of a small view of the consumer's own. See "Features working together" in `docs/architecture.md`.
+- **Documentation:** a feature README missing its "Language" or "Talks to" entries for new terms, events or ports.
+- **Tests:** mocks or fakes of our own code (including a feature's `Repository` and any port another feature satisfies); missing concurrency tests for new write rules; tests that skip instead of fail without Docker.
 
 Report findings ordered by severity, each with the file and line, why it matters, and the concrete fix. Say explicitly when you found nothing serious. Do not edit files.

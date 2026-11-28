@@ -5,7 +5,7 @@
 A template for Go backends that serve a JSON API. One binary (a modular monolith), Postgres 18 as the only required service, and an OpenAPI contract that comes first. Features follow one fixed shape, and tests enforce it.
 
 Read `docs/architecture.md` for the why and `docs/glossary.md` for unfamiliar terms.
-Per-layer rules load automatically from `.claude/rules/` when you touch matching files.
+Per-layer rules load automatically from `.claude/rules/` when you touch matching files. Skills in `.claude/skills/` cover recurring tasks (`/add-module`, `/add-endpoint`, `/connect-features`).
 
 ## Commands
 
@@ -13,7 +13,8 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 | --- | --- |
 | `make test-unit` | Fast loop, no Docker: architecture rules and all non-database tests. Run this constantly. |
 | `make test` | Full suite with real Postgres (needs Docker). A skipped DB test is a failure here. |
-| `make check` | fmt, vet, lint, tests, vulncheck, tidy. Run before claiming work is done. |
+| `make check` | fmt, vet, lint, tests, vulncheck, tidy, docs links. Run before claiming work is done. |
+| `make docs-check` | Docs, rules and skills point at paths, links and make targets that exist. |
 | `make lint` / `make fmt` | golangci-lint / formatters. |
 | `make migration name=x` | New forward-only migration. |
 | `make up` / `make migrate` / `make dev` | Local Postgres + Mailpit / apply migrations / run with hot reload. |
@@ -26,14 +27,14 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 2. **One feature shape:** business code at the feature root `internal/<m>` (entity and its rules, errors, the `Repository` interface, `Service`, one file per use case, ports), plumbing in `<m>/postgres` (Postgres) and `<m>/httpapi` (HTTP), the public event contract in `<m>/events`, and optionally `<m>/worker` (job workers and event subscribers that call the `Service`). Dependencies point inward; `internal/archtest` fails the build on a wrong import and says how to fix it. Where do I write what: rule = entity method, steps = use-case file at the feature root, SQL = `postgres/`, JSON/HTTP = `httpapi/` (table in `docs/architecture.md`). When a feature needs another, follow "Features working together" there; for complex logic see `docs/modelling.md`.
 3. **Writes go through `Repository.Update` / `Repository.Create`** so locking, saving and event publishing cannot be forgotten; the use case returns the events it caused. `InTx` / `pg.InTx` only when one transaction spans several writes.
 4. **Side effects (email, third-party calls) are jobs or events, never inline** and never inside a transaction closure. Job args are ids only (exceptions: event envelopes, queued email; ADR 0009). Event subscribers and job workers must be idempotent.
-5. **Business rules live in entity methods**, not in handlers, SQL or use cases. The service orchestrates; it does not decide.
-6. **Errors:** return `*errs.Error` kinds from domain/app; only `platform/httpx` maps them to HTTP. Wrap once with context (`fmt.Errorf("load note: %w", err)`); log or return, never both.
-7. **No mocks or fakes of our own code**, including a feature's `Repository` interface (archtest fails on one). Test against real Postgres (`testutil.NewDB`); fakes only for third-party boundaries.
+5. **Business rules live in entity methods**, not in `httpapi/`, SQL or use cases. Use cases orchestrate; they do not decide.
+6. **Errors:** return `*errs.Error` kinds from entities and use cases; only `platform/httpx` maps them to HTTP. Wrap once with context (`fmt.Errorf("load note: %w", err)`); log or return, never both.
+7. **No mocks or fakes of our own code**, including a feature's `Repository` and any port another feature satisfies (archtest fails on one). Test against real Postgres (`testutil.NewDB`); fakes only for third-party boundaries.
 8. **Migrations are immutable once merged.** Add a new one. Follow `.claude/rules/migrations.md`.
 
 ## Go rules
 
-- Packages: short, lowercase, no `util`/`common`/`helpers`/`models`; no stutter (`notes.Note`, not `notes.NoteModel`; the one accepted exception is `service.Service`, ADR 0011). No `Cmd`/`Query`/`View` names: this is not CQRS (use `<Verb>Input`).
+- Packages: short, lowercase, no `util`/`common`/`helpers`/`models`; no stutter (`notes.Note`, not `notes.NoteModel`). No `Cmd`/`Query`/`View` names: this is not CQRS (use `<Verb>Input`).
 - `internal/platform` stays small and feature-free; a new platform package needs a short ADR.
 - Interfaces belong to the consumer, are small, and exist only for third parties or cross-module reads. Accept interfaces, return concrete types.
 - `ctx` is the first parameter and is never stored in a struct.
@@ -49,7 +50,7 @@ Add one extension at a time, with tests; record an ADR when it changes a decisio
 
 ## Definition of done
 
-`make check` passes with real output pasted into your report (never "should pass"); new behaviour has tests that failed first; docs and ADRs updated when a decision changed.
+`make check` passes with real output pasted into your report (never "should pass"); new behaviour has tests that failed first; docs and ADRs updated when a decision changed, with `make docs-check` green.
 
 ## Commits
 

@@ -157,7 +157,7 @@ type Authors interface {
 
 ### Testing a port
 
-A use case that depends on another feature is tested with that feature's **real** `Service` over the same test database (`testutil.NewDB`), exactly like the `Repository`. The architecture test rejects a hand-written fake of a port another feature satisfies; a port for a third party (a mailer, a hasher) can still be faked. `skills/connect-features` walks through the steps.
+A use case that depends on another feature is tested with that feature's **real** `Service` over the same test database (`testutil.NewDB`), exactly like the `Repository`. The architecture test rejects a hand-written fake of a port another feature satisfies; a port for a third party (a mailer, a hasher) can still be faked. The `/connect-features` skill walks through the steps.
 
 ## Write path
 

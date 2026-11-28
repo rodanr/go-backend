@@ -3,7 +3,7 @@ name: start-project
 description: "Turn this template into a new project: rename the module and project name, optionally remove the notes example, start fresh git history, and pick extensions. Use only when the user is creating a new project from the template."
 disable-model-invocation: true
 argument-hint: "[project-name]"
-allowed-tools: Bash(go run ./tools/rename *) Bash(make rename *) Bash(make fmt) Bash(make check) Bash(make test-unit) Bash(git init *) Bash(git status *) Bash(git add *) Bash(git commit *)
+allowed-tools: Bash(go run ./tools/rename *) Bash(make rename *) Bash(make fmt) Bash(make docs-check) Bash(make check) Bash(make test-unit) Bash(git init *) Bash(git status *) Bash(git add *) Bash(git commit *)
 ---
 
 # Start a new project from this template
@@ -24,7 +24,7 @@ Run `go run ./tools/rename --name <name> --module <module>` (dry run) and show t
 ## 3. Apply (after the user agrees)
 
 1. `make rename name=<name> module=<module> apply=1` (it refuses a dirty git tree; the template checkout should be clean).
-2. If `notes` is being deleted: remove `internal/notes/` (the entity and use-case files, `postgres/`, `httpapi/`, `events/`, `README.md`), its sqlc entry in `sqlc.yaml`, its `api/paths/notes.yaml` and path reference, its `internal/bootstrap/wire_notes.go`, its handler in `apiHandlers` (`app.go`), and its migration. Then regenerate (`make gen`) and refresh `db/schema.sql` (`make db-check` shows the diff to commit).
+2. If `notes` is being deleted: remove `internal/notes/` (the entity and use-case files, `postgres/`, `httpapi/`, `events/`, `README.md`), its sqlc entry in `sqlc.yaml`, its `api/paths/notes.yaml` and path reference, its `internal/bootstrap/wire_notes.go`, its handler in `apiHandlers` (`app.go`), and its migration. Then regenerate (`make gen`) and refresh `db/schema.sql` (`make db-check` shows the diff to commit). Run `make docs-check`: it lists every doc, rule or skill that still mentions the deleted `notes` paths; update those mentions to your own feature (or add the intentional ones to `tools/docscheck/allow.txt`).
 3. `make fmt` then `make gen` (when generators exist) then `make check`. Fix anything that fails and report real output.
 4. Update `README.md` (what this project is) and set `TEMPLATE_VERSION` handling: keep the file, it records which template version the project started from.
 

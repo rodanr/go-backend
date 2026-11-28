@@ -80,7 +80,8 @@ Each feature's handlers live in `internal/<m>/httpapi/` and only map JSON to and
 `internal/archtest` fails the build on a wrong import and prints how to fix it. It checks that:
 
 - the feature root imports no `net/http`, SQL or generated code, and not its own `postgres`, `httpapi` or `worker`;
-- a file that declares an entity (a struct with `ID` and `Version`) imports only the standard library, `errs`, `ids` and its own `events`;
+- a root file that is not a use case (no `Service` method), meaning entities, value objects, error codes, the `Repository` interface and ports, imports only the standard library, `errs`, `ids` and its own `events`;
+- `postgres` never references the feature's `Service` or `NewService`: storage does not call use cases;
 - `postgres` is the only importer of `internal/gen/db/<m>`, and `httpapi` the only importer of `internal/gen/api`;
 - `postgres` and `httpapi` never import each other, `worker` or an integration, and no feature imports another's code except its `events`;
 - a feature has no sub-package besides `events`, `postgres`, `httpapi` and `worker`, and always has a root package and an `httpapi`;

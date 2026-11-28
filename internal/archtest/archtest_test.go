@@ -281,15 +281,18 @@ func TestCrossFeaturePortFakesAreRejected(t *testing.T) {
 	}
 }
 
-func TestEntityFilesImportOnlyPureDependencies(t *testing.T) {
+func TestPureRootFilesImportOnlyPureDependencies(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	// An entity (ID + Version) may import the standard library, errs, ids and its own events.
 	write(t, root, "internal/projects/project.go", "package projects\n\nimport (\n\t\"time\"\n\n\t\"example.com/x/internal/platform/errs\"\n\t\"example.com/x/internal/platform/ids\"\n\t\"example.com/x/internal/projects/events\"\n)\n\nvar _ = []any{time.Time{}, errs.ErrNotFound, ids.ID{}, events.Type}\n\ntype Project struct {\n\tID string\n\tVersion int\n}\n")
-	// A use case file may import the clock: it is not an entity file.
-	write(t, root, "internal/projects/create.go", "package projects\n\nimport \"example.com/x/internal/platform/clock\"\n\nvar _ clock.Clock\n")
-	// A second entity file that reads the clock is rejected.
+	// A use case file (it has a Service method) may import the clock.
+	write(t, root, "internal/projects/create.go", "package projects\n\nimport \"example.com/x/internal/platform/clock\"\n\nvar _ clock.Clock\n\nfunc (s *Service) Create() {}\n")
+	write(t, root, "internal/projects/service.go", "package projects\n\ntype Service struct{}\n")
+	// A second entity file that reads the clock and pulls in pgx is rejected.
 	write(t, root, "internal/projects/task.go", "package projects\n\nimport (\n\t\"example.com/x/internal/platform/clock\"\n\t\"github.com/jackc/pgx/v5\"\n)\n\nvar _ clock.Clock\nvar _ pgx.Tx\n\ntype Task struct {\n\tID string\n\tVersion int\n}\n")
+	// A value object is not an entity (no ID/Version) but is still pure: no Service method, so no clock.
+	write(t, root, "internal/projects/price.go", "package projects\n\nimport \"example.com/x/internal/platform/clock\"\n\nvar _ clock.Clock\n\ntype Price struct{ Cents int64 }\n")
 	// Tests are exempt.
 	write(t, root, "internal/projects/task_test.go", "package projects\n\nimport \"example.com/x/internal/platform/clock\"\n\nvar _ clock.Clock\n")
 
@@ -297,15 +300,40 @@ func TestEntityFilesImportOnlyPureDependencies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	imports := map[string]bool{}
+	byFile := map[string]int{}
 	for _, v := range got {
-		imports[v.Import] = true
-		if v.Package != "projects/task.go" || v.Fix == "" || staleLayerPath.MatchString(v.Rule+" "+v.Fix) {
-			t.Fatalf("unexpected violation: %+v", v)
+		byFile[v.Package]++
+		if v.Fix == "" || staleLayerPath.MatchString(v.Rule+" "+v.Fix) {
+			t.Fatalf("violation without a current fix: %+v", v)
 		}
 	}
-	if len(got) != 2 || !imports["example.com/x/internal/platform/clock"] || !imports["github.com/jackc/pgx/v5"] {
-		t.Fatalf("want the clock and pgx imports of task.go rejected and nothing else, got %v", got)
+	if len(got) != 3 || byFile["projects/task.go"] != 2 || byFile["projects/price.go"] != 1 {
+		t.Fatalf("want the clock and pgx imports of task.go and the clock import of price.go rejected, nothing else (project.go is pure, create.go is a use case file), got %v", got)
+	}
+}
+
+func TestPostgresMayNotUseTheService(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "internal/projects/service.go", "package projects\n\ntype Service struct{}\n\nfunc NewService() *Service { return nil }\n\ntype Project struct{ ID string }\n")
+	// Allowed: the entity and constructors used for mapping.
+	write(t, root, "internal/projects/postgres/mapping.go", "package postgres\n\nimport \"example.com/x/internal/projects\"\n\nfunc m() projects.Project { return projects.Project{} }\n")
+	// Rejected: reaching into the use cases.
+	write(t, root, "internal/projects/postgres/repository.go", "package postgres\n\nimport p \"example.com/x/internal/projects\"\n\nvar _ *p.Service\n\nfunc f() { _ = p.NewService() }\n")
+	// Tests are exempt.
+	write(t, root, "internal/projects/postgres/repository_test.go", "package postgres_test\n\nimport \"example.com/x/internal/projects\"\n\nvar _ *projects.Service\n")
+
+	got, err := archtest.CheckPostgresIsStorageOnly(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("want the Service and NewService references in repository.go rejected, got %v", got)
+	}
+	for _, v := range got {
+		if v.Package != "projects/postgres/repository.go" || v.Fix == "" || staleLayerPath.MatchString(v.Rule+" "+v.Fix) {
+			t.Fatalf("unexpected violation: %+v", v)
+		}
 	}
 }
 
@@ -357,6 +385,11 @@ func TestRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	violations = append(violations, entityImports...)
+	storageOnly, err := archtest.CheckPostgresIsStorageOnly(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations = append(violations, storageOnly...)
 	portFakes, err := archtest.CheckNoPortFakes(root)
 	if err != nil {
 		t.Fatal(err)

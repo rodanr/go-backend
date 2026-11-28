@@ -10,11 +10,12 @@
 //
 //	internal/<m>            root: entity, errors, Repository interface, Service,
 //	                        use cases and ports; no net/http, no SQL, no generated
-//	                        code; an entity file imports only the standard library,
+//	                        code; a file with no Service method (entity, value object,
+//	                        errors, ports) imports only the standard library,
 //	                        platform/errs, platform/ids and its own events
 //	internal/<m>/events     public event contract: stdlib + platform/ids only
 //	internal/<m>/postgres   implements the root Repository; the only importer of
-//	                        internal/gen/db/<m>
+//	                        internal/gen/db/<m>; never uses the root Service
 //	internal/<m>/httpapi    calls the root Service; the only importer of
 //	                        internal/gen/api
 //	internal/<m>/worker     optional: job workers and event subscribers; calls the

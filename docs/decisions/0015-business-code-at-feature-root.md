@@ -32,8 +32,8 @@ Call sites read naturally: `notes.NewNote`, `notes.NewService`, `notes.Repositor
 | Location | Rule (enforced by `internal/archtest`) |
 | --- | --- |
 | feature root | The old `service` rules: no `net/http`, no generated code, no integrations, no `bootstrap`, no `platform/pg` or `platform/httpx`, no own `postgres`/`httpapi`/`worker`. Another feature only through its `events`. |
-| a root file that declares an entity | The old `domain` purity rule, now **per file**: only the standard library, `platform/errs`, `platform/ids` and the feature's own `events`. No clock, no SQL, no HTTP. |
-| `postgres` | The old `repository` rules: the only importer of `internal/gen/db/<m>`; never imports `httpapi`, `worker`, integrations or other features. |
+| a root file with no `Service` method (entity, value object, errors, `Repository`, ports) | The old `domain` purity rule, now **per file**: only the standard library, `platform/errs`, `platform/ids` and the feature's own `events`. No clock, no SQL, no HTTP. |
+| `postgres` | The old `repository` rules: the only importer of `internal/gen/db/<m>`; never imports `httpapi`, `worker`, integrations or other features, and never references the feature's `Service` or `NewService` (it must import the root to implement the `Repository`, so the rule is on what it uses). |
 | `httpapi` | The old `handler` rules: the only feature importer of `internal/gen/api`; never imports `postgres`, `worker` or integrations; another feature only through its `events`. |
 | `worker` | Unchanged; it calls the root `Service`. |
 

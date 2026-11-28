@@ -12,7 +12,7 @@ Business code lives here: the entity and its rules, errors, the `Repository` int
 ## Imports (the architecture test fails otherwise)
 
 - Use cases and other files: the standard library, `platform/*` except `pg` and `httpx`, your own `events`, and other features' `events` only. Never `net/http`, generated code, `integrations/*`, `bootstrap`, your own `postgres`/`httpapi`/`worker`, or another feature's other packages.
-- **A file that declares an entity** (a struct with `ID` and `Version`) is held to a stricter rule: the standard library, `platform/errs`, `platform/ids` and your own `events` only. No `clock`, `jobs`, `ratelimit`, `pg`, `httpx`, nothing third-party.
+- **A file with no `Service` method** (entities, value objects, `errors.go`, `repository.go`, `ports.go`) is held to a stricter rule: the standard library, `platform/errs`, `platform/ids` and your own `events` only. No `clock`, `jobs`, `ratelimit`, `pg`, `httpx`, nothing third-party. Only use case files (the ones with `Service` methods) may import more.
 
 ## Entity (`<entity>.go`)
 

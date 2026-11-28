@@ -54,7 +54,7 @@ The repository stores `cents` and `currency` as two columns and rebuilds the val
 
 An order and its lines are one aggregate: they must be consistent together, so they change together. Rules:
 
-- The aggregate root keeps its **child collection unexported**. Nothing outside `domain` can reach in and set `o.lines[0].qty`; the architecture test also rejects writes to an entity's (or its children's) exported fields outside the entity file.
+- The aggregate root keeps its **child collection unexported**. Nothing outside `domain` can reach in and set `o.lines[0].qty`; the architecture test also rejects writes to an entity's (or its children's) exported fields outside `domain`.
 - Children change only through methods on the root, which enforce the aggregate's rules (a closed order takes no new lines).
 - One `Repository.Update` covers one aggregate per transaction. The lines are saved in `postgres/` in the same transaction as the order.
 - Other aggregates are referenced **by id**, never by holding the other struct.

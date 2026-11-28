@@ -32,7 +32,7 @@ import (
 	projectspg "{mod}/internal/projects/postgres"
 )
 
-// wireProjects builds the projects feature: postgres -> app -> httpapi.
+// wireProjects builds the projects feature: postgres -> service -> httpapi.
 func wireProjects(d deps) *projectshttp.Handler {{
 	svc := projectssvc.NewService(projectspg.New(d.pool, d.publisher), d.clock)
 	return projectshttp.New(svc)

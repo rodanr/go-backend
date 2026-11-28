@@ -16,4 +16,4 @@ This walks one real request through the code, so you can see which file is which
 
 Rules of thumb while reading: the handler never holds a business rule, a use case never holds SQL, the repository never holds a business rule, and the entity never does I/O.
 
-To add your own endpoint, follow the same path backwards: change the spec, run `make gen`, add the use-case file in `internal/<m>`, add an entity method if there is a new rule, add SQL in `postgres/` only if the data access changes, then the mapping in `httpapi/`.
+To add your own endpoint, follow the same path backwards: change the spec, run `make gen`, add the use-case file in `internal/<m>/service`, add an entity method if there is a new rule, add SQL in `postgres/` only if the data access changes, then the mapping in `httpapi/`.

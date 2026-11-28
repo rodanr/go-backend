@@ -36,7 +36,7 @@ If the thing you need has no recipe, add one here as part of the change.
 
 ### A read model inside one feature (real CQRS, only when it pays off)
 
-The template has no CQRS bus on purpose. Add a read side to **one** feature only when reads and writes genuinely diverge: a reporting query that joins several tables, a search index, a very different read shape or load. Put it in the feature: a `<m>/readmodel.go` interface of query methods the service (or a new `Reader`) uses, implemented in `<m>/postgres/` with its own `.sql` file and, if needed, a table filled by an event subscriber (`events.Subscribe`, idempotent). Keep writes on `Repository.Update`; the read side never changes state. Record the reason in an ADR.
+The template has no CQRS bus on purpose. Add a read side to **one** feature only when reads and writes genuinely diverge: a reporting query that joins several tables, a search index, a very different read shape or load. Put it in the feature: a `<m>/service/readmodel.go` interface of query methods (declared where it is used, like a port) the service (or a new `Reader`) uses, implemented in `<m>/postgres/` with its own `.sql` file and, if needed, a table filled by an event subscriber (`events.Subscribe`, idempotent). Keep writes on `Repository.Update`; the read side never changes state. Record the reason in an ADR.
 
 ### Extracting a feature into its own service
 

@@ -39,7 +39,7 @@ var (
 	namePattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,29}$`)
 	reserved    = map[string]bool{
 		"platform": true, "gen": true, "bootstrap": true, "integrations": true, "archtest": true, "testutil": true,
-		"handler": true, "app": true, "events": true, "repository": true, "service": true, "domain": true, "worker": true, "postgres": true, "httpapi": true, "internal": true, "cmd": true, "tools": true,
+		"handler": true, "events": true, "repository": true, "service": true, "domain": true, "worker": true, "postgres": true, "httpapi": true, "internal": true, "cmd": true, "tools": true,
 		"identity": true, "notes": true, "auth": true, "webhooks": true, "health": true,
 	}
 )

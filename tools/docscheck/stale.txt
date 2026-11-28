@@ -7,7 +7,7 @@
 # what was true when they were written. Add a pattern when you rename something,
 # fix every hit, and leave the pattern in place so it cannot come back.
 
-# --- ADR 0017: a feature has separate domain/ and app/ packages -------------
+# --- ADR 0017: a feature has separate domain/ and service/ packages ---------
 # A Go file directly in a feature folder (the folder holds only sub-packages).
 internal/(<m>|<plural>|notes|identity|projects)/[A-Za-z_<>]+\.go	feature files live in domain/ or service/ (ADR 0017)
 # The removed layer names.
@@ -37,3 +37,11 @@ root files?\b	say domain/ or service/ (ADR 0017)
 root Service	say the Service in service/ (ADR 0017)
 top of this folder	a feature folder holds only sub-packages (ADR 0017)
 no .Service. method	a file in domain/ is pure by package, not by file (ADR 0017)
+
+# Phrasings that described the single-package layout (found by review) and the abandoned app/ name.
+at its root	say service/ or domain/ (ADR 0017)
+<m>\.<Verb>Input	use service.<Verb>Input
+(in|into) `internal/<m>`[^/]	use internal/<m>/service (use cases) or internal/<m>/domain (rules)
+<m>/readmodel\.go	write <m>/service/readmodel.go
+domain/ (and|\+) app/	the packages are domain/ and service/ (ADR 0017)
+-> app\b	the use-case package is service (ADR 0017)

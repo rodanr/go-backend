@@ -97,7 +97,7 @@ migration: ## Create a migration: make migration name=add_notes
 	@scripts/new-migration.sh $(name)
 
 ##@ Quality
-.PHONY: fmt fmt-check vet lint test-unit test vuln tidy-check check
+.PHONY: fmt fmt-check vet lint test-unit test vuln tidy-check docs-check check
 fmt: $(BIN)/golangci-lint ## Format code
 	$(BIN)/golangci-lint fmt ./...
 
@@ -126,7 +126,10 @@ tidy-check: ## Fail if go.mod/go.sum or tools.mod/tools.sum are not tidy
 	@tmp="$$(mktemp -d)" && cp tools.mod "$$tmp/go.mod" && cp tools.sum "$$tmp/go.sum" && \
 	  (cd "$$tmp" && $(GO) mod tidy -diff); rc=$$?; rm -rf "$$tmp"; exit $$rc
 
-check: fmt-check vet gen-check lint test db-check vuln tidy-check ## Everything CI runs
+docs-check: ## Check doc links, paths, make targets and rule globs
+	$(GO) run ./tools/docscheck
+
+check: fmt-check vet gen-check lint test db-check vuln tidy-check docs-check ## Everything CI runs
 	@echo "All checks passed."
 
 ##@ Template

@@ -52,6 +52,7 @@ jobs:
       - run: make test
       - run: make vuln
       - run: make tidy-check
+      - run: make docs-check
 
   gen:
     name: gen (spec lint, generated code is current)

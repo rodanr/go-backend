@@ -1,0 +1,11 @@
+# Paths that docs mention on purpose although they do not exist (yet).
+# One path per line; say why. Everything else must exist.
+
+# naming template in the write-adr skill
+docs/decisions/NNNN-short-title.md
+
+# extension recipes in docs/extending.md describe files you create when you adopt them
+docs/schema
+internal/platform/telemetry
+internal/platform/httpx/cors.go
+internal/platform/idempotency

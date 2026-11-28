@@ -29,3 +29,11 @@ adding-a-module	renamed to adding-a-feature
 # --- database files live under db/ (db/migrations, db/schema.sql, db/init-roles.sql) ---
 (^|[^/A-Za-z0-9_.-])migrations/	the migrations folder is db/migrations/
 deploy/postgres	the role bootstrap script is db/init-roles.sql
+
+# --- the old single feature-root package (ADR 0015) became domain/ + service/ (ADR 0017) ---
+[Ff]eature('s)? root	the feature is now domain/ + service/ (ADR 0017)
+root package	the feature is now domain/ + service/ (ADR 0017)
+root files?\b	say domain/ or service/ (ADR 0017)
+root Service	say the Service in service/ (ADR 0017)
+top of this folder	a feature folder holds only sub-packages (ADR 0017)
+no .Service. method	a file in domain/ is pure by package, not by file (ADR 0017)

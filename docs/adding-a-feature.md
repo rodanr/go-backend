@@ -1,6 +1,6 @@
 # Adding a feature
 
-Every feature follows the shape of `internal/notes`, the reference implementation: business code at the feature root (entity, use cases, the `Repository` interface), plumbing in `postgres/` and `httpapi/` ([ADR 0015](decisions/0015-business-code-at-feature-root.md)). It is small and shows every convention, so read it first. [request-walkthrough.md](request-walkthrough.md) follows one request through it.
+Every feature follows the shape of `internal/notes`, the reference implementation: rules in `domain/`, use cases in `service/`, plumbing in `postgres/` and `httpapi/` ([ADR 0017](decisions/0017-domain-and-service-packages.md)). It is small and shows every convention, so read it first. [request-walkthrough.md](request-walkthrough.md) follows one request through it.
 
 The quickest way to start is the scaffolder:
 

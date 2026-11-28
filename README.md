@@ -65,7 +65,7 @@ Every feature has the same simple shape, so you always know where things live:
 ```mermaid
 flowchart LR
     Client --> http["httpapi<br/>HTTP in, HTTP out"]
-    http --> usecase["use case<br/>the steps, at the feature root"]
+    http --> usecase["use case<br/>the steps, in service/"]
     usecase --> entity["entity<br/>the business rules"]
     usecase --> store["postgres<br/>SQL"]
     store --> pg[(Postgres)]
@@ -107,15 +107,15 @@ New here? Read [`docs/README.md`](docs/README.md) for a reading order, then [`do
 ```
 api/                 the OpenAPI contract and its tooling config
 cmd/app/             the program: serve | migrate | healthcheck | version
+db/                  everything database: the migrations (SQL, only ever added, never edited), schema.sql, init-roles.sql
 internal/<feature>/  one folder per feature (notes, identity, ...), with
-                     entity and use cases at the top, then postgres/ httpapi/ events/ and an optional worker/
+                     domain/ service/ postgres/ httpapi/ events/ and an optional worker/
 internal/platform/   shared plumbing (config, database, HTTP helpers, errors, health, ...)
 internal/bootstrap/  the one place that plugs every feature together
 internal/archtest/   tests that enforce the architecture
 internal/testutil/   a fresh, migrated Postgres database for each test
-db/migrations/          database migrations (SQL, only ever added, never edited)
 tools/rename/        turns this template into your project
-tools/newfeature/     scaffolds a new feature from the notes example
+tools/newfeature/    scaffolds a new feature from the notes example
 docs/                guides, decisions and operations notes
 .claude/             rules, hooks and skills for Claude Code
 ```

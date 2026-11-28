@@ -40,6 +40,6 @@ Short explanations of terms used across these docs. Skim it once; come back when
 
 **Ubiquitous language.** The same words for the same things in the code, the API, the docs and conversation. Each feature's `README.md` has a short glossary.
 
-**Use case.** One thing the system can do, such as "update a note". It lives in one file at the feature root (`internal/<m>`) and describes the steps, while the rules live in the entity.
+**Use case.** One thing the system can do, such as "update a note". It lives in one file in `internal/<m>/service` and describes the steps, while the rules live in the entity in `internal/<m>/domain`.
 
 **Value object.** A small immutable type defined by its value, with a constructor that validates it (money, a quantity, a status that can only move forward). See ADR 0016.

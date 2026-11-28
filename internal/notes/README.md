@@ -4,21 +4,13 @@ Personal notes owned by one user.
 
 ## Files here
 
-Everything at the top of this folder is business code: open it to see what the feature does.
-
-| File | What it holds |
-| --- | --- |
-| `note.go` | The entity `Note` and its rules (`NewNote`, `Edit`, `Archive`). Pure Go: no database, no HTTP, no clock. |
-| `errors.go` | Error codes (`notes.<reason>`). |
-| `repository.go` | The `Repository` interface and its parameter types: what the use cases need from storage. |
-| `service.go` and one file per use case | `Service`, `NewService`, and `create.go`, `get.go`, `list.go`, `update.go`, `archive.go`. They orchestrate; the entity decides. |
-| `ports.go` | (when needed) small interfaces for third parties and for other features. |
-
-Plumbing sits in sub-folders you rarely open:
+The folder holds only sub-packages, one per job:
 
 | Folder | What lives there |
 | --- | --- |
-| `postgres/` | `Repository` over Postgres: SQL (`notes.sql`), locking, row mapping. The only importer of `internal/gen/db/notes`. |
+| `domain/` | The rules. The entity `Note` and its methods (`note.go`), error codes (`errors.go`) and the `Repository` interface with its data types (`repository.go`). Pure Go: no database, no HTTP, no clock. |
+| `service/` | The use cases, one file each (`create.go`, `get.go`, `list.go`, `update.go`, `archive.go`), plus `service.go` (`Service`, `NewService`). They orchestrate; the entity decides. |
+| `postgres/` | `domain.Repository` over Postgres: SQL (`notes.sql`), locking, row mapping. The only importer of `internal/gen/db/notes`. |
 | `httpapi/` | HTTP handlers: JSON <-> use case inputs, nothing else. The only importer of `internal/gen/api`. |
 | `events/` | The public event contract other features may import. |
 
@@ -26,13 +18,13 @@ Where do I write what?
 
 | I want to... | Write it in |
 | --- | --- |
-| add a business rule | `note.go` (a method on the entity) |
-| add a use case (a sequence of steps) | its own file here |
+| add a business rule | `domain/note.go` (a method on the entity) |
+| add a use case (a sequence of steps) | `service/`, its own file |
 | change SQL, saving or locking | `postgres/` and `postgres/notes.sql` |
 | map JSON/HTTP to a use case | `httpapi/` |
 | change the API contract | `api/*.yaml`, then `make gen` |
 
-A request flows httpapi -> use case -> entity rules -> `Repository` (postgres) -> database.
+A request flows httpapi -> service -> domain rules -> `domain.Repository` (postgres) -> database.
 
 ## Language
 

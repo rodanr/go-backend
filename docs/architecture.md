@@ -9,36 +9,33 @@ Unfamiliar word? See the [glossary](glossary.md).
 ```
 api/                 the HTTP contract (openapi.yaml, paths/, schemas/) and its tooling (redocly.yaml, codegen/)
 cmd/app/             the binary: serve | migrate | healthcheck | version
-db/                  schema.sql, the checked-in snapshot of the migrated schema
-db/migrations/          goose SQL, forward-only (also embedded in the binary)
-internal/<feature>/  business features: entity and use cases at the top, then postgres/, httpapi/, events/, optional worker/ (plus a README)
+db/                  everything database: the migrations folder (goose SQL, forward-only, embedded in the binary), schema.sql (snapshot of the migrated schema), init-roles.sql (role bootstrap)
+internal/<feature>/  business features, one folder each: domain/, service/, postgres/, httpapi/, events/, optional worker/ (plus a README)
 internal/platform/   shared technical packages, no business logic
 internal/integrations/  third-party adapters behind ports declared by features
 internal/bootstrap/  composition root: one wire_<feature>.go each; only cmd/ imports it
 internal/gen/        generated code, never edited (make gen)
 internal/archtest/   tests that enforce the architecture; internal/testutil/ test database helpers
-deploy/  docs/  scripts/ (shell)  tools/ (Go dev programs: scaffolder, rename)
+docs/  scripts/ (shell)  tools/ (Go dev programs: feature scaffolder, rename, docs check)
 sqlc.yaml  Makefile  Dockerfile  compose.yaml  tools.mod  lefthook.yml   build and tooling config at the root
 ```
 
-## Feature shape: business code at the root, plumbing in sub-folders
+## Feature shape: rules, use cases and plumbing in separate folders
 
-Every feature is one folder under `internal/`. Everything a developer writes by hand to express the business sits at the top of that folder, in one package named after the feature. The code that talks to the outside world (SQL, JSON) sits in two sub-packages that the scaffolder writes and that rarely change ([ADR 0015](decisions/0015-business-code-at-feature-root.md), which replaces the one-package-per-layer shape of ADRs [0011](decisions/0011-layer-subpackages.md) and [0012](decisions/0012-domain-folder.md)).
+Every feature is one folder under `internal/`, and the folder holds only sub-packages: no Go files sit directly in it. Each sub-package has one job, named for it ([ADR 0017](decisions/0017-domain-and-service-packages.md), which refines [ADR 0015](decisions/0015-business-code-at-feature-root.md)).
 
 ```
-internal/<m>/             package <m>: open this folder to see what the feature does
-  <entity>.go             the entity and its rules (a method per rule)
-  errors.go               error codes ("<m>.<reason>")
-  repository.go           the Repository interface and its parameter types
-  service.go              Service, NewService
-  <usecase>.go            one file per use case (create.go, update.go, ...)
-  ports.go                (optional) small interfaces for third parties and for other features
-  README.md               files here, the feature's language, who it talks to
-  events/                 public, versioned event contract (the only thing other features may import)
-  postgres/               implements Repository over Postgres; the only importer of internal/gen/db/<m>
-  httpapi/                the HTTP handlers; the only importer of internal/gen/api
-  worker/                 (optional) job workers and event subscribers; they call the Service
+internal/<m>/
+  README.md        what the feature is, its language, who it talks to
+  domain/          the rules: entity, value objects, error codes, the Repository interface (pure: no I/O, no clock)
+  service/         the use cases: Service and one file per use case, plus ports.go
+  postgres/        implements domain.Repository over Postgres; the only importer of internal/gen/db/<m>
+  httpapi/         the HTTP handlers; the only importer of internal/gen/api
+  events/          public, versioned event contract (the only thing other features may import)
+  worker/          (optional) job workers and event subscribers; they call the service
 ```
+
+Call sites read `domain.Note`, `domain.NewNote`, `service.Service`, `service.NewService`. Bootstrap imports the packages with short aliases (`notessvc`, `notespg`, `noteshttp`).
 
 ### Where do I write what?
 
@@ -51,17 +48,18 @@ internal/<m>/             package <m>: open this folder to see what the feature 
 | map JSON/HTTP to a use case | `internal/<m>/httpapi/` |
 | call a third party | a port in `internal/<m>/service/ports.go`, the adapter in `internal/integrations/<p>` |
 | read another feature's data | a port in `internal/<m>/service/ports.go`, wired in bootstrap |
-| background work | the use case at the feature root, the registration in `internal/<m>/worker` |
+| background work | the use case in `internal/<m>/service`, the registration in `internal/<m>/worker` |
 
-A quick way to decide: if the code is a **rule**, it belongs in the entity. If it is a sequence of **steps**, it belongs in a use-case file. **SQL** goes in `postgres/`, and **JSON or HTTP** goes in `httpapi/`. In everyday terms, the use cases are the feature and `postgres/` is the store.
+A quick way to decide: if the code is a **rule**, it belongs in the entity. If it is a sequence of **steps**, it belongs in a use-case file. **SQL** goes in `postgres/`, and **JSON or HTTP** goes in `httpapi/`. In everyday terms, `domain/` holds what is true, `service/` holds what happens, and `postgres/` is the store.
 
 ```mermaid
 flowchart LR
     Client --> httpx["platform/httpx<br/>middleware, errors"]
     httpx --> http["<m>/httpapi<br/>map DTO to input"]
-    http --> uc["<m> use cases<br/>(feature root)"]
-    uc --> ent["<m> entity<br/>rules"]
-    uc -- "Repository interface" --> pgpkg["<m>/postgres<br/>Postgres"]
+    http --> uc["<m>/service<br/>use cases"]
+    uc --> ent["<m>/domain<br/>rules"]
+    uc -- "domain.Repository" --> pgpkg["<m>/postgres<br/>Postgres"]
+    pgpkg -. implements .-> ent
     pgpkg --> db[(Postgres 18)]
     uc -. port .-> integ["integrations/*<br/>third parties"]
     pgpkg -- "same transaction" --> outbox[(River jobs = outbox)]
@@ -69,7 +67,7 @@ flowchart LR
     worker --> uc
 ```
 
-Three kinds of types never mix: database rows (`postgres`), the entity (feature root) and API types (`httpapi`). Dependencies point inward, toward the feature root: `httpapi`, `postgres` and `worker` import it, never the other way round.
+Three kinds of types never mix: database rows (`postgres`), the entity (`domain`) and API types (`httpapi`). Dependencies point inward, toward `domain`: `service`, `postgres`, `httpapi` and `worker` import it, never the other way round, and `postgres` never imports `service`.
 
 ### HTTP handlers
 
@@ -79,16 +77,15 @@ Each feature's handlers live in `internal/<m>/httpapi/` and only map JSON to and
 
 `internal/archtest` fails the build on a wrong import and prints how to fix it. It checks that:
 
-- the feature root imports no `net/http`, SQL or generated code, and not its own `postgres`, `httpapi` or `worker`;
-- a root file that is not a use case (no `Service` method), meaning entities, value objects, error codes, the `Repository` interface and ports, imports only the standard library, `errs`, `ids` and its own `events`;
-- `postgres` never references the feature's `Service` or `NewService`: storage does not call use cases;
-- `postgres` is the only importer of `internal/gen/db/<m>`, and `httpapi` the only importer of `internal/gen/api`;
+- `domain` imports only the standard library, `errs`, `ids` and its own `events`: no clock, no database, no HTTP, no third-party library;
+- `service` imports no `net/http`, SQL or generated code, and not its own `postgres`, `httpapi` or `worker`;
+- `postgres` may import `domain` but never `service`, so storage cannot call a use case; it is the only importer of `internal/gen/db/<m>`, and `httpapi` the only importer of `internal/gen/api`;
 - `postgres` and `httpapi` never import each other, `worker` or an integration, and no feature imports another's code except its `events`;
-- a feature has no sub-package besides `events`, `postgres`, `httpapi` and `worker`, and always has a root package and an `httpapi`;
+- a feature folder holds only the sub-packages `domain`, `service`, `postgres`, `httpapi`, `events` and `worker`, and always has `domain`, `service` and `httpapi`;
 - `platform` never imports a feature; only `cmd/` imports `bootstrap`;
-- nobody writes a `Repository` fake by hand, changes an entity from outside its file (assigning its fields, overwriting it with `*p = ...`, or building it with a struct literal instead of `New<Entity>`), or puts a use case inside an entity file.
+- nobody writes a `Repository` fake by hand (or a fake of a port another feature satisfies), or changes an entity from outside `domain` (assigning its fields, overwriting it with `*p = ...`, or building it with a struct literal instead of `New<Entity>`).
 
-What imports cannot see (for example a `postgres` file calling a use case) is covered by the `architecture-reviewer` agent.
+What imports cannot see (for example business rules creeping into `httpapi` or SQL) is covered by the `architecture-reviewer` agent.
 
 ### Growing
 

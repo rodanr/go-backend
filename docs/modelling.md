@@ -1,26 +1,26 @@
 # Modelling guide: practical domain-driven design
 
-This page is for when a feature's logic stops fitting in one small entity. It names the few patterns that help, says when to reach for each, and says what we deliberately do not use ([ADR 0016](decisions/0016-practical-ddd-patterns.md)). The folder layout does not change: all of this lives at the feature root, `internal/<m>/` ([ADR 0015](decisions/0015-business-code-at-feature-root.md)).
+This page is for when a feature's logic stops fitting in one small entity. It names the few patterns that help, says when to reach for each, and says what we deliberately do not use ([ADR 0016](decisions/0016-practical-ddd-patterns.md)). The folder layout does not change: the rules below live in `internal/<m>/domain`, and the use cases that call them in `internal/<m>/service` ([ADR 0017](decisions/0017-domain-and-service-packages.md)).
 
 ## The words, and where they already are
 
 | DDD word | In this template |
 | --- | --- |
 | Bounded context | A feature (`internal/<m>`). Features talk through events and ports, never by sharing code ([playbook](architecture.md#features-working-together)). |
-| Entity / aggregate root | A struct with `ID` and `Version` and its rules as methods (`note.go`). |
+| Entity / aggregate root | A struct with `ID` and `Version` and its rules as methods (`domain/note.go`). |
 | Aggregate | What one `Repository.Update` locks and saves in a single transaction. |
 | Domain event | A versioned payload in `events/`, saved with the change through the outbox. |
-| Repository | The `Repository` interface in `repository.go`, implemented in `postgres/`. |
+| Repository | The `Repository` interface in `domain/repository.go`, implemented in `postgres/`. |
 | Anti-corruption layer | A port in `ports.go` plus an adapter (`internal/integrations/<p>` or `internal/bootstrap/adapters.go`). |
 | Ubiquitous language | The "Language" section of the feature README. |
 
 ## Value objects
 
-**Use one as soon as a plain `string` or `int` carries a rule**: money, a quantity, a status that can only move forward, an email address. It is immutable, compared by value, and cannot exist in an invalid state. One file at the feature root; it does no I/O.
+**Use one as soon as a plain `string` or `int` carries a rule**: money, a quantity, a status that can only move forward, an email address. It is immutable, compared by value, and cannot exist in an invalid state. One file in `domain/`; it does no I/O.
 
 ```go
-// internal/billing/money.go
-package billing
+// internal/billing/domain/money.go
+package domain
 
 import "example.com/go-backend/internal/platform/errs"
 
@@ -54,15 +54,15 @@ The repository stores `cents` and `currency` as two columns and rebuilds the val
 
 An order and its lines are one aggregate: they must be consistent together, so they change together. Rules:
 
-- The root keeps its **child collection unexported**. Nothing outside the root can reach in and set `o.lines[0].qty`; the architecture test also rejects writes to an entity's (or its children's) exported fields outside the entity file.
+- The aggregate root keeps its **child collection unexported**. Nothing outside `domain` can reach in and set `o.lines[0].qty`; the architecture test also rejects writes to an entity's (or its children's) exported fields outside the entity file.
 - Children change only through methods on the root, which enforce the aggregate's rules (a closed order takes no new lines).
 - One `Repository.Update` covers one aggregate per transaction. The lines are saved in `postgres/` in the same transaction as the order.
 - Other aggregates are referenced **by id**, never by holding the other struct.
 - `postgres/mapping.go` rebuilds the aggregate from rows with a `Load` function that lives in the entity file (so it can set the unexported fields) and is mechanical: no validation, rows are trusted.
 
 ```go
-// internal/orders/order.go
-package orders
+// internal/orders/domain/order.go
+package domain
 
 type Order struct {
 	ID      ids.ID
@@ -101,23 +101,23 @@ If two things need to change in one transaction but are different aggregates, as
 
 ## Domain services
 
-**Use one for a rule that spans two entities of the same feature** and belongs to neither. It is a plain function in a root file, pure: values in, value out, no I/O, no clock.
+**Use one for a rule that spans two entities of the same feature** and belongs to neither. It is a plain function in `domain/`, pure: values in, value out, no I/O, no clock.
 
 ```go
-// internal/orders/shipping.go
+// internal/orders/domain/shipping.go
 // ShippingFee depends on the order's lines and the destination zone, so it is
 // neither an Order method nor a Zone method.
 func ShippingFee(o *Order, z Zone) Money { /* pure arithmetic */ }
 ```
 
-If it needs the database or another feature, it is not a domain service: it is a use case with a port.
+If it needs the database or another feature, it is not a domain service: it is a use case in `service/` with a port.
 
 ## Policies
 
 **Use one when a rule varies by plan, tenant or country.** Define a small interface next to the entity and pass an implementation into the entity method, so the rule is still decided in the entity and still testable without a database.
 
 ```go
-// internal/orders/discount.go
+// internal/orders/domain/discount.go
 type DiscountPolicy interface{ DiscountFor(o *Order) Money }
 
 func (o *Order) ApplyDiscount(p DiscountPolicy) (Money, error) { /* uses p, enforces limits */ }

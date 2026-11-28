@@ -24,7 +24,7 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 ## Golden rules
 
 1. **Spec first.** Change `api/` or `*.sql`, then regenerate (`make gen`), then fix the compile errors. Never edit `internal/gen/**` (a hook blocks it).
-2. **One feature shape:** business code at the feature root `internal/<m>` (entity and its rules, errors, the `Repository` interface, `Service`, one file per use case, ports), plumbing in `<m>/postgres` (Postgres) and `<m>/httpapi` (HTTP), the public event contract in `<m>/events`, and optionally `<m>/worker` (job workers and event subscribers that call the `Service`). Dependencies point inward; `internal/archtest` fails the build on a wrong import and says how to fix it. Where do I write what: rule = entity method, steps = use-case file at the feature root, SQL = `postgres/`, JSON/HTTP = `httpapi/` (table in `docs/architecture.md`). When a feature needs another, follow "Features working together" there; for complex logic see `docs/modelling.md`.
+2. **One feature shape:** every feature is a folder of sub-packages under `internal/<m>`: `domain` (entity and its rules, errors, the `Repository` interface; pure), `service` (the `Service` and one file per use case, ports), `postgres` (Postgres), `httpapi` (HTTP), `events` (public event contract), and optionally `worker` (job workers and event subscribers that call the `Service`). Dependencies point inward; `internal/archtest` fails the build on a wrong import and says how to fix it. Where do I write what: rule = entity method in `domain/`, steps = use-case file in `service/`, SQL = `postgres/`, JSON/HTTP = `httpapi/` (table in `docs/architecture.md`). When a feature needs another, follow "Features working together" there; for complex logic see `docs/modelling.md`.
 3. **Writes go through `Repository.Update` / `Repository.Create`** so locking, saving and event publishing cannot be forgotten; the use case returns the events it caused. `InTx` / `pg.InTx` only when one transaction spans several writes.
 4. **Side effects (email, third-party calls) are jobs or events, never inline** and never inside a transaction closure. Job args are ids only (exceptions: event envelopes, queued email; ADR 0009). Event subscribers and job workers must be idempotent.
 5. **Business rules live in entity methods**, not in `httpapi/`, SQL or use cases. Use cases orchestrate; they do not decide.
@@ -36,7 +36,7 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 
 - Packages: short, lowercase, no `util`/`common`/`helpers`/`models`; no stutter (`notes.Note`, not `notes.NoteModel`; the one accepted exception is `service.Service`, ADR 0011 and 0017). No `Cmd`/`Query`/`View` names: this is not CQRS (use `<Verb>Input`).
 - `internal/platform` stays small and feature-free; a new platform package needs a short ADR.
-- Interfaces belong to the consumer, are small, and exist only for third parties or cross-feature reads. Accept interfaces, return concrete types.
+- Interfaces belong to the consumer, are small, and exist only for third parties or cross-feature reads (the one exception is the feature's `Repository`, declared in `domain`, ADR 0017). Accept interfaces, return concrete types.
 - `ctx` is the first parameter and is never stored in a struct.
 - Time comes from `clock.Clock`; IDs from `ids.New()`; logging is `log/slog` with `*Context` methods and snake_case keys. Never log secrets.
 - No globals, no `init()`, no goroutines outside `internal/platform`, no DI framework.

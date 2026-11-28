@@ -42,4 +42,4 @@ With invite-only signup (default) nobody can register until an operator acts. On
 
 - **VM / Docker:** run the image with `--restart unless-stopped`; put a TLS-terminating proxy in front and set `TRUSTED_PROXY_HEADER`.
 - **PaaS (Fly, Railway, Render, …):** use the migrate command as the release/pre-deploy command; one small always-on instance is enough.
-- **Cloud Run / scale-to-zero:** background workers (River) need CPU always allocated and at least one instance; run migrations as a Cloud Run job. A pooler is fine for the API role but not for workers. Run the API and worker roles as separate services and size each with `DB_MAX_CONNS` (see [data.md](data.md#connections)).
+- **Cloud Run / scale-to-zero:** background workers (River) need CPU always allocated and at least one instance; run migrations as a Cloud Run job. A pooler is fine for the API role but not for workers. Run the API and worker roles as separate services and size each with `DB_MAX_CONNS` (see [data.md](data.md#connections)). If `DATABASE_URL` points at a transaction-mode pooler, add `default_query_exec_mode=exec` to it (see the same section).

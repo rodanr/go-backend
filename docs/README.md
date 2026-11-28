@@ -5,11 +5,12 @@ Welcome. These pages explain how the template is put together and how to work in
 ## Start here
 
 1. **[request-walkthrough.md](request-walkthrough.md)**: follow one request from the API spec to the database. If you only read one page, read this.
-2. **[architecture.md](architecture.md)**: the shape of a feature, the "where do I write what" table and how data is written safely.
+2. **[architecture.md](architecture.md)**: the shape of a feature, the "where do I write what" table, how features work together and how data is written safely.
 3. **[adding-a-module.md](adding-a-module.md)**: add a new feature, step by step.
 
 ## Conventions
 
+- **[modelling.md](modelling.md)**: for complex logic: value objects, aggregates with children, domain services and policies.
 - **[api.md](api.md)**: versioning, errors, pagination and other HTTP rules.
 - **[data.md](data.md)**: how the database is designed and used.
 - **[testing.md](testing.md)**: how to test, and which check catches which mistake.

@@ -21,7 +21,7 @@ Business code lives here: the entity and its rules, errors, the `Repository` int
 - Permission rules ("only the owner may archive") are entity methods taking the actor, never SQL or `httpapi` code.
 - Error codes (`errors.go`) are `"<feature>.<reason>"` constants (for example `notes.archived`); document each in `docs/api.md`. Never rename a published code.
 - The entity tests are pure table-driven tests (package `<m>_test`, no Docker, `t.Parallel()`).
-- Patterns for complex logic (value objects, aggregates with children, policies) are described in ADR 0016.
+- Patterns for complex logic (value objects, aggregates with children with unexported child collections, domain services, policies): `docs/modelling.md` (ADR 0016).
 
 ## Service and use cases
 

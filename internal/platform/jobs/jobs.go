@@ -189,7 +189,12 @@ func (r *Runner) Service() lifecycle.Service {
 	return lifecycle.Service{
 		Name: "jobs",
 		Start: func(ctx context.Context) error {
-			if err := r.rc.Start(ctx); err != nil {
+			// River cancels every running job when the context passed to Start is
+			// cancelled (River v0.51: an abrupt stop, same as StopAndCancel). ctx is
+			// the process signal context, so passing it directly would kill jobs the
+			// moment SIGTERM arrives and make the graceful Stop below pointless.
+			// Detach it: jobs finish during Stop, within the shutdown grace period.
+			if err := r.rc.Start(context.WithoutCancel(ctx)); err != nil {
 				return fmt.Errorf("start job runner: %w", err)
 			}
 			<-ctx.Done()

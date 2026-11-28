@@ -60,7 +60,7 @@ Define args (ids only) with a stable `Kind()`, implement `jobs.Worker[Args]`, re
 
 ### Upgrading River
 
-River's SQL is vendored (`migrations/00005_river.sql`). To upgrade: bump the `river` modules, run `river migrate-get --version <N>[,<M>] --up --line main` for only the new versions, put the output in a NEW goose migration (never edit 00005), append `INSERT INTO river_migration (line, version)` rows for those versions, run `make db-update`, and run the full test suite. Renovate labels River bumps `needs-migration-review` and never auto-merges them.
+River's SQL is vendored (`migrations/00005_river.sql`). To upgrade: bump the `river` modules, run `river migrate-get --version <N>[,<M>] --up --line main` for only the new versions, put the output in a NEW goose migration (never edit 00005), append `INSERT INTO river_migration (line, version)` rows for those versions, run `make db-update`, and run the full test suite. Also re-check the `Start`/`Stop` context semantics (see `internal/platform/jobs`): the shutdown test fails if River starts cancelling running jobs on a different signal. Renovate labels River bumps `needs-migration-review` and never auto-merges them.
 
 ### Sending email through a provider
 

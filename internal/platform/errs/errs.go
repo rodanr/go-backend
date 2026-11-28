@@ -33,6 +33,8 @@ const (
 	KindRateLimited
 	// KindUnavailable means a dependency is temporarily unavailable.
 	KindUnavailable
+	// KindTimeout means the request ran out of time before it could finish.
+	KindTimeout
 )
 
 func (k Kind) String() string {
@@ -53,6 +55,8 @@ func (k Kind) String() string {
 		return "rate_limited"
 	case KindUnavailable:
 		return "unavailable"
+	case KindTimeout:
+		return "timeout"
 	default:
 		return "internal"
 	}

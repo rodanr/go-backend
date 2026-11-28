@@ -1,7 +1,9 @@
 package httpx
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -51,6 +53,8 @@ func StatusFor(k errs.Kind) int {
 		return http.StatusTooManyRequests
 	case errs.KindUnavailable:
 		return http.StatusServiceUnavailable
+	case errs.KindTimeout:
+		return http.StatusGatewayTimeout
 	default:
 		return http.StatusInternalServerError
 	}
@@ -60,7 +64,13 @@ func StatusFor(k errs.Kind) int {
 // their cause and answered with a generic body so internals never leak.
 func (r *Responder) Error(w http.ResponseWriter, req *http.Request, err error) {
 	e, ok := errs.As(err)
-	if !ok {
+	switch {
+	case ok:
+	case errors.Is(err, context.DeadlineExceeded):
+		// The request deadline (httpx.Timeout) expired somewhere below, wrapped
+		// by whichever layer noticed it first.
+		e = errs.Wrap(errs.ErrTimeout, err)
+	default:
 		e = errs.Wrap(errs.ErrInternal, err)
 	}
 

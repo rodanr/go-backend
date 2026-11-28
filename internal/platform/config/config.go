@@ -50,6 +50,9 @@ type Config struct {
 	HTTPAddr      string        `env:"HTTP_ADDR" envDefault:":8080"`
 	LogLevel      string        `env:"LOG_LEVEL" envDefault:"info"`
 	ShutdownGrace time.Duration `env:"SHUTDOWN_GRACE" envDefault:"25s"`
+	// RequestTimeout bounds how long one API request may run. It must stay below
+	// the 60s server write timeout, or the connection is cut before the 504.
+	RequestTimeout time.Duration `env:"REQUEST_TIMEOUT" envDefault:"15s"`
 	// DrainDelay is how long the instance keeps serving after turning unready,
 	// so load balancers stop routing to it before the listener closes.
 	DrainDelay time.Duration `env:"DRAIN_DELAY" envDefault:"3s"`
@@ -152,6 +155,9 @@ func (c Config) Validate() error {
 	if c.ShutdownGrace <= 0 {
 		errs = append(errs, errors.New("SHUTDOWN_GRACE must be positive"))
 	}
+	if c.RequestTimeout <= 0 || c.RequestTimeout >= 60*time.Second {
+		errs = append(errs, errors.New("REQUEST_TIMEOUT must be between 0 and the 60s server write timeout"))
+	}
 	if c.JobWorkers < 1 {
 		errs = append(errs, errors.New("JOB_WORKERS must be at least 1"))
 	}
@@ -217,6 +223,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("http_addr", c.HTTPAddr),
 		slog.String("log_level", c.LogLevel),
 		slog.Duration("shutdown_grace", c.ShutdownGrace),
+		slog.Duration("request_timeout", c.RequestTimeout),
 		slog.Duration("drain_delay", c.DrainDelay),
 		slog.String("database_url", redactURL(c.DatabaseURL)),
 		slog.String("database_direct_url", redactURL(c.DatabaseDirectURL)),

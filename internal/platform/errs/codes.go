@@ -14,6 +14,7 @@ const (
 	CodeVersionMismatch  = "resource.version_mismatch"
 	CodeRateLimited      = "request.rate_limited"
 	CodeUnavailable      = "service.unavailable"
+	CodeTimeout          = "request.timeout"
 	CodeBodyTooLarge     = "request.body_too_large"
 	CodeMethodNotAllowed = "request.method_not_allowed"
 )
@@ -28,4 +29,5 @@ var (
 	ErrVersionMismatch = New(KindPrecondition, CodeVersionMismatch, "resource was modified by someone else")
 	ErrRateLimited     = New(KindRateLimited, CodeRateLimited, "too many requests")
 	ErrUnavailable     = New(KindUnavailable, CodeUnavailable, "service temporarily unavailable")
+	ErrTimeout         = New(KindTimeout, CodeTimeout, "the request took too long")
 )

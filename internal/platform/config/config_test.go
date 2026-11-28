@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"example.com/go-backend/internal/platform/config"
 )
@@ -157,5 +158,27 @@ func TestPoolSizeComesFromDBMaxConnsOnly(t *testing.T) {
 				t.Fatalf("want a pool_max_conns error for %s, got %v", name, err)
 			}
 		})
+	}
+}
+
+func TestRequestTimeout(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := config.LoadFrom(map[string]string{"DATABASE_URL": dbURL})
+	if err != nil {
+		t.Fatalf("LoadFrom: %v", err)
+	}
+	if cfg.RequestTimeout != 15*time.Second {
+		t.Fatalf("REQUEST_TIMEOUT default = %v, want 15s", cfg.RequestTimeout)
+	}
+
+	for value, wantErr := range map[string]bool{"1s": false, "59s": false, "0s": true, "-1s": true, "60s": true, "2m": true} {
+		_, err := config.LoadFrom(map[string]string{"DATABASE_URL": dbURL, "REQUEST_TIMEOUT": value})
+		if (err != nil) != wantErr {
+			t.Errorf("REQUEST_TIMEOUT=%s: error = %v, want error: %v", value, err, wantErr)
+		}
+		if err != nil && !strings.Contains(err.Error(), "REQUEST_TIMEOUT must be between 0 and the 60s server write timeout") {
+			t.Errorf("REQUEST_TIMEOUT=%s: unhelpful error %v", value, err)
+		}
 	}
 }

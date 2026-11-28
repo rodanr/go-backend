@@ -207,6 +207,7 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	mux := http.NewServeMux()
 	hh.Register(mux)
 	mux.Handle("/v1/", httpx.Chain(apiMux,
+		httpx.Timeout(cfg.RequestTimeout), // outermost: bounds every step below, including the database calls
 		// Cheapest check first: throttle credential endpoints per client IP.
 		httpx.OnPrefix("/v1/auth/", httpx.RateLimit(limiter, "auth", cfg.AuthRateLimit, time.Minute, cfg.TrustedProxyHeader, resp)),
 		authctx.Middleware(), // installs the principal holder before validation and authentication

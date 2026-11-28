@@ -108,6 +108,8 @@ func TestResponderMapsKindsToStatus(t *testing.T) {
 		{"conflict", errs.ErrConflict, http.StatusConflict, errs.CodeConflict},
 		{"rate limited", errs.ErrRateLimited, http.StatusTooManyRequests, errs.CodeRateLimited},
 		{"unavailable", errs.ErrUnavailable, http.StatusServiceUnavailable, errs.CodeUnavailable},
+		{"timeout", errs.ErrTimeout, http.StatusGatewayTimeout, errs.CodeTimeout},
+		{"a deadline error from any layer is a timeout", errors.Join(errors.New("query notes"), context.DeadlineExceeded), http.StatusGatewayTimeout, errs.CodeTimeout},
 		{"invalid", errs.Invalid("notes.title_empty", "title is required"), http.StatusUnprocessableEntity, "notes.title_empty"},
 		{"unknown error is internal", errors.New("db exploded"), http.StatusInternalServerError, errs.CodeInternal},
 	}
@@ -458,5 +460,44 @@ func TestRateLimitFailsClosedWhenTheLimiterCannotDecide(t *testing.T) {
 
 	if rec.Code != http.StatusServiceUnavailable || reached {
 		t.Fatalf("status=%d reached=%v: a credential endpoint must not run unthrottled", rec.Code, reached)
+	}
+}
+
+func TestTimeoutSetsADeadlineWithoutWritingAResponse(t *testing.T) {
+	t.Parallel()
+
+	var deadline time.Time
+	var ok bool
+	h := httpx.Timeout(2 * time.Second)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		deadline, ok = r.Context().Deadline()
+	}))
+
+	rec := httptest.NewRecorder()
+	start := time.Now()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
+
+	if !ok || deadline.Before(start) || deadline.After(start.Add(3*time.Second)) {
+		t.Fatalf("deadline = %v (set %v), want about 2s from %v", deadline, ok, start)
+	}
+	if rec.Body.Len() != 0 {
+		t.Fatalf("Timeout must only set a deadline, it wrote %q", rec.Body.String())
+	}
+}
+
+func TestTimeoutKeepsAnEarlierDeadline(t *testing.T) {
+	t.Parallel()
+
+	parent, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	want, _ := parent.Deadline()
+
+	var got time.Time
+	h := httpx.Timeout(time.Minute)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		got, _ = r.Context().Deadline()
+	}))
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(parent, http.MethodGet, "/", nil))
+
+	if !got.Equal(want) {
+		t.Fatalf("deadline = %v, want the caller's earlier %v", got, want)
 	}
 }

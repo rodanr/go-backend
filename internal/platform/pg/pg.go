@@ -138,3 +138,28 @@ func sleep(ctx context.Context, d time.Duration) error {
 		return nil
 	}
 }
+
+// Runner runs a function in the caller's transaction when one was joined with
+// WithTx, and otherwise in a new deadlock-retried transaction (InTx). Every
+// repository needs exactly this choice, so it lives here once instead of being
+// copied into each feature.
+type Runner struct {
+	begin Beginner
+	tx    pgx.Tx
+}
+
+// NewRunner returns a Runner that starts its own transactions on b.
+func NewRunner(b Beginner) Runner { return Runner{begin: b} }
+
+// WithTx returns a Runner that runs inside tx. The caller owns commit and
+// rollback of tx.
+func (r Runner) WithTx(tx pgx.Tx) Runner { return Runner{tx: tx} }
+
+// InTx runs fn in the joined transaction, or in a new one (see InTx for the
+// retry rules: fn must be safe to run again).
+func (r Runner) InTx(ctx context.Context, fn func(pgx.Tx) error) error {
+	if r.tx != nil {
+		return fn(r.tx)
+	}
+	return InTx(ctx, r.begin, fn)
+}

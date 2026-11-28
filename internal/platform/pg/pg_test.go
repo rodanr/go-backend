@@ -149,3 +149,59 @@ func TestConstraintClassification(t *testing.T) {
 		t.Fatal("plain error is not a unique violation")
 	}
 }
+
+func TestRunnerStartsItsOwnTransaction(t *testing.T) {
+	t.Parallel()
+
+	db := &fakeDB{}
+	if err := pg.NewRunner(db).InTx(context.Background(), func(pgx.Tx) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if len(db.txs) != 1 || !db.txs[0].committed {
+		t.Fatalf("expected one committed tx: %+v", db.txs)
+	}
+
+	db = &fakeDB{}
+	err := pg.NewRunner(db).InTx(context.Background(), func(pgx.Tx) error { return errBoom })
+	if !errors.Is(err, errBoom) || db.txs[0].committed || !db.txs[0].rolledBack {
+		t.Fatalf("a failing fn must roll back: err=%v tx=%+v", err, db.txs[0])
+	}
+}
+
+func TestRunnerJoinsTheCallersTransactionWithoutCommitting(t *testing.T) {
+	t.Parallel()
+
+	db := &fakeDB{}
+	caller := &fakeTx{}
+	var got pgx.Tx
+	err := pg.NewRunner(db).WithTx(caller).InTx(context.Background(), func(tx pgx.Tx) error {
+		got = tx
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != pgx.Tx(caller) {
+		t.Fatal("fn must run on the caller's transaction")
+	}
+	if len(db.txs) != 0 || caller.committed || caller.rolledBack {
+		t.Fatalf("a joined transaction belongs to the caller: began=%d committed=%v rolledBack=%v", len(db.txs), caller.committed, caller.rolledBack)
+	}
+}
+
+func TestRunnerRetriesDeadlocksLikeInTx(t *testing.T) {
+	t.Parallel()
+
+	db := &fakeDB{}
+	calls := 0
+	err := pg.NewRunner(db).InTx(context.Background(), func(pgx.Tx) error {
+		calls++
+		if calls < 2 {
+			return deadlock()
+		}
+		return nil
+	})
+	if err != nil || calls != 2 || len(db.txs) != 2 {
+		t.Fatalf("err=%v calls=%d txs=%d, want success after one retry with a fresh tx", err, calls, len(db.txs))
+	}
+}

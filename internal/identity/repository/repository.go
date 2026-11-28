@@ -34,8 +34,7 @@ type DB interface {
 // Repository reads and writes accounts, sessions, tokens and invites.
 type Repository struct {
 	q      pg.Querier
-	begin  pg.Beginner // nil when joined to a transaction
-	tx     pgx.Tx      // set when joined to a transaction
+	run    pg.Runner
 	events events.Publisher
 }
 
@@ -43,21 +42,18 @@ var _ domain.Repository = (*Repository)(nil)
 
 // New returns a Repository over the pool.
 func New(db DB, publisher events.Publisher) *Repository {
-	return &Repository{q: db, begin: db, events: publisher}
+	return &Repository{q: db, run: pg.NewRunner(db), events: publisher}
 }
 
 // WithTx returns a Repository that joins the caller's transaction.
 func (r *Repository) WithTx(tx pgx.Tx) *Repository {
-	return &Repository{q: tx, tx: tx, events: r.events}
+	return &Repository{q: tx, run: r.run.WithTx(tx), events: r.events}
 }
 
 func (r *Repository) queries() *identitydb.Queries { return identitydb.New(r.q) }
 
 func (r *Repository) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
-	if r.tx != nil {
-		return fn(r.tx)
-	}
-	return pg.InTx(ctx, r.begin, fn)
+	return r.run.InTx(ctx, fn)
 }
 
 // InTx runs fn with a Repository joined to one transaction, so several

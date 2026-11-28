@@ -11,7 +11,7 @@ import (
 	"example.com/go-backend/internal/platform/jobs"
 )
 
-// Registry maps event (type, version) pairs to subscribers. Modules add their
+// Registry maps event (type, version) pairs to subscribers. Features add their
 // subscribers at startup, before the job runner is built; an event nobody
 // subscribes to costs nothing.
 type Registry struct {
@@ -36,8 +36,8 @@ func NewRegistry() *Registry { return &Registry{subs: map[key][]subscriber{}} }
 // the subscriber (unique per event) and is stored with each delivery job, so it
 // must stay stable. payload is the decoded body of the event.
 //
-// Handlers must be idempotent: delivery is at least once. Cross-module reactions
-// subscribe to the producing module's public events package.
+// Handlers must be idempotent: delivery is at least once. Cross-feature reactions
+// subscribe to the producing feature's public events package.
 func Subscribe[T any](r *Registry, name, eventType string, version int, handler func(ctx context.Context, env Envelope, payload T) error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -120,7 +120,7 @@ func (w deliverWorker) Work(ctx context.Context, args DeliverArgs) error {
 	return s.handle(ctx, args.Envelope)
 }
 
-// RegisterWorker registers the delivery worker. Call it once, after modules have
+// RegisterWorker registers the delivery worker. Call it once, after features have
 // registered their subscribers.
 func RegisterWorker(jr *jobs.Registry, reg *Registry) {
 	jobs.Register[DeliverArgs](jr, deliverWorker{reg: reg})

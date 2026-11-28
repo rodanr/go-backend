@@ -2,7 +2,7 @@
 // template's one example integration: a client with explicit timeouts, TLS
 // handling, header-injection defence and a Fake for tests, implementing the port
 // declared by the code that uses it (platform/mail.Sender). It imports no business
-// module.
+// feature.
 package smtp
 
 import (

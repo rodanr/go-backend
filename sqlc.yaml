@@ -1,6 +1,6 @@
-# One entry per module; `go run ./tools/newmodule` appends new ones.
+# One entry per module; `go run ./tools/newfeature` appends new ones.
 # Schema comes from the migrations; queries live next to the Store that uses them.
-# Generated code goes to internal/gen/db/<module> and is committed, never edited.
+# Generated code goes to internal/gen/db/<feature> and is committed, never edited.
 version: "2"
 sql:
   - name: notes

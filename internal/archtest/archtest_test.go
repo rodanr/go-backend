@@ -237,7 +237,7 @@ func TestMissingRepositoryInterfaceIsReported(t *testing.T) {
 func TestEntityFieldWritesOutsideTheEntityAreRejected(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	// A real (tiny) module: the check resolves types, so the fixture must compile.
+	// A real (tiny) feature: the check resolves types, so the fixture must compile.
 	write(t, root, "go.mod", "module example.com/x\n\ngo 1.22\n")
 	// The entity and a child declared in the entity file; both are protected.
 	write(t, root, "internal/projects/domain/project.go", "package domain\n\ntype Line struct{ Qty int }\n\ntype Project struct {\n\tID string\n\tName string\n\tVersion int\n\tLines []Line\n}\n\nfunc (p *Project) Rename(n string) { p.Name = n }\nfunc (p *Project) SetQty(q int) { p.Lines[0].Qty = q }\n")

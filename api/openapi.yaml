@@ -13,7 +13,7 @@ tags:
   - name: account
     description: The authenticated account.
   - name: notes
-    description: Personal notes (reference module).
+    description: Personal notes (reference feature).
 paths:
   /v1/auth/signup:
     $ref: paths/identity.yaml#/signup
@@ -46,4 +46,4 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
-      description: Access token from the identity module.
+      description: Access token from the identity feature.

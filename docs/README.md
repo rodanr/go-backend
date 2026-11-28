@@ -6,7 +6,7 @@ Welcome. These pages explain how the template is put together and how to work in
 
 1. **[request-walkthrough.md](request-walkthrough.md)**: follow one request from the API spec to the database. If you only read one page, read this.
 2. **[architecture.md](architecture.md)**: the shape of a feature, the "where do I write what" table, how features work together and how data is written safely.
-3. **[adding-a-module.md](adding-a-module.md)**: add a new feature, step by step.
+3. **[adding-a-feature.md](adding-a-feature.md)**: add a new feature, step by step.
 
 ## Conventions
 

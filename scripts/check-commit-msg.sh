@@ -17,7 +17,7 @@ if ! printf '%s' "$subject" | grep -Eq "$pattern"; then
 Commit message must follow Conventional Commits:
   <type>(<scope>): <subject>
   types: feat fix docs style refactor perf test build ci chore revert
-  scope: optional, usually the module (identity, notes) or area (platform, ci)
+  scope: optional, usually the feature (identity, notes) or area (platform, ci)
   example: feat(notes): add archive endpoint
 Got: $subject
 MSG

@@ -94,7 +94,7 @@ New here? Read [`docs/README.md`](docs/README.md) for a reading order, then [`do
 | `make test` | The full suite against a real Postgres, with the race detector |
 | `make check` | Everything CI runs: format, vet, lint, tests, vulnerability scan, tidy |
 | `make gen` / `make gen-check` | Regenerate code from `api/` and SQL / fail if generated code is stale |
-| `make module name=projects singular=project` | Scaffold a new feature (a preview; add `apply=1` to write it) |
+| `make feature name=projects singular=project` | Scaffold a new feature (a preview; add `apply=1` to write it) |
 | `make migration name=add_x` | Create a new database migration |
 | `make db-check` | Prove migrations and queries on a fresh Postgres 18 |
 | `make build` / `make image` | Build the binary / a small container image (about 23 MB, non-root) |
@@ -115,7 +115,7 @@ internal/archtest/   tests that enforce the architecture
 internal/testutil/   a fresh, migrated Postgres database for each test
 migrations/          database migrations (SQL, only ever added, never edited)
 tools/rename/        turns this template into your project
-tools/newmodule/     scaffolds a new feature from the notes example
+tools/newfeature/     scaffolds a new feature from the notes example
 docs/                guides, decisions and operations notes
 .claude/             rules, hooks and skills for Claude Code
 ```

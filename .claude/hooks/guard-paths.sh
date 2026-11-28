@@ -11,7 +11,7 @@ rel="${file#"$root"/}"
 
 case "$rel" in
   internal/gen/*|api/bundled.yaml)
-    echo "Generated file: do not edit it. Change api/*.yaml or the module's *.sql, then run 'make gen'." >&2
+    echo "Generated file: do not edit it. Change api/*.yaml or the feature's *.sql, then run 'make gen'." >&2
     exit 2 ;;
   migrations/*.sql)
     if git -C "$root" cat-file -e "HEAD:$rel" 2>/dev/null; then

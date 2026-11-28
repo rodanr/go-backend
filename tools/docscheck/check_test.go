@@ -86,8 +86,8 @@ func TestBadCases(t *testing.T) {
 			want:  "docs/a.md:1: path internal/notes/repository/repository.go does not exist",
 		},
 		"unknown make target": {
-			files: map[string]string{"Makefile": makefile, "docs/a.md": "Run `make module-check`.\n"},
-			want:  "docs/a.md:1: make target module-check is not in the Makefile",
+			files: map[string]string{"Makefile": makefile, "docs/a.md": "Run `make no-such-target`.\n"},
+			want:  "docs/a.md:1: make target no-such-target is not in the Makefile",
 		},
 		"rule glob matches nothing": {
 			files: map[string]string{"Makefile": makefile, ".claude/rules/r.md": "---\npaths:\n  - \"internal/*/domain/**\"\n---\n"},

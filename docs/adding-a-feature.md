@@ -1,19 +1,19 @@
-# Adding a feature (module)
+# Adding a feature
 
 Every feature follows the shape of `internal/notes`, the reference implementation: business code at the feature root (entity, use cases, the `Repository` interface), plumbing in `postgres/` and `httpapi/` ([ADR 0015](decisions/0015-business-code-at-feature-root.md)). It is small and shows every convention, so read it first. [request-walkthrough.md](request-walkthrough.md) follows one request through it.
 
 The quickest way to start is the scaffolder:
 
 ```sh
-make module name=projects singular=project           # preview what it would write
-make module name=projects singular=project apply=1  # write it
+make feature name=projects singular=project           # preview what it would write
+make feature name=projects singular=project apply=1  # write it
 ```
 
 It copies the `notes` example under your names and writes the files, a migration, the sqlc entry and the OpenAPI paths. It then prints the few lines you add to `internal/bootstrap`. A test keeps its templates identical to `internal/notes`, and `make scaffold-smoke` proves in CI that a freshly scaffolded feature builds and passes.
 
 ## Steps
 
-0. **Scaffold** (optional but recommended): `make module name=<plural> singular=<singular>` then `apply=1`. The result is the notes example renamed: edit the migration, spec, entity, queries and tests so they describe your resource.
+0. **Scaffold** (optional but recommended): `make feature name=<plural> singular=<singular>` then `apply=1`. The result is the notes example renamed: edit the migration, spec, entity, queries and tests so they describe your resource.
 1. **Plan** the entity, its invariants, its use cases, the events it causes and the endpoints. Write the plan down before code (agents: use plan mode).
 2. **Contract**: add `api/paths/<m>.yaml` and schemas, reference them from `api/openapi.yaml`, one tag per feature, `operationId` as `VerbNoun`. Run `make gen`; the generated interface now lists the operations you must implement.
 3. **Migration**: `make migration name=<m>_init` (feature first in the name). Named constraints, an index per foreign key, `version bigint`, a `COMMENT ON TABLE`. Run `make db-update` to refresh `db/schema.sql`.

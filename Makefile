@@ -72,7 +72,7 @@ image: ## Build the container image
 
 ##@ Code generation
 .PHONY: gen gen-check
-gen: ## Regenerate code from api/*.yaml and module SQL (never edit internal/gen by hand)
+gen: ## Regenerate code from api/*.yaml and feature SQL (never edit internal/gen by hand)
 	npx --yes @redocly/cli@$(REDOCLY_VERSION) bundle api/openapi.yaml --config api/redocly.yaml -o api/bundled.yaml
 	$(TOOL) oapi-codegen -config api/codegen/server.yaml api/bundled.yaml
 	$(TOOL) oapi-codegen -config api/codegen/client.yaml api/bundled.yaml
@@ -133,15 +133,15 @@ check: fmt-check vet gen-check lint test db-check vuln tidy-check docs-check ## 
 	@echo "All checks passed."
 
 ##@ Template
-.PHONY: module newmodule-sync scaffold-smoke rename
-module: ## Scaffold a module: make module name=projects singular=project [apply=1]
-	@test -n "$(name)" -a -n "$(singular)" || (echo "usage: make module name=<plural> singular=<singular> [apply=1]"; exit 1)
-	$(GO) run ./tools/newmodule --name $(name) --singular $(singular) $(if $(apply),--apply,)
+.PHONY: feature newfeature-sync scaffold-smoke rename
+feature: ## Scaffold a feature: make feature name=projects singular=project [apply=1]
+	@test -n "$(name)" -a -n "$(singular)" || (echo "usage: make feature name=<plural> singular=<singular> [apply=1]"; exit 1)
+	$(GO) run ./tools/newfeature --name $(name) --singular $(singular) $(if $(apply),--apply,)
 
-newmodule-sync: ## Refresh the scaffold templates after changing internal/notes
-	$(GO) run ./tools/newmodule sync
+newfeature-sync: ## Refresh the scaffold templates after changing internal/notes
+	$(GO) run ./tools/newfeature sync
 
-scaffold-smoke: ## Scaffold, wire, generate, build and test a new module in a scratch copy (needs Docker)
+scaffold-smoke: ## Scaffold, wire, generate, build and test a new feature in a scratch copy (needs Docker)
 	@scripts/scaffold-smoke.sh
 
 rename: ## Rename the project: make rename name=acme-api module=github.com/me/acme-api [apply=1]

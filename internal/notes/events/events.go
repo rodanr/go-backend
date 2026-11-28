@@ -1,6 +1,6 @@
-// Package events is the public, versioned event contract of the notes module.
+// Package events is the public, versioned event contract of the notes feature.
 //
-// Other modules may import this package (and nothing else of notes) to react
+// Other features may import this package (and nothing else of notes) to react
 // to notes events. It depends only on the standard library and platform/ids,
 // so it can be imported anywhere without creating cycles. A breaking change to
 // a payload publishes a new version (NoteCreatedV2) next to the old one.

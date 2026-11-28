@@ -14,7 +14,7 @@ import (
 	"example.com/go-backend/internal/platform/ratelimit"
 )
 
-// Config holds the tunable policy of the module.
+// Config holds the tunable policy of the feature.
 type Config struct {
 	// OpenSignup lets anyone register (their email must then be verified).
 	// When false, registration requires an invitation.

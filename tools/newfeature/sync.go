@@ -8,11 +8,11 @@ import (
 	"strings"
 )
 
-// referenceFiles lists the files of the reference module that become templates.
+// referenceFiles lists the files of the reference feature that become templates.
 // Paths are relative to the project root; "notes" and "note" are replaced by
 // sentinels in both paths and content.
 var referenceFiles = []string{
-	"internal/notes",        // the whole module directory
+	"internal/notes",        // the whole feature directory
 	"api/paths/notes.yaml",  // contract paths
 	"api/schemas/note.yaml", // contract schemas
 	"migrations/00002_notes.sql",
@@ -23,10 +23,10 @@ var toSentinels = strings.NewReplacer(
 	"Note", sentSingularTitle, "note", sentSingular,
 )
 
-// Sync regenerates the embedded templates from the reference module. Run it
-// (`make newmodule-sync`) after changing internal/notes.
+// Sync regenerates the embedded templates from the reference feature. Run it
+// (`make newfeature-sync`) after changing internal/notes.
 func Sync(root string) error {
-	dst := filepath.Join(root, "tools", "newmodule", "templates")
+	dst := filepath.Join(root, "tools", "newfeature", "templates")
 	if err := os.RemoveAll(dst); err != nil {
 		return err
 	}
@@ -34,7 +34,7 @@ func Sync(root string) error {
 		src := filepath.Join(root, filepath.FromSlash(ref))
 		info, err := os.Stat(src)
 		if err != nil {
-			return fmt.Errorf("reference %s: %w (is the notes example module still present?)", ref, err)
+			return fmt.Errorf("reference %s: %w (is the notes example feature still present?)", ref, err)
 		}
 		if !info.IsDir() {
 			if err := copyTemplate(root, dst, src); err != nil {
@@ -61,7 +61,7 @@ func copyTemplate(root, dst, src string) error {
 		return err
 	}
 	rel = filepath.ToSlash(rel)
-	data, err := os.ReadFile(src) //nolint:gosec // reading the project's own reference module
+	data, err := os.ReadFile(src) //nolint:gosec // reading the project's own reference feature
 	if err != nil {
 		return err
 	}

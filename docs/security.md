@@ -10,7 +10,7 @@
 - Least-privilege database roles; the runtime role cannot create or alter objects.
 - Dependency vulnerability scan (govulncheck) and secret scan (Betterleaks) in hooks and CI; `.env` is never committed.
 
-## Implemented in the `identity` module (ADR 0007)
+## Implemented in the `identity` feature (ADR 0007)
 
 - **Passwords:** argon2id (19 MiB, t=2, p=1, PHC format) with a cap on concurrent hashes; weaker stored hashes are upgraded on login. Policy is length (12 to 128 characters), not composition; breached-password checks are an extension.
 - **Tokens:** opaque 256-bit secrets with recognisable prefixes, stored only as SHA-256 hashes. Access tokens live 15 minutes, refresh tokens 30 days. Refresh tokens are single use: presenting a used one revokes the whole session (theft signal). A client that retries a refresh after losing the response is signed out as well, so clients must serialise refreshes, store the new pair before using it, and treat a failed refresh as "sign in again". A short server-side reuse window is possible but weakens theft detection; see the recipe in `docs/extending.md`. Revocation is immediate because every request joins the session.
@@ -41,7 +41,7 @@
 - **Queued email jobs** briefly hold single-use tokens and, for resets, the address (ADR 0009).
 - **Audit log timing.** It is written by an event subscriber, so entries appear moments after the action.
 
-**Before a project stores real users' data, get the auth code externally reviewed.** The module ships with a dedicated test suite, which is not a substitute.
+**Before a project stores real users' data, get the auth code externally reviewed.** The feature ships with a dedicated test suite, which is not a substitute.
 
 ## Webhooks and mail
 

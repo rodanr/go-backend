@@ -16,3 +16,12 @@ internal/(<m>|<plural>|notes|identity|projects)/[A-Za-z_<>]+\.go	feature files l
 <m>/(ports|repository|errors|service)\.go	write <m>/service/ports.go, <m>/domain/repository.go or <m>/domain/errors.go (ADR 0017)
 # Old qualified call sites.
 \b(notes|identity)\.(NewService|NewNote|NewUser)\b	use service.NewService, domain.NewNote or domain.NewUser (ADR 0017)
+
+# --- "module" meant two things; it now means only the Go module -------------
+# A business feature is a "feature". `make rename ... module=<go module path>` keeps the word.
+newmodule	renamed to newfeature (a feature is not a Go module)
+\badd-module\b	renamed to add-feature
+adding-a-module	renamed to adding-a-feature
+\bmake module\b	renamed to make feature
+\b(cross|per)-module\b	say cross-feature or per-feature
+\b(business|reference|identity|notes) modules?\b	say feature (a Go module is only the go.mod path)

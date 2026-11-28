@@ -1,7 +1,7 @@
 // Package events defines the envelope for domain events and the port that
 // publishes them inside the caller's transaction (the transactional outbox).
 //
-// Modules record domain events on their aggregates. The module's Store maps
+// Features record domain events on their aggregates. The feature's repository maps
 // them to public contract types (internal/<m>/events), wraps them in an
 // Envelope and publishes them in the same transaction that saved the aggregate,
 // so a committed change always has its follow-up work and a rolled-back change

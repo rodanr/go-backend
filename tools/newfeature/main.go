@@ -1,11 +1,11 @@
-// Command newmodule scaffolds a business feature with the shape of the reference
+// Command newfeature scaffolds a business feature with the shape of the reference
 // feature (internal/notes): the domain package (entity and Repository interface),
 // the service package (Service and use cases), and its events, postgres and httpapi
 // packages, a README, a migration, sqlc queries, OpenAPI paths and tests.
 //
-//	go run ./tools/newmodule --name projects --singular project          # preview
-//	go run ./tools/newmodule --name projects --singular project --apply  # write
-//	go run ./tools/newmodule sync                                         # refresh templates from internal/notes
+//	go run ./tools/newfeature --name projects --singular project          # preview
+//	go run ./tools/newfeature --name projects --singular project --apply  # write
+//	go run ./tools/newfeature sync                                         # refresh templates from internal/notes
 //
 // It writes the files, appends the sqlc entry and adds the paths and tag to
 // api/openapi.yaml; it then prints the few lines to add to internal/bootstrap,
@@ -32,16 +32,16 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		if err := Sync(*root); err != nil {
-			_, _ = fmt.Fprintln(stderr, "newmodule:", err)
+			_, _ = fmt.Fprintln(stderr, "newfeature:", err)
 			return 1
 		}
 		_, _ = fmt.Fprintln(stdout, "templates refreshed from internal/notes")
 		return 0
 	}
 
-	fs := flag.NewFlagSet("newmodule", flag.ContinueOnError)
+	fs := flag.NewFlagSet("newfeature", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	plural := fs.String("name", "", "module name, plural, lowercase (package and route), e.g. projects")
+	plural := fs.String("name", "", "feature name, plural, lowercase (package and route), e.g. projects")
 	singular := fs.String("singular", "", "singular name (type and operations), e.g. project")
 	root := fs.String("root", ".", "project root")
 	apply := fs.Bool("apply", false, "write the files (default is a preview)")
@@ -51,13 +51,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	names := Names{Plural: *plural, Singular: *singular}
 
 	if err := Scaffold(*root, names, *apply, stdout); err != nil {
-		_, _ = fmt.Fprintln(stderr, "newmodule:", err)
+		_, _ = fmt.Fprintln(stderr, "newfeature:", err)
 		return 1
 	}
 	return 0
 }
 
-// Scaffold renders and (when apply) writes a module under root.
+// Scaffold renders and (when apply) writes a feature under root.
 func Scaffold(root string, n Names, apply bool, out io.Writer) error {
 	if err := n.Validate(); err != nil {
 		return err
@@ -78,14 +78,14 @@ func Scaffold(root string, n Names, apply bool, out io.Writer) error {
 		return err
 	}
 	if len(files) == 0 {
-		return fmt.Errorf("no templates are embedded: run `go run ./tools/newmodule sync` from a checkout that has internal/notes")
+		return fmt.Errorf("no templates are embedded: run `go run ./tools/newfeature sync` from a checkout that has internal/notes")
 	}
 
-	_, _ = fmt.Fprintf(out, "module %s (%s) -> internal/%s, migration %05d\n", n.Plural, n.Singular, n.Plural, number)
+	_, _ = fmt.Fprintf(out, "feature %s (%s) -> internal/%s, migration %05d\n", n.Plural, n.Singular, n.Plural, number)
 	for _, f := range files {
 		_, _ = fmt.Fprintf(out, "  create  %s\n", f.Path)
 	}
-	_, _ = fmt.Fprintln(out, "  edit    sqlc.yaml (append the module's entry)")
+	_, _ = fmt.Fprintln(out, "  edit    sqlc.yaml (append the feature's entry)")
 	_, _ = fmt.Fprintln(out, "  edit    api/openapi.yaml (tag and paths)")
 
 	if !apply {
@@ -168,6 +168,6 @@ Written. Next:
  5. Add an end-to-end test in internal/bootstrap (see e2e_test.go for %[3]s-style tests).
  6. make check
 
-Then rename %[3]s-specific wording and fields to fit your domain. Read docs/adding-a-module.md.
+Then rename %[3]s-specific wording and fields to fit your domain. Read docs/adding-a-feature.md.
 `, p, modulePath, t, title(n.Plural))
 }

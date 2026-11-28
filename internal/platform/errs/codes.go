@@ -2,8 +2,8 @@ package errs
 
 // Stable error codes. Clients may switch on these, so a code is never renamed
 // or reused: add a new one and deprecate the old. Document every code in
-// docs/api.md. Modules add their own codes in their domain package using
-// this naming scheme: "<module>.<reason>".
+// docs/api.md. Features add their own codes in their domain package using
+// this naming scheme: "<feature>.<reason>".
 const (
 	CodeInternal         = "internal"
 	CodeInvalidRequest   = "request.invalid"

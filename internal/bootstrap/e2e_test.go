@@ -100,7 +100,7 @@ var withWorkers = bootstrap.WithJobPollInterval(200 * time.Millisecond)
 
 // newEnvWith starts the real application against a fresh database. alice and bob
 // are created through the admin path and signed in through the real API, so
-// every notes test exercises the real identity module.
+// every notes test exercises the real identity feature.
 func newEnvWith(t *testing.T, extra map[string]string, workers bool, opts ...bootstrap.Option) *env {
 	t.Helper()
 	vars := map[string]string{"DATABASE_URL": "postgres://app:app@localhost:5432/app?sslmode=disable"}

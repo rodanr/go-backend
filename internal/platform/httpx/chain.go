@@ -1,6 +1,6 @@
 // Package httpx is the HTTP edge: middleware, error responses and the helpers
 // that wire generated handlers to net/http. It knows nothing about business
-// modules.
+// features.
 //
 // Middleware are plain func(http.Handler) http.Handler values, one small file
 // each, composed with Chain. There is no framework.

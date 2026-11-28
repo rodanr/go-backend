@@ -1,5 +1,5 @@
 // Package events is the public, versioned event contract of the identity
-// module. Other modules (and the auth audit log) import this package, and
+// feature. Other features (and the auth audit log) import this package, and
 // nothing else of identity, to react to account changes. It depends only on the
 // standard library and platform/ids.
 package events

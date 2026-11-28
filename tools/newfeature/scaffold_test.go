@@ -27,14 +27,14 @@ func projectRoot(t *testing.T) string {
 }
 
 // TestTemplatesMatchTheReferenceModule fails when internal/notes changed without
-// refreshing the templates: that would make new modules differ from the reference.
+// refreshing the templates: that would make new features differ from the reference.
 func TestTemplatesMatchTheReferenceModule(t *testing.T) {
 	root := projectRoot(t)
 	if _, err := os.Stat(filepath.Join(root, "internal", "notes")); err != nil {
-		t.Skip("the notes example module was removed from this project")
+		t.Skip("the notes example feature was removed from this project")
 	}
 
-	// "notes" is reserved for new modules, so Render must refuse it; the
+	// "notes" is reserved for new features, so Render must refuse it; the
 	// comparison renders it through the validation-free helper below.
 	if _, err := Render(Names{Plural: "notes", Singular: "note"}, 2); err == nil {
 		t.Fatal("expected notes to be a reserved name")
@@ -47,17 +47,17 @@ func TestTemplatesMatchTheReferenceModule(t *testing.T) {
 		}
 		want, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.Path)))
 		if err != nil {
-			t.Errorf("template renders %s but the reference module has no such file: %v", f.Path, err)
+			t.Errorf("template renders %s but the reference feature has no such file: %v", f.Path, err)
 			continue
 		}
 		if !bytes.Equal(f.Content, want) {
-			t.Errorf("%s differs from the reference module: run `make newmodule-sync` and commit", f.Path)
+			t.Errorf("%s differs from the reference feature: run `make newfeature-sync` and commit", f.Path)
 		}
 	}
 }
 
 // renderUnvalidated renders without the reserved-name check (used only to compare
-// the templates with the reference module itself).
+// the templates with the reference feature itself).
 func renderUnvalidated(t *testing.T, n Names) []File {
 	t.Helper()
 	saved := reserved["notes"]
@@ -114,7 +114,7 @@ func TestRenderUsesTheNamesEverywhere(t *testing.T) {
 			t.Errorf("%s still contains a sentinel", f.Path)
 		}
 		if strings.Contains(strings.ToLower(f.Path+string(f.Content)), "notes") {
-			t.Errorf("%s still mentions the reference module name", f.Path)
+			t.Errorf("%s still mentions the reference feature name", f.Path)
 		}
 	}
 	for _, want := range []string{
@@ -231,6 +231,6 @@ func TestScaffoldRefusesToOverwriteAnExistingModule(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := Scaffold(tmp, Names{"projects", "project"}, true, &bytes.Buffer{}); err == nil {
-		t.Fatal("an existing module must not be overwritten")
+		t.Fatal("an existing feature must not be overwritten")
 	}
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Proves the module scaffolder end to end in a scratch copy of the project:
-# scaffold a module, wire it into bootstrap, regenerate code, then build it and run
+# Proves the feature scaffolder end to end in a scratch copy of the project:
+# scaffold a feature, wire it into bootstrap, regenerate code, then build it and run
 # its generated tests plus the architecture rules. Needs Docker for the database tests.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -11,7 +11,7 @@ rsync -a --exclude .git --exclude bin --exclude tmp ./ "$work"/
 cd "$work"
 
 echo "==> scaffold"
-go run ./tools/newmodule --name projects --singular project --apply >/dev/null
+go run ./tools/newfeature --name projects --singular project --apply >/dev/null
 
 echo "==> wire into bootstrap (the manual step, automated for the test)"
 python3 - <<'PY'

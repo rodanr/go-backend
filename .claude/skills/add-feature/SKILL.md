@@ -1,13 +1,13 @@
 ---
-name: add-module
+name: add-feature
 description: Add a new feature (entity, use cases, storage, HTTP handlers) following the template's feature shape (business code at the feature root, plumbing in postgres/ and httpapi/). Use when asked to add a resource, entity or bounded area.
 argument-hint: "[plural-name] [singular-name]"
-allowed-tools: Bash(make module *) Bash(make gen) Bash(make db-update) Bash(make test-unit) Bash(make test) Bash(make check) Bash(make migration *)
+allowed-tools: Bash(make feature *) Bash(make gen) Bash(make db-update) Bash(make test-unit) Bash(make test) Bash(make check) Bash(make migration *)
 ---
 
-# Add a feature (module)
+# Add a feature
 
-Read `internal/notes` (the reference implementation) and `docs/adding-a-module.md` first.
+Read `internal/notes` (the reference implementation) and `docs/adding-a-feature.md` first.
 
 ## 1. Plan before code
 
@@ -15,7 +15,7 @@ Write down (and confirm with the user if anything is unclear): the entity and it
 
 ## 2. Scaffold
 
-`make module name=<plural> singular=<singular>` shows a preview; re-run with `apply=1`. The result is the notes example renamed: the entity, `Repository` interface, `Service` and use cases directly in `internal/<plural>`, plus the `postgres`, `httpapi` and `events` sub-packages and a `README.md`. It also appends the sqlc entry and the OpenAPI paths.
+`make feature name=<plural> singular=<singular>` shows a preview; re-run with `apply=1`. The result is the notes example renamed: the entity, `Repository` interface, `Service` and use cases directly in `internal/<plural>`, plus the `postgres`, `httpapi` and `events` sub-packages and a `README.md`. It also appends the sqlc entry and the OpenAPI paths.
 
 ## 3. Make it yours, in this order
 

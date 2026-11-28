@@ -32,7 +32,7 @@ import (
 func CheckEntityFieldWrites(root string) ([]Violation, error) {
 	pkgs, err := packages.Load(&packages.Config{
 		// No NeedDeps: dependencies come from compiled export data, which keeps
-		// the check fast; only the module's own packages are type-checked from source.
+		// the check fast; only the feature's own packages are type-checked from source.
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
 		Dir:  root,
 	}, "./internal/...")
@@ -133,7 +133,7 @@ func splitInternal(pkgPath string) (feature, sub string) {
 		return "", ""
 	}
 	feature, sub, _ = strings.Cut(rel, "/")
-	if !IsModuleName(feature) {
+	if !IsFeatureName(feature) {
 		return "", ""
 	}
 	return feature, sub

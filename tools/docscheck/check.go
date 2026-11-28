@@ -120,7 +120,7 @@ func inScope(rel string) bool {
 	if ok, _ := path.Match("internal/*/README.md", rel); ok {
 		return true
 	}
-	return strings.HasPrefix(rel, "tools/newmodule/templates/") && strings.HasSuffix(rel, "README.md.tmpl")
+	return strings.HasPrefix(rel, "tools/newfeature/templates/") && strings.HasSuffix(rel, "README.md.tmpl")
 }
 
 func makeTargets(root string) (map[string]bool, error) {

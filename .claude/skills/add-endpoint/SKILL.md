@@ -6,7 +6,7 @@ allowed-tools: Bash(make gen) Bash(make test-unit) Bash(make test) Bash(make che
 
 # Add an endpoint
 
-1. **Spec first.** Edit `api/paths/<module>.yaml` and `api/schemas/`. `operationId` is `VerbNoun`. Declare every status the handler can return, including errors (`$ref: ../responses.yaml#/Problem`). Public operations set `security: []` explicitly. Evolve additively: a breaking change needs the `breaking-api` label and an ADR.
+1. **Spec first.** Edit `api/paths/<feature>.yaml` and `api/schemas/`. `operationId` is `VerbNoun`. Declare every status the handler can return, including errors (`$ref: ../responses.yaml#/Problem`). Public operations set `security: []` explicitly. Evolve additively: a breaking change needs the `breaking-api` label and an ADR.
 2. `make gen`. The compile errors now list exactly what to implement (`api.StrictServerInterface`).
 3. **Business rule?** If the endpoint changes business state, the rule goes in an entity method with a table-driven test first. Never in the handler or SQL.
 4. **Use case**: one new file in `internal/<m>/` with a `Service` method `Verb(ctx, actor, [id], <Verb>Input)`; writes go through `Repository.Update` (pure closure that returns the events, clock read outside it). If it needs a new storage operation, add it to the `Repository` interface in `internal/<m>/domain/repository.go` and implement it in `<m>/postgres`.

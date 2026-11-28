@@ -1,6 +1,6 @@
 # Architecture
 
-This template is a **modular monolith**: one program you deploy as a single unit, with the business code split into separate features (modules) that are kept apart by rules the build enforces. Postgres 18 is the only infrastructure you need.
+This template is a **modular monolith**: one program you deploy as a single unit, with the business code split into separate features that are kept apart by rules the build enforces. Postgres 18 is the only infrastructure you need.
 
 Unfamiliar word? See the [glossary](glossary.md).
 
@@ -23,7 +23,7 @@ sqlc.yaml  Makefile  Dockerfile  compose.yaml  tools.mod  lefthook.yml   build a
 
 ## Feature shape: business code at the root, plumbing in sub-folders
 
-Every feature (module) is one folder under `internal/`. Everything a developer writes by hand to express the business sits at the top of that folder, in one package named after the feature. The code that talks to the outside world (SQL, JSON) sits in two sub-packages that the scaffolder writes and that rarely change ([ADR 0015](decisions/0015-business-code-at-feature-root.md), which replaces the one-package-per-layer shape of ADRs [0011](decisions/0011-layer-subpackages.md) and [0012](decisions/0012-domain-folder.md)).
+Every feature is one folder under `internal/`. Everything a developer writes by hand to express the business sits at the top of that folder, in one package named after the feature. The code that talks to the outside world (SQL, JSON) sits in two sub-packages that the scaffolder writes and that rarely change ([ADR 0015](decisions/0015-business-code-at-feature-root.md), which replaces the one-package-per-layer shape of ADRs [0011](decisions/0011-layer-subpackages.md) and [0012](decisions/0012-domain-folder.md)).
 
 ```
 internal/<m>/             package <m>: open this folder to see what the feature does

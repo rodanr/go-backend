@@ -13,15 +13,15 @@ import (
 	"strings"
 )
 
-// The templates are snapshots of the reference module (internal/notes) with the
-// names replaced by sentinels. `newmodule sync` regenerates them from notes, and a
+// The templates are snapshots of the reference feature (internal/notes) with the
+// names replaced by sentinels. `newfeature sync` regenerates them from notes, and a
 // test fails when they drift, so a scaffold always has the shape of the current
 // reference implementation.
 //
 //go:embed all:templates
 var templates embed.FS
 
-// Sentinels stand for the module's plural and singular names in templates.
+// Sentinels stand for the feature's plural and singular names in templates.
 const (
 	sentPluralTitle   = "@@Plural@@"
 	sentPlural        = "@@plural@@"
@@ -29,7 +29,7 @@ const (
 	sentSingular      = "@@singular@@"
 )
 
-// Names are the identifiers a module is generated with.
+// Names are the identifiers a feature is generated with.
 type Names struct {
 	Plural   string // package and route name, for example "projects"
 	Singular string // type and operation name, for example "project"
@@ -64,7 +64,7 @@ func (n Names) Validate() error {
 
 func title(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 
-// replacer turns sentinels into the module's names. Longer/title forms first.
+// replacer turns sentinels into the feature's names. Longer/title forms first.
 func (n Names) replacer() *strings.Replacer {
 	return strings.NewReplacer(
 		sentPluralTitle, title(n.Plural), sentPlural, n.Plural,
@@ -78,7 +78,7 @@ type File struct {
 	Content []byte
 }
 
-// Render produces every file of the module without touching disk.
+// Render produces every file of the feature without touching disk.
 func Render(n Names, migrationNumber int) ([]File, error) {
 	if err := n.Validate(); err != nil {
 		return nil, err
@@ -112,8 +112,8 @@ func Render(n Names, migrationNumber int) ([]File, error) {
 	return files, nil
 }
 
-// withOwnerForeignKey appends the users foreign key that the reference module
-// keeps in a separate migration: a new module ships one migration, and its table
+// withOwnerForeignKey appends the users foreign key that the reference feature
+// keeps in a separate migration: a new feature ships one migration, and its table
 // is empty when the constraint is added, so one transaction is safe.
 func withOwnerForeignKey(sql, table string) string {
 	fk := fmt.Sprintf(`

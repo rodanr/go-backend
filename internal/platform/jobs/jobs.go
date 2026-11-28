@@ -1,5 +1,5 @@
 // Package jobs is the background-job layer: a thin wrapper around River (a
-// Postgres-backed queue) so no module imports River directly.
+// Postgres-backed queue) so no feature imports River directly.
 //
 // Jobs live in the same database as business data, so a job can be inserted in
 // the transaction that makes it necessary (the transactional outbox): it exists

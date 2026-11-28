@@ -9,7 +9,7 @@ PostgreSQL 18, schema `app`, accessed by two roles: `app_owner` (owns objects, r
 - `version bigint NOT NULL DEFAULT 1` on entities, incremented on every update; it backs `ETag` / `If-Match`.
 - Enumerations: `text` with a named `CHECK`, not Postgres enums. Emails: `text`, normalised to lower case in Go, with `CHECK (email = lower(email))`.
 - Name every constraint and index explicitly: `<table>_<cols>_{pkey,key,idx,fkey,check}`. The `postgres` package maps violations by constraint name (`pg.UniqueViolation`), never by message text. Index every foreign key. `COMMENT ON TABLE` for each table.
-- No soft delete. Foreign keys inside a module cascade for owned children; across modules reference only `app.users`, with NO ACTION. PostgreSQL 18 reports a violated RESTRICT as SQLSTATE 23001; `pg.ForeignKeyViolation` accepts both 23001 and 23503.
+- No soft delete. Foreign keys inside a feature cascade for owned children; across features reference only `app.users`, with NO ACTION. PostgreSQL 18 reports a violated RESTRICT as SQLSTATE 23001; `pg.ForeignKeyViolation` accepts both 23001 and 23503.
 - Avoid until sqlc supports them: virtual generated columns and `RETURNING OLD/NEW`.
 
 ## Connections

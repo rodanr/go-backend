@@ -12,7 +12,7 @@ If the thing you need has no recipe, add one here as part of the change.
 
 | Extension | Where it plugs in | Notes |
 | --- | --- | --- |
-| New feature (module) | `make module name=<plural> singular=<singular>` then `docs/adding-a-module.md` | One fixed shape (business code at the feature root, plumbing in `postgres/` and `httpapi/`); archtest enforces it; templates are kept identical to `internal/notes` by a test |
+| New feature | `make feature name=<plural> singular=<singular>` then `docs/adding-a-feature.md` | One fixed shape (business code at the feature root, plumbing in `postgres/` and `httpapi/`); archtest enforces it; templates are kept identical to `internal/notes` by a test |
 | Third-party API (Stripe, LlamaParse, ...) | Port in `<m>/service/ports.go`, adapter in `internal/integrations/<p>` with timeouts and `fake.go`, wired in `bootstrap` | Never call from inside a transaction; use a job or event |
 | Webhook from a provider | `platform/webhook` (built): add a `Verifier` and handlers to a `webhook.Registry`, pass it with `bootstrap.WithWebhooks` | Handlers are idempotent and re-fetch provider state; see below |
 | Durable workflows / concurrency limits | Inngest behind a `Workflows` port, or River Pro if the project accepts the cost | Not in the template; free River covers jobs and the outbox |
@@ -52,7 +52,7 @@ Features interact only through events and small consumer-side interfaces, so a f
 
 ### A new event subscriber
 
-Import the producing module's public `events` package, then in the feature's `worker` package (ADR 0013): `events.Subscribe(reg, "<module>.<purpose>", events.TypeX, 1, func(ctx, env, payload events.XV1) error {...})`, called from the worker's `Register`, which `bootstrap` invokes before building the job runner. Handlers must be idempotent (delivery is at least once); use the event id as the idempotency key.
+Import the producing feature's public `events` package, then in the feature's `worker` package (ADR 0013): `events.Subscribe(reg, "<feature>.<purpose>", events.TypeX, 1, func(ctx, env, payload events.XV1) error {...})`, called from the worker's `Register`, which `bootstrap` invokes before building the job runner. Handlers must be idempotent (delivery is at least once); use the event id as the idempotency key.
 
 ### A new background job
 
@@ -116,10 +116,10 @@ Decide before the first project migration: retrofitting touches every table and 
 
 1. Migration: a `tenants` table, and a `tenant_id uuid NOT NULL REFERENCES tenants` column on every tenant-owned table. Make `tenant_id` the leading column of every index and unique constraint on those tables (a unique name is unique per tenant, not globally).
 2. Put the tenant in the principal in `internal/platform/authctx`, resolved by the `Authenticator` from the session. Handlers and use cases read it from `ctx`; it is never taken from the request body or a path parameter.
-3. Every sqlc query on tenant-owned tables takes and filters by `tenant_id`. Enforce it with a rule in `sqlc.yaml` under `rules:` (same style as `update-needs-where`) that fails any query touching a tenant table without `tenant_id` in its `WHERE`, and add the rule to each module's `rules` list.
+3. Every sqlc query on tenant-owned tables takes and filters by `tenant_id`. Enforce it with a rule in `sqlc.yaml` under `rules:` (same style as `update-needs-where`) that fails any query touching a tenant table without `tenant_id` in its `WHERE`, and add the rule to each feature's `rules` list.
 4. Repository methods take the tenant from `ctx`, so a caller cannot forget it. A row from another tenant is reported as `errs` not found, never forbidden.
 5. Optional defence in depth: Postgres row-level security with a policy on `tenant_id = current_setting('app.tenant_id')::uuid`, set per transaction with `set_config(..., true)`. This needs the setting in every transaction, so decide it in an ADR.
-6. Test with two tenants against real Postgres: a read, update and delete of tenant A's row as tenant B returns not found, for each module. Jobs and events carry the tenant id alongside the entity id. Record an ADR.
+6. Test with two tenants against real Postgres: a read, update and delete of tenant A's row as tenant B returns not found, for each feature. Jobs and events carry the tenant id alongside the entity id. Record an ADR.
 
 ### OAuth / social login
 

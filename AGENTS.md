@@ -5,7 +5,7 @@
 A template for Go backends that serve a JSON API. One binary (a modular monolith), Postgres 18 as the only required service, and an OpenAPI contract that comes first. Features follow one fixed shape, and tests enforce it.
 
 Read `docs/architecture.md` for the why and `docs/glossary.md` for unfamiliar terms.
-Per-layer rules load automatically from `.claude/rules/` when you touch matching files. Skills in `.claude/skills/` cover recurring tasks (`/add-module`, `/add-endpoint`, `/connect-features`).
+Per-layer rules load automatically from `.claude/rules/` when you touch matching files. Skills in `.claude/skills/` cover recurring tasks (`/add-feature`, `/add-endpoint`, `/connect-features`).
 
 ## Commands
 
@@ -18,7 +18,7 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 | `make lint` / `make fmt` | golangci-lint / formatters. |
 | `make migration name=x` | New forward-only migration. |
 | `make up` / `make migrate` / `make dev` | Local Postgres + Mailpit / apply migrations / run with hot reload. |
-| `make module name=projects singular=project` | Scaffold a new module (preview; add `apply=1` to write). |
+| `make feature name=projects singular=project` | Scaffold a new feature (preview; add `apply=1` to write). |
 | `make rename name=… module=…` | Rename the template into a new project. |
 
 ## Golden rules
@@ -36,7 +36,7 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 
 - Packages: short, lowercase, no `util`/`common`/`helpers`/`models`; no stutter (`notes.Note`, not `notes.NoteModel`; the one accepted exception is `service.Service`, ADR 0011 and 0017). No `Cmd`/`Query`/`View` names: this is not CQRS (use `<Verb>Input`).
 - `internal/platform` stays small and feature-free; a new platform package needs a short ADR.
-- Interfaces belong to the consumer, are small, and exist only for third parties or cross-module reads. Accept interfaces, return concrete types.
+- Interfaces belong to the consumer, are small, and exist only for third parties or cross-feature reads. Accept interfaces, return concrete types.
 - `ctx` is the first parameter and is never stored in a struct.
 - Time comes from `clock.Clock`; IDs from `ids.New()`; logging is `log/slog` with `*Context` methods and snake_case keys. Never log secrets.
 - No globals, no `init()`, no goroutines outside `internal/platform`, no DI framework.
@@ -54,7 +54,7 @@ Add one extension at a time, with tests; record an ADR when it changes a decisio
 
 ## Commits
 
-Conventional Commits: `type(scope): subject`, imperative, 72 characters or fewer; scope is the module or area. **Never add AI attribution** (no `Co-Authored-By`, no "Generated with"): a git hook and CI reject it.
+Conventional Commits: `type(scope): subject`, imperative, 72 characters or fewer; scope is the feature or area. **Never add AI attribution** (no `Co-Authored-By`, no "Generated with"): a git hook and CI reject it.
 If you deviate from an ADR in `docs/decisions/`, add a superseding ADR in the same change.
 
 ## Gotchas

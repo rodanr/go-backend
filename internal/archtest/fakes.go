@@ -31,7 +31,7 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 
 	var out []Violation
 	for _, e := range entries {
-		if !e.IsDir() || !IsModuleName(e.Name()) {
+		if !e.IsDir() || !IsFeatureName(e.Name()) {
 			continue
 		}
 		methods, err := repositoryMethods(filepath.Join(internal, e.Name(), "domain", "repository.go"))
@@ -63,7 +63,7 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 			}
 			// Real repositories (this feature's and every other feature's) are the
 			// implementations the rule wants; only look elsewhere for fakes.
-			if filepath.Base(path) == "postgres" && filepath.Dir(path) != internal && IsModuleName(filepath.Base(filepath.Dir(path))) {
+			if filepath.Base(path) == "postgres" && filepath.Dir(path) != internal && IsFeatureName(filepath.Base(filepath.Dir(path))) {
 				return nil
 			}
 			// A feature's Service legitimately has the same method names as a
@@ -71,7 +71,7 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 			// one receiver is exempt; any other type there, in a test or not, is
 			// checked.
 			isFeaturePkg := filepath.Base(path) == "service" && filepath.Dir(filepath.Dir(path)) == internal &&
-				IsModuleName(filepath.Base(filepath.Dir(path)))
+				IsFeatureName(filepath.Base(filepath.Dir(path)))
 			types, err := methodSets(path, false)
 			if err != nil {
 				return err
@@ -205,7 +205,7 @@ func CheckNoPortFakes(root string) ([]Violation, error) {
 	}
 	var features []string
 	for _, e := range entries {
-		if e.IsDir() && IsModuleName(e.Name()) {
+		if e.IsDir() && IsFeatureName(e.Name()) {
 			features = append(features, e.Name())
 		}
 	}

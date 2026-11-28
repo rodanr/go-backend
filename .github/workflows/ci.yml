@@ -204,7 +204,7 @@ jobs:
           go test -short -count=1 ./...
 
   scaffold-smoke:
-    name: scaffold smoke (a generated module builds and passes its tests)
+    name: scaffold smoke (a generated feature builds and passes its tests)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:

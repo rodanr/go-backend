@@ -1,8 +1,8 @@
 // Package bootstrap is the composition root: the one place that knows about
-// every module and wires them together with explicit constructors. There is no
+// every feature and wires them together with explicit constructors. There is no
 // dependency-injection framework; reading this package shows exactly what runs.
 //
-// Only cmd/ imports bootstrap. When a module is added, its constructor call and
+// Only cmd/ imports bootstrap. When a feature is added, its constructor call and
 // route registration are added here, nowhere else.
 package bootstrap
 
@@ -51,7 +51,7 @@ type App struct {
 }
 
 // Option customises New. Production wiring uses the defaults; tests and
-// modules added later inject their own.
+// features added later inject their own.
 type Option func(*options)
 
 type options struct {
@@ -81,7 +81,7 @@ func WithJobsPool(p *pgxpool.Pool) Option { return func(o *options) { o.jobsPool
 func WithJobPollInterval(d time.Duration) Option { return func(o *options) { o.jobPoll = d } }
 
 // WithAuthenticator sets how bearer tokens become principals. The default
-// rejects every token until the identity module is wired.
+// rejects every token until the identity feature is wired.
 func WithAuthenticator(a authctx.Authenticator) Option { return func(o *options) { o.authn = a } }
 
 // WithPublisher sets the event outbox. The default discards events until the job
@@ -104,7 +104,7 @@ type deps struct {
 	jobReg    *jobs.Registry
 }
 
-// apiHandlers composes every module's handlers into the one type that must
+// apiHandlers composes every feature's handlers into the one type that must
 // implement the generated interface. A missing operation is a compile error, not
 // a runtime 404: that is the point of generating the interface from the spec.
 type apiHandlers struct {

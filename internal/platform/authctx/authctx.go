@@ -1,6 +1,6 @@
 // Package authctx carries the authenticated caller through a request.
 //
-// platform never imports the identity module. Instead identity's service.Service
+// platform never imports the identity feature. Instead identity's service.Service
 // implements Authenticator, bootstrap injects it into the HTTP edge, and the
 // edge stores the resulting Principal here for handlers to read.
 package authctx
@@ -29,7 +29,7 @@ type Authenticator interface {
 	Authenticate(ctx context.Context, token string) (Principal, error)
 }
 
-// Deny authenticates nobody. It is the default until an identity module is wired.
+// Deny authenticates nobody. It is the default until an identity feature is wired.
 type Deny struct{}
 
 // Authenticate implements Authenticator.

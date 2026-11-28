@@ -1,6 +1,6 @@
 ---
 paths:
-  - "migrations/**"
+  - "db/migrations/**"
   - "db/**"
 ---
 

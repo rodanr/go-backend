@@ -19,7 +19,7 @@ Write down (and confirm with the user if anything is unclear): the entity and it
 
 ## 3. Make it yours, in this order
 
-1. Migration (`migrations/NNNNN_<plural>.sql`): your columns, named constraints, an index per foreign key. Then `make db-update`.
+1. Migration (`db/migrations/NNNNN_<plural>.sql`): your columns, named constraints, an index per foreign key. Then `make db-update`.
 2. Spec (`api/paths`, `api/schemas`): your operations and fields.
 3. Entity tests first (`internal/<plural>/domain/<singular>_test.go`, no Docker), watch them fail, then change the entity until they pass.
 4. Queries (`postgres/<plural>.sql`), `make gen`, then `postgres/mapping.go`, `postgres/repository.go`, `postgres/publish.go` and the storage tests (real Postgres, include a concurrency test for any new write rule).

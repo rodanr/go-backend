@@ -10,7 +10,7 @@ Unfamiliar word? See the [glossary](glossary.md).
 api/                 the HTTP contract (openapi.yaml, paths/, schemas/) and its tooling (redocly.yaml, codegen/)
 cmd/app/             the binary: serve | migrate | healthcheck | version
 db/                  schema.sql, the checked-in snapshot of the migrated schema
-migrations/          goose SQL, forward-only (also embedded in the binary)
+db/migrations/          goose SQL, forward-only (also embedded in the binary)
 internal/<feature>/  business features: entity and use cases at the top, then postgres/, httpapi/, events/, optional worker/ (plus a README)
 internal/platform/   shared technical packages, no business logic
 internal/integrations/  third-party adapters behind ports declared by features

@@ -113,7 +113,7 @@ internal/platform/   shared plumbing (config, database, HTTP helpers, errors, he
 internal/bootstrap/  the one place that plugs every feature together
 internal/archtest/   tests that enforce the architecture
 internal/testutil/   a fresh, migrated Postgres database for each test
-migrations/          database migrations (SQL, only ever added, never edited)
+db/migrations/          database migrations (SQL, only ever added, never edited)
 tools/rename/        turns this template into your project
 tools/newfeature/     scaffolds a new feature from the notes example
 docs/                guides, decisions and operations notes

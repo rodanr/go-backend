@@ -15,7 +15,7 @@ services:
       # Postgres 18 images keep data under a versioned subdirectory of this path.
       - pgdata:/var/lib/postgresql
       # The image runs every *.sql here once, on first start, against POSTGRES_DB.
-      - ./deploy/postgres/init-roles.sql:/docker-entrypoint-initdb.d/10-init-roles.sql:ro
+      - ./db/init-roles.sql:/docker-entrypoint-initdb.d/10-init-roles.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d app"]
       interval: 3s

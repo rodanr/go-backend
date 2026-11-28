@@ -9,7 +9,7 @@ if ! printf '%s' "$name" | grep -Eq '^[a-z][a-z0-9_]*$'; then
   exit 1
 fi
 
-dir="$(cd "$(dirname "$0")/.." && pwd)/migrations"
+dir="$(cd "$(dirname "$0")/.." && pwd)/db/migrations"
 last="$(find "$dir" -maxdepth 1 -name '[0-9]*_*.sql' | sed -E 's|.*/([0-9]+)_.*|\1|' | sort -n | tail -n1)"
 next="$(printf '%05d' $((10#${last:-0} + 1)))"
 file="$dir/${next}_${name}.sql"

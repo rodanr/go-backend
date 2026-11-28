@@ -1,6 +1,6 @@
 # Replace with the project's owners when starting a project.
 *            @OWNER
-/migrations/ @OWNER
+/db/migrations/ @OWNER
 /.github/    @OWNER
 /api/        @OWNER
 # Add one line per feature as it is created, for example:

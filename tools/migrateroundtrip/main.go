@@ -15,7 +15,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
 	"github.com/pressly/goose/v3"
 
-	"example.com/go-backend/migrations"
+	"example.com/go-backend/db/migrations"
 )
 
 func main() {

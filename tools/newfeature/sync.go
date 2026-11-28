@@ -15,7 +15,7 @@ var referenceFiles = []string{
 	"internal/notes",        // the whole feature directory
 	"api/paths/notes.yaml",  // contract paths
 	"api/schemas/note.yaml", // contract schemas
-	"migrations/00002_notes.sql",
+	"db/migrations/00002_notes.sql",
 }
 
 var toSentinels = strings.NewReplacer(
@@ -66,8 +66,8 @@ func copyTemplate(root, dst, src string) error {
 		return err
 	}
 	out := toSentinels.Replace(rel)
-	if strings.HasPrefix(out, "migrations/") {
-		out = "migrations/MIGRATION_" + sentPlural + ".sql"
+	if strings.HasPrefix(out, "db/migrations/") {
+		out = "db/migrations/MIGRATION_" + sentPlural + ".sql"
 	}
 	target := filepath.Join(dst, filepath.FromSlash(out)+".tmpl")
 	if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {

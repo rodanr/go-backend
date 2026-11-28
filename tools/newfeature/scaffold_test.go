@@ -42,7 +42,7 @@ func TestTemplatesMatchTheReferenceModule(t *testing.T) {
 	files := renderUnvalidated(t, Names{Plural: "notes", Singular: "note"})
 
 	for _, f := range files {
-		if strings.HasPrefix(f.Path, "migrations/") {
+		if strings.HasPrefix(f.Path, "db/migrations/") {
 			continue // the scaffold appends the users foreign key and renumbers it
 		}
 		want, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.Path)))
@@ -121,7 +121,7 @@ func TestRenderUsesTheNamesEverywhere(t *testing.T) {
 		"internal/projects/domain/project.go", "internal/projects/domain/repository.go", "internal/projects/README.md",
 		"internal/projects/service/service.go", "internal/projects/postgres/repository.go",
 		"internal/projects/httpapi/handler.go", "internal/projects/events/events.go",
-		"api/paths/projects.yaml", "api/schemas/project.yaml", "migrations/00009_projects.sql",
+		"api/paths/projects.yaml", "api/schemas/project.yaml", "db/migrations/00009_projects.sql",
 	} {
 		if !have[want] {
 			t.Errorf("missing %s", want)
@@ -133,7 +133,7 @@ func TestMigrationGetsTheOwnerForeignKey(t *testing.T) {
 	t.Parallel()
 	files, _ := Render(Names{"projects", "project"}, 9)
 	for _, f := range files {
-		if f.Path != "migrations/00009_projects.sql" {
+		if f.Path != "db/migrations/00009_projects.sql" {
 			continue
 		}
 		s := string(f.Content)
@@ -164,11 +164,11 @@ func fixture(t *testing.T) string {
 			t.Fatal(err)
 		}
 	}
-	if err := os.MkdirAll(filepath.Join(tmp, "migrations"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(tmp, "db", "migrations"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	for _, m := range []string{"00001_a.sql", "00007_b.sql"} {
-		if err := os.WriteFile(filepath.Join(tmp, "migrations", m), []byte("-- x"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(tmp, "db", "migrations", m), []byte("-- x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -201,7 +201,7 @@ func TestApplyWritesFilesAndPatchesSQLCAndOpenAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, rel := range []string{"internal/projects/service/service.go", "migrations/00008_projects.sql", "api/paths/projects.yaml"} {
+	for _, rel := range []string{"internal/projects/service/service.go", "db/migrations/00008_projects.sql", "api/paths/projects.yaml"} {
 		if _, err := os.Stat(filepath.Join(tmp, rel)); err != nil {
 			t.Errorf("missing %s: %v", rel, err)
 		}

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.com/go-backend/migrations"
+	"example.com/go-backend/db/migrations"
 )
 
 var versionRe = regexp.MustCompile(`^(\d+)_.+\.sql$`)

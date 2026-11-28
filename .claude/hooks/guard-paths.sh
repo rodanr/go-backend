@@ -13,7 +13,7 @@ case "$rel" in
   internal/gen/*|api/bundled.yaml)
     echo "Generated file: do not edit it. Change api/*.yaml or the feature's *.sql, then run 'make gen'." >&2
     exit 2 ;;
-  migrations/*.sql)
+  db/migrations/*.sql)
     if git -C "$root" cat-file -e "HEAD:$rel" 2>/dev/null; then
       echo "Migration $rel is already committed and migrations are immutable. Add a new one with 'make migration name=<change>'." >&2
       exit 2

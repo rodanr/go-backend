@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"example.com/go-backend/db/migrations"
 	"example.com/go-backend/internal/gen/api"
 	identityhttp "example.com/go-backend/internal/identity/httpapi"
 	noteshttp "example.com/go-backend/internal/notes/httpapi"
@@ -32,7 +33,6 @@ import (
 	"example.com/go-backend/internal/platform/pg"
 	"example.com/go-backend/internal/platform/ratelimit"
 	"example.com/go-backend/internal/platform/webhook"
-	"example.com/go-backend/migrations"
 )
 
 const (

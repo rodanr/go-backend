@@ -25,3 +25,7 @@ adding-a-module	renamed to adding-a-feature
 \bmake module\b	renamed to make feature
 \b(cross|per)-module\b	say cross-feature or per-feature
 \b(business|reference|identity|notes) modules?\b	say feature (a Go module is only the go.mod path)
+
+# --- database files live under db/ (db/migrations, db/schema.sql, db/init-roles.sql) ---
+(^|[^/A-Za-z0-9_.-])migrations/	the migrations folder is db/migrations/
+deploy/postgres	the role bootstrap script is db/init-roles.sql

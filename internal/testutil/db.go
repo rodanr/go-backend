@@ -35,9 +35,9 @@ import (
 	"github.com/testcontainers/testcontainers-go"
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
+	"example.com/go-backend/db/migrations"
 	"example.com/go-backend/internal/platform/ids"
 	"example.com/go-backend/internal/platform/pg"
-	"example.com/go-backend/migrations"
 )
 
 const postgresImage = "postgres:18-alpine"
@@ -217,7 +217,7 @@ func ensureTemplate(ctx context.Context, adminURL string) (string, error) {
 	return name, nil
 }
 
-// rolesSQL mirrors deploy/postgres/init-roles.sh so tests exercise the same
+// rolesSQL mirrors db/init-roles.sh so tests exercise the same
 // privilege model as production. It is idempotent.
 const rolesSQL = `
 DO $$

@@ -15,7 +15,7 @@ if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
 fi
 
 # --no-renames reports a rename as a delete plus an add, so the delete is caught.
-changed="$(git diff --name-status --no-renames --diff-filter=MD "$base"...HEAD -- 'migrations/*.sql')"
+changed="$(git diff --name-status --no-renames --diff-filter=MD "$base"...HEAD -- 'db/migrations/*.sql')"
 if [ -n "$changed" ]; then
   echo "Merged migrations must not change. These files differ from $base:" >&2
   echo "$changed" | sed 's/^/  /' >&2
@@ -25,9 +25,9 @@ fi
 
 # New migrations must be numbered above everything already in the base, so two
 # branches cannot both ship the same (or an earlier) version.
-max="$(git ls-tree --name-only "$base" migrations/ | sed -nE 's|^migrations/([0-9]+)_.*\.sql$|\1|p' | sort -n | tail -n1)"
+max="$(git ls-tree --name-only "$base" db/migrations/ | sed -nE 's|^db/migrations/([0-9]+)_.*\.sql$|\1|p' | sort -n | tail -n1)"
 max="${max:-0}"
-added="$(git diff --name-only --no-renames --diff-filter=A "$base"...HEAD -- 'migrations/*.sql')"
+added="$(git diff --name-only --no-renames --diff-filter=A "$base"...HEAD -- 'db/migrations/*.sql')"
 bad=""
 for f in $added; do
   n="$(basename "$f" | sed -nE 's|^([0-9]+)_.*|\1|p')"

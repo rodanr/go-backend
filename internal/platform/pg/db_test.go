@@ -7,9 +7,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"example.com/go-backend/db/migrations"
 	"example.com/go-backend/internal/platform/pg"
 	"example.com/go-backend/internal/testutil"
-	"example.com/go-backend/migrations"
 )
 
 func TestMigrationsAreCurrentAfterSetup(t *testing.T) {

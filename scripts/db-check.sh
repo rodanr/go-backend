@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Proves the database layer from scratch, in a throwaway PostgreSQL 18:
-#   1. roles + schema bootstrap (deploy/postgres/init-roles.sql)
+#   1. roles + schema bootstrap (db/init-roles.sql)
 #   2. every migration applies through the real `app migrate` command, then rolls
 #      back to zero and applies again (so Down sections cannot rot)
 #   3. `sqlc vet` passes with the database analyzer
@@ -20,7 +20,7 @@ echo "==> starting throwaway $IMAGE"
 docker run -d --name "$NAME" \
   -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=app \
   -p 127.0.0.1::5432 \
-  -v "$PWD/deploy/postgres/init-roles.sql:/docker-entrypoint-initdb.d/10-init-roles.sql:ro" \
+  -v "$PWD/db/init-roles.sql:/docker-entrypoint-initdb.d/10-init-roles.sql:ro" \
   "$IMAGE" -c fsync=off >/dev/null
 
 for _ in $(seq 1 60); do
@@ -51,7 +51,7 @@ echo "==> sqlc vet"
 go tool -modfile=tools.mod sqlc vet
 
 echo "==> squawk (migration safety)"
-npx --yes squawk-cli@2.73.0 --config .squawk.toml migrations/*.sql
+npx --yes squawk-cli@2.73.0 --config .squawk.toml db/migrations/*.sql
 
 echo "==> schema snapshot"
 dump="$(docker exec "$NAME" pg_dump -U postgres -d app --schema-only --no-owner --no-privileges \

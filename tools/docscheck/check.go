@@ -35,7 +35,7 @@ var (
 )
 
 // repoPrefixes are the folders whose paths we verify when a doc mentions them.
-var repoPrefixes = []string{"internal/", "api/", "migrations/", "docs/", "tools/", "scripts/", "cmd/", "deploy/", "db/", ".claude/"}
+var repoPrefixes = []string{"internal/", "api/", "db/migrations/", "docs/", "tools/", "scripts/", "cmd/", "deploy/", "db/", ".claude/"}
 
 // Run checks every Markdown file that agents or people read and returns the
 // problems found, sorted by file and line.

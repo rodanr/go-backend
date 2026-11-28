@@ -96,10 +96,10 @@ func Render(n Names, migrationNumber int) ([]File, error) {
 		rel := strings.TrimPrefix(p, "templates/")
 		out := rep.Replace(strings.TrimSuffix(rel, ".tmpl"))
 		if strings.HasPrefix(path.Base(out), "MIGRATION_") {
-			out = path.Join("migrations", fmt.Sprintf("%05d_%s.sql", migrationNumber, n.Plural))
+			out = path.Join("db", "migrations", fmt.Sprintf("%05d_%s.sql", migrationNumber, n.Plural))
 		}
 		content := rep.Replace(string(raw))
-		if strings.HasPrefix(out, "migrations/") {
+		if strings.HasPrefix(out, "db/migrations/") {
 			content = withOwnerForeignKey(content, n.Plural)
 		}
 		files = append(files, File{Path: out, Content: []byte(content)})
@@ -130,7 +130,7 @@ ALTER TABLE %[1]s VALIDATE CONSTRAINT %[1]s_owner_id_fkey;
 
 // NextMigrationNumber returns the number after the highest existing migration.
 func NextMigrationNumber(root string) (int, error) {
-	entries, err := os.ReadDir(filepath.Join(root, "migrations"))
+	entries, err := os.ReadDir(filepath.Join(root, "db", "migrations"))
 	if err != nil {
 		return 0, fmt.Errorf("read migrations: %w", err)
 	}
@@ -146,7 +146,7 @@ func NextMigrationNumber(root string) (int, error) {
 
 const sqlcEntry = `  - name: @@plural@@
     engine: postgresql
-    schema: migrations
+    schema: db/migrations
     queries: internal/@@plural@@/postgres
     gen:
       go:

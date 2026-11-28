@@ -5,7 +5,7 @@ version: "2"
 sql:
   - name: notes
     engine: postgresql
-    schema: migrations
+    schema: db/migrations
     queries: internal/notes/postgres
     gen:
       go:
@@ -42,7 +42,7 @@ sql:
       - many-needs-limit
   - name: identity
     engine: postgresql
-    schema: migrations
+    schema: db/migrations
     queries: internal/identity/postgres
     gen:
       go:

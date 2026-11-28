@@ -24,7 +24,7 @@
 | Editing generated code | Claude hook, deny rule, CI `gen-check` |
 | Spec/SQL changed without regenerating | Stop hook nudge, CI `gen-check` |
 | Editing a committed migration | Claude hook; CI `migrations` job (`scripts/check-migrations-immutable.sh`) |
-| Wrong layer import, cross-feature import, `go` statement in business code, a `Repository` fake, entity fields assigned outside the entity | `internal/archtest` |
+| Wrong layer import, cross-feature import, `go` statement in business code, a `Repository` fake, a fake of a port another feature satisfies (wire the real provider instead), entity fields assigned outside the entity (type-aware: an input struct with the same field name is fine) | `internal/archtest` |
 | `time.Now`, `http.DefaultClient`, `fmt.Print` in business code | golangci `forbidigo` |
 | `pgtype` leaking out of `postgres/mapping.go`; pgx in a feature's root package; mocks; zap/logrus | golangci `depguard` |
 | Skipped DB tests reported as passing | `REQUIRE_DOCKER=1` in `make test` and CI |

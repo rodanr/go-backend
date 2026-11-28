@@ -232,9 +232,15 @@ func TestMissingRepositoryInterfaceIsReported(t *testing.T) {
 func TestEntityFieldWritesOutsideTheEntityAreRejected(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	write(t, root, "internal/projects/project.go", "package projects\n\ntype Project struct {\n\tID string\n\tName string\n\tVersion int\n}\n\nfunc (p *Project) Rename(n string) { p.Name = n }\n")
-	write(t, root, "internal/projects/rename.go", "package projects\n\nfunc rename(p *Project) { p.Name = \"x\"; p.Version++ }\n")
-	write(t, root, "internal/projects/httpapi/handler.go", "package httpapi\n\nimport \"example.com/x/internal/projects\"\n\nfunc h(p *projects.Project) { p.Name = \"y\" }\n")
+	// A real (tiny) module: the check resolves types, so the fixture must compile.
+	write(t, root, "go.mod", "module example.com/x\n\ngo 1.22\n")
+	// The entity and a child declared in the entity file; both are protected.
+	write(t, root, "internal/projects/project.go", "package projects\n\ntype Line struct{ Qty int }\n\ntype Project struct {\n\tID string\n\tName string\n\tVersion int\n\tLines []Line\n}\n\nfunc (p *Project) Rename(n string) { p.Name = n }\nfunc (p *Project) SetQty(q int) { p.Lines[0].Qty = q }\n")
+	write(t, root, "internal/projects/service.go", "package projects\n\ntype Service struct{}\n")
+	// A use case: writing the entity's field is rejected, but an input struct that
+	// merely shares the field name is not (this is why the check uses types).
+	write(t, root, "internal/projects/rename.go", "package projects\n\ntype RenameInput struct {\n\tID   string\n\tName string\n}\n\nfunc (s *Service) Rename(in RenameInput, p *Project) {\n\tin.Name = \"input\"\n\tp.Name = in.Name\n\tp.Version++\n}\n")
+	write(t, root, "internal/projects/httpapi/handler.go", "package httpapi\n\nimport \"example.com/x/internal/projects\"\n\nfunc h(p *projects.Project) { p.Lines[0].Qty = 5 }\n")
 	write(t, root, "internal/projects/postgres/mapping.go", "package postgres\n\nimport \"example.com/x/internal/projects\"\n\nfunc m(p *projects.Project) { p.Name = \"z\" }\n")
 	write(t, root, "internal/projects/rename_test.go", "package projects\n\nfunc setup(p *Project) { p.Name = \"t\" }\n")
 
@@ -250,7 +256,28 @@ func TestEntityFieldWritesOutsideTheEntityAreRejected(t *testing.T) {
 		}
 	}
 	if places["projects/rename.go"] != 2 || places["projects/httpapi/handler.go"] != 1 || len(got) != 3 {
-		t.Fatalf("want 2 writes in rename.go and 1 in httpapi (the entity file, mapping.go and tests are exempt), got %v", got)
+		t.Fatalf("want p.Name and p.Version in rename.go (not in.Name) and the child write in httpapi (the entity file, mapping.go and tests are exempt), got %v", got)
+	}
+}
+
+func TestCrossFeaturePortFakesAreRejected(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	// users is the provider: its Service satisfies the port projects declares.
+	write(t, root, "internal/users/service.go", "package users\n\ntype Service struct{}\n\nfunc (*Service) IsVerified(string) (bool, error) { return true, nil }\n")
+	write(t, root, "internal/projects/ports.go", "package projects\n\n// Users is satisfied by another feature's Service.\ntype Users interface{ IsVerified(string) (bool, error) }\n\n// Mailer is a third-party port: no other feature implements it.\ntype Mailer interface{ Send(string) error }\n")
+	write(t, root, "internal/projects/service_test.go", "package projects_test\n\ntype fakeUsers struct{}\n\nfunc (fakeUsers) IsVerified(string) (bool, error) { return true, nil }\n\ntype fakeMailer struct{}\n\nfunc (fakeMailer) Send(string) error { return nil }\n")
+
+	got, err := archtest.CheckNoPortFakes(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Import != "type fakeUsers" || got[0].Package != "projects/service_test.go" ||
+		!strings.Contains(got[0].Rule, "projects.Users") || !strings.Contains(got[0].Fix, "users") {
+		t.Fatalf("want only fakeUsers rejected (a fake of the third-party Mailer port is fine), got %v", got)
+	}
+	if staleLayerPath.MatchString(got[0].Rule + " " + got[0].Fix) {
+		t.Fatalf("violation text names an old layer path: %+v", got[0])
 	}
 }
 
@@ -330,6 +357,11 @@ func TestRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	violations = append(violations, entityImports...)
+	portFakes, err := archtest.CheckNoPortFakes(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations = append(violations, portFakes...)
 
 	for _, v := range violations {
 		t.Error("\n" + v.String())

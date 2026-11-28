@@ -131,13 +131,19 @@ func repositoryMethods(file string) ([]string, error) {
 // methodSets returns, for the Go files directly in dir (only the tests when
 // testsOnly), the method names declared on each receiver type.
 func methodSets(dir string, testsOnly bool) (map[string][]string, error) {
+	return methodSetsOf(dir, func(file string) bool { return !testsOnly || strings.HasSuffix(file, "_test.go") })
+}
+
+// methodSetsOf returns the method names declared on each receiver type in the
+// Go files directly in dir for which keep returns true.
+func methodSetsOf(dir string, keep func(file string) bool) (map[string][]string, error) {
 	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
 		return nil, err
 	}
 	sets := map[string][]string{}
 	for _, file := range files {
-		if testsOnly && !strings.HasSuffix(file, "_test.go") {
+		if !keep(file) {
 			continue
 		}
 		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
@@ -176,4 +182,158 @@ func hasAll(have, want []string) bool {
 		}
 	}
 	return true
+}
+
+// CheckNoPortFakes fails when a test hand-writes a fake of a port that another
+// feature satisfies.
+//
+// A port is an interface a feature declares in its root package for something it
+// needs from outside (ports.go). When a port is third-party (a mailer, a hasher)
+// a fake in tests is fine. When another feature's types already have all the
+// port's methods, the port is a cross-feature seam and a fake only proves the
+// consumer against itself: the test must wire the real provider (over
+// testutil.NewDB) instead, like it does for the Repository.
+//
+// Like CheckNoRepositoryFakes this matches method names, not types: a type
+// whose methods include all of the port's methods is treated as satisfying it.
+func CheckNoPortFakes(root string) ([]Violation, error) {
+	internal := filepath.Join(root, "internal")
+	entries, err := os.ReadDir(internal)
+	if err != nil {
+		return nil, err
+	}
+	var features []string
+	for _, e := range entries {
+		if e.IsDir() && IsModuleName(e.Name()) {
+			features = append(features, e.Name())
+		}
+	}
+
+	// Each feature's non-test method sets, and the interfaces its root declares.
+	provided := map[string]map[string][]string{}
+	ports := map[string]map[string][]string{}
+	for _, f := range features {
+		dir := filepath.Join(internal, f)
+		sets, err := methodSetsOf(dir, func(file string) bool { return !strings.HasSuffix(file, "_test.go") })
+		if err != nil {
+			return nil, err
+		}
+		provided[f] = sets
+		ifaces, err := interfaceMethods(dir)
+		if err != nil {
+			return nil, err
+		}
+		ports[f] = ifaces
+	}
+
+	var out []Violation
+	for _, consumer := range features {
+		tests, err := methodSetsOf(filepath.Join(internal, consumer), func(file string) bool { return strings.HasSuffix(file, "_test.go") })
+		if err != nil {
+			return nil, err
+		}
+		for port, methods := range ports[consumer] {
+			provider := providerOf(features, consumer, provided, methods)
+			if provider == "" {
+				continue // a third-party port: fakes are fine
+			}
+			for typeName, have := range tests {
+				if !hasAll(have, methods) {
+					continue
+				}
+				out = append(out, Violation{
+					Package: consumer + "/" + testFileDeclaring(filepath.Join(internal, consumer), typeName),
+					Import:  "type " + typeName,
+					Rule:    "no hand-written fake of " + consumer + "." + port + ", a port that " + provider + " satisfies",
+					Fix:     "wire the real " + provider + ".Service in the test (" + provider + ".NewService over " + provider + "/postgres.New(testutil.NewDB(t), ...)); only third-party ports get fakes",
+				})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b Violation) int { return strings.Compare(a.Package+a.Import, b.Package+b.Import) })
+	return out, nil
+}
+
+// providerOf returns another feature with a type that has every method, or "".
+func providerOf(features []string, consumer string, provided map[string]map[string][]string, methods []string) string {
+	if len(methods) == 0 {
+		return ""
+	}
+	for _, f := range features {
+		if f == consumer {
+			continue
+		}
+		for _, have := range provided[f] {
+			if hasAll(have, methods) {
+				return f
+			}
+		}
+	}
+	return ""
+}
+
+// interfaceMethods returns the method names of each interface declared in the
+// non-test files directly in dir.
+func interfaceMethods(dir string) (map[string][]string, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		for _, decl := range f.Decls {
+			gd, ok := decl.(*ast.GenDecl)
+			if !ok {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				ts, ok := spec.(*ast.TypeSpec)
+				if !ok {
+					continue
+				}
+				it, ok := ts.Type.(*ast.InterfaceType)
+				if !ok {
+					continue
+				}
+				var names []string
+				for _, m := range it.Methods.List {
+					for _, n := range m.Names {
+						names = append(names, n.Name)
+					}
+				}
+				if len(names) > 0 {
+					out[ts.Name.Name] = names
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// testFileDeclaring returns the _test.go file in dir that declares typeName.
+func testFileDeclaring(dir, typeName string) string {
+	files, _ := filepath.Glob(filepath.Join(dir, "*_test.go"))
+	for _, file := range files {
+		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+		if err != nil {
+			continue
+		}
+		for _, decl := range f.Decls {
+			if gd, ok := decl.(*ast.GenDecl); ok {
+				for _, spec := range gd.Specs {
+					if ts, ok := spec.(*ast.TypeSpec); ok && ts.Name.Name == typeName {
+						return filepath.Base(file)
+					}
+				}
+			}
+		}
+	}
+	return "(test file)"
 }

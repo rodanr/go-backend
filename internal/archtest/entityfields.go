@@ -13,76 +13,8 @@ import (
 
 // An entity is a struct with both an ID and a Version field, declared in a
 // non-test file at the feature root. Its rules are only guaranteed if it stays
-// pure and every change goes through its methods, so two checks guard it.
-
-// CheckEntityFieldWrites enforces "never assign entity fields outside the entity
-// file and postgres/mapping.go".
-//
-// The entity has exported fields so the repository can load and save it, but
-// its rules (who may edit, what is valid) are only guaranteed if every change
-// goes through its methods. So use cases, httpapi and worker code must not
-// assign its fields directly. The check is a name-based heuristic (no type
-// information): it flags assignments to a selector whose name is an entity
-// field, in non-test files of the feature's root package (other than the entity
-// files themselves), httpapi and worker.
-func CheckEntityFieldWrites(root string) ([]Violation, error) {
-	internal := filepath.Join(root, "internal")
-	entries, err := os.ReadDir(internal)
-	if err != nil {
-		return nil, err
-	}
-
-	var out []Violation
-	for _, e := range entries {
-		if !e.IsDir() || !IsModuleName(e.Name()) {
-			continue
-		}
-		feature := filepath.Join(internal, e.Name())
-		fields, entityFiles, err := entityFields(feature)
-		if err != nil {
-			return nil, err
-		}
-		if len(fields) == 0 {
-			continue
-		}
-
-		for _, dir := range []string{feature, filepath.Join(feature, "worker"), filepath.Join(feature, "httpapi")} {
-			files, _ := filepath.Glob(filepath.Join(dir, "*.go"))
-			for _, file := range files {
-				if strings.HasSuffix(file, "_test.go") || slices.Contains(entityFiles, file) {
-					continue
-				}
-				fset := token.NewFileSet()
-				f, err := parser.ParseFile(fset, file, nil, parser.SkipObjectResolution)
-				if err != nil {
-					return nil, err
-				}
-				ast.Inspect(f, func(n ast.Node) bool {
-					var targets []ast.Expr
-					switch st := n.(type) {
-					case *ast.AssignStmt:
-						targets = st.Lhs
-					case *ast.IncDecStmt:
-						targets = []ast.Expr{st.X}
-					}
-					for _, t := range targets {
-						if sel, ok := t.(*ast.SelectorExpr); ok && slices.Contains(fields, sel.Sel.Name) {
-							rel, _ := filepath.Rel(internal, file)
-							out = append(out, Violation{
-								Package: filepath.ToSlash(rel),
-								Import:  fset.Position(sel.Pos()).String(),
-								Rule:    "do not assign entity fields outside the entity file and postgres/mapping.go",
-								Fix:     "change the entity through its methods (New<Entity>, Edit, Archive, ...) so its rules apply; add a method if none fits",
-							})
-						}
-					}
-					return true
-				})
-			}
-		}
-	}
-	return out, nil
-}
+// pure and every change goes through its methods, so two checks guard it:
+// CheckEntityImports (here, per file) and CheckEntityFieldWrites (typed.go).
 
 // CheckEntityImports enforces that a file declaring an entity stays pure: it may
 // import only the standard library, platform/errs, platform/ids and the

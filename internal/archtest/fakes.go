@@ -12,16 +12,16 @@ import (
 )
 
 // CheckNoRepositoryFakes fails when a feature's Repository interface has a
-// hand-written implementation outside the feature's own repository package.
+// hand-written implementation outside the feature's own postgres package.
 //
-// The domain package owns the Repository interface (<m>/domain/repository.go) so the
-// service does not depend on Postgres, but that makes a fake easy to write, and
-// a fake only proves the service against itself. Tests use the real repository
+// The feature root owns the Repository interface (<m>/repository.go) so the
+// use cases do not depend on Postgres, but that makes a fake easy to write, and
+// a fake only proves the use cases against themselves. Tests use the real repository
 // over a real database (testutil.NewDB). Third-party boundaries (the outbox,
 // mail) may be faked: they are not Repository interfaces.
 //
-// A feature that has a repository package must declare its Repository interface
-// in <m>/domain/repository.go; otherwise the guard would silently skip the feature.
+// A feature that has a postgres package must declare its Repository interface
+// in <m>/repository.go; otherwise the guard would silently skip the feature.
 func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 	internal := filepath.Join(root, "internal")
 	entries, err := os.ReadDir(internal)
@@ -34,17 +34,17 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 		if !e.IsDir() || !IsModuleName(e.Name()) {
 			continue
 		}
-		methods, err := repositoryMethods(filepath.Join(internal, e.Name(), "domain", "repository.go"))
+		methods, err := repositoryMethods(filepath.Join(internal, e.Name(), "repository.go"))
 		if err != nil && !os.IsNotExist(err) {
 			return nil, err
 		}
 		if len(methods) == 0 {
-			if info, statErr := os.Stat(filepath.Join(internal, e.Name(), "repository")); statErr == nil && info.IsDir() {
+			if info, statErr := os.Stat(filepath.Join(internal, e.Name(), "postgres")); statErr == nil && info.IsDir() {
 				out = append(out, Violation{
 					Package: e.Name(),
 					Import:  "(missing Repository interface)",
-					Rule:    "a feature with a repository package must declare `type Repository interface` in <m>/domain/repository.go",
-					Fix:     "declare the interface in <m>/domain, next to the data types it uses; <m>/repository implements it and <m>/service consumes it",
+					Rule:    "a feature with a postgres package must declare `type Repository interface` in <m>/repository.go",
+					Fix:     "declare the interface at the feature root, next to the data types it uses; <m>/postgres implements it and the use cases consume it",
 				})
 			}
 			continue
@@ -63,16 +63,14 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 			}
 			// Real repositories (this feature's and every other feature's) are the
 			// implementations the rule wants; only look elsewhere for fakes.
-			if filepath.Base(path) == "repository" && filepath.Dir(path) != internal && IsModuleName(filepath.Base(filepath.Dir(path))) {
+			if filepath.Base(path) == "postgres" && filepath.Dir(path) != internal && IsModuleName(filepath.Base(filepath.Dir(path))) {
 				return nil
 			}
 			// A feature's Service legitimately has the same method names as a
-			// Repository (Create, Get, ...), so in the feature's domain and service
-			// packages that one receiver is exempt; any other type there, in a test
-			// or not, is checked.
-			parent := filepath.Dir(path)
-			isFeaturePkg := (filepath.Base(path) == "domain" || filepath.Base(path) == "service") &&
-				filepath.Dir(parent) == internal && IsModuleName(filepath.Base(parent))
+			// Repository (Create, Get, ...), so in the feature's root package that
+			// one receiver is exempt; any other type there, in a test or not, is
+			// checked.
+			isFeaturePkg := filepath.Dir(path) == internal && IsModuleName(filepath.Base(path))
 			types, err := methodSets(path, false)
 			if err != nil {
 				return err
@@ -86,7 +84,7 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 						Package: filepath.ToSlash(rel),
 						Import:  "type " + name,
 						Rule:    "no hand-written fake of " + e.Name() + ".Repository",
-						Fix:     "test against the real repository: " + e.Name() + "/repository.New(testutil.NewDB(t), ...). Only third-party boundaries (outbox, mail) get fakes",
+						Fix:     "test against the real repository: " + e.Name() + "/postgres.New(testutil.NewDB(t), ...). Only third-party boundaries (outbox, mail) get fakes",
 					})
 				}
 			}

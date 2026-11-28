@@ -1,6 +1,6 @@
 // Command newmodule scaffolds a business feature with the shape of the reference
-// feature (internal/notes): the domain package (entity and Repository interface),
-// and its service, events, repository and handler packages, a README, a
+// feature (internal/notes): the root package (entity, Repository interface, Service
+// and use cases), its events, postgres and httpapi packages, a README, a
 // migration, sqlc queries, OpenAPI paths and tests.
 //
 //	go run ./tools/newmodule --name projects --singular project          # preview
@@ -132,23 +132,23 @@ func nextSteps(modulePath string, n Names) string {
 	return fmt.Sprintf(`
 Written. Next:
 
- 1. Edit the migration, the entity (internal/%[1]s/domain) and the use cases (internal/%[1]s/service)
+ 1. Edit the migration, the entity and the use cases (both directly in internal/%[1]s)
     so they describe your resource (the scaffold is the notes example renamed:
-    title/body/archive). Keep names and shapes consistent: spec, SQL, domain and
-    handlers must agree.
+    title/body/archive). Keep names and shapes consistent: spec, SQL, entity and
+    internal/%[1]s/httpapi must agree.
  2. make gen        # generates the API interface and typed SQL
  3. Wire the feature: add internal/bootstrap/wire_%[1]s.go (copy wire_notes.go):
 
-      func wire%[4]s(d deps) *%[1]shandler.Handler {
-          svc := %[1]ssvc.New(%[1]srepo.New(d.pool, d.publisher), d.clock)
-          return %[1]shandler.New(svc)
+      func wire%[4]s(d deps) *%[1]shttp.Handler {
+          svc := %[1]s.NewService(%[1]spg.New(d.pool, d.publisher), d.clock)
+          return %[1]shttp.New(svc)
       }
 
     with these imports:
 
-          %[1]shandler "%[2]s/internal/%[1]s/handler"
-          %[1]srepo    "%[2]s/internal/%[1]s/repository"
-          %[1]ssvc     "%[2]s/internal/%[1]s/service"
+          "%[2]s/internal/%[1]s"
+          %[1]shttp "%[2]s/internal/%[1]s/httpapi"
+          %[1]spg   "%[2]s/internal/%[1]s/postgres"
 
     then call it from internal/bootstrap/app.go:
 
@@ -158,7 +158,7 @@ Written. Next:
       }
       type (
           ...
-          %[1]sAPI = %[1]shandler.Handler
+          %[1]sAPI = %[1]shttp.Handler
       )
 
       handlers := apiHandlers{..., %[1]sAPI: wire%[4]s(d)}

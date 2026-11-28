@@ -11,7 +11,7 @@ api/                 the HTTP contract (openapi.yaml, paths/, schemas/) and its 
 cmd/app/             the binary: serve | migrate | healthcheck | version
 db/                  schema.sql, the checked-in snapshot of the migrated schema
 migrations/          goose SQL, forward-only (also embedded in the binary)
-internal/<feature>/  business features: domain/, service/, repository/, handler/, events/, optional worker/ (folders only, plus a README)
+internal/<feature>/  business features: entity and use cases at the top, then postgres/, httpapi/, events/, optional worker/
 internal/platform/   shared technical packages, no business logic
 internal/integrations/  third-party adapters behind ports declared by features
 internal/bootstrap/  composition root: one wire_<feature>.go each; only cmd/ imports it
@@ -26,10 +26,10 @@ sqlc.yaml  Makefile  Dockerfile  compose.yaml  tools.mod  lefthook.yml   build a
 Every feature (module) is grouped under its own folder, one package per layer ([ADR 0011](decisions/0011-layer-subpackages.md) and [ADR 0012](decisions/0012-domain-folder.md), which refine [ADR 0010](decisions/0010-package-by-feature-handler-service-repository.md)). The feature folder itself holds no Go files:
 
 ```
-internal/<m>/domain/      entity: rules, value types, domain errors and the Repository interface
-internal/<m>/service/     use cases (one file each) and ports for third parties
-internal/<m>/repository/  Repository over Postgres; the only importer of internal/gen/db/<m>
-internal/<m>/handler/     strict-server handlers; maps DTOs to use-case inputs; the only importer of internal/gen/api
+internal/<m>/      entity: rules, value types, domain errors and the Repository interface
+internal/<m>/     use cases (one file each) and ports for third parties
+internal/<m>/postgres/  Repository over Postgres; the only importer of internal/gen/db/<m>
+internal/<m>/httpapi/     strict-server handlers; maps DTOs to use-case inputs; the only importer of internal/gen/api
 internal/<m>/events/      public, versioned event contract (the only thing other features may import)
 internal/<m>/worker/      optional: job workers and event subscribers; they call the service, like handler does for HTTP
 ```
@@ -39,23 +39,23 @@ internal/<m>/worker/      optional: job workers and event subscribers; they call
 | I want to... | Layer | Write it in |
 | --- | --- | --- |
 | change the API contract | contract | `api/*.yaml`, then `make gen` |
-| add a business rule | domain | `<m>/domain/<entity>.go` (a method) |
-| add a use case (a sequence of steps) | service | `<m>/service/<usecase>.go` (one file each) |
-| change SQL, saving or locking | repository | `<m>/repository/` and the `.sql` file |
-| map JSON/HTTP to a use case | handler | `<m>/handler/` |
-| call a third party | port + adapter | interface in `<m>/service/ports.go`, adapter in `internal/integrations/<p>` |
-| read another feature's data | interface | declared in `<m>/service/ports.go`, wired in bootstrap |
-| background work | job or subscriber | the use case in `<m>/service`, the registration in `<m>/worker` |
+| add a business rule | domain | `<m>/<entity>.go` (a method) |
+| add a use case (a sequence of steps) | service | `<m>/<usecase>.go` (one file each) |
+| change SQL, saving or locking | repository | `<m>/postgres/` and the `.sql` file |
+| map JSON/HTTP to a use case | handler | `<m>/httpapi/` |
+| call a third party | port + adapter | interface in `<m>/ports.go`, adapter in `internal/integrations/<p>` |
+| read another feature's data | interface | declared in `<m>/ports.go`, wired in bootstrap |
+| background work | job or subscriber | the use case in `<m>`, the registration in `<m>/worker` |
 
 A quick way to decide: if the code is a **rule**, it belongs in the domain (the entity). If it is a sequence of **steps**, it belongs in the service. **SQL** goes in the repository, and **JSON or HTTP** goes in the handler. In everyday terms, the service holds the use cases and the repository is the store.
 
 ```mermaid
 flowchart LR
     Client --> httpx["platform/httpx<br/>middleware, errors"]
-    httpx --> handler["<m>/handler<br/>map DTO to input"]
-    handler --> service["<m>/service<br/>use cases"]
-    service --> domain["<m>/domain<br/>rules, Repository interface"]
-    service -- "domain.Repository" --> repo["<m>/repository<br/>Postgres"]
+    httpx --> handler["<m>/httpapi<br/>map DTO to input"]
+    handler --> service["<m><br/>use cases"]
+    service --> domain["<m><br/>rules, Repository interface"]
+    service -- "domain.Repository" --> repo["<m>/postgres<br/>Postgres"]
     repo -. implements .-> domain
     repo --> pg[(Postgres 18)]
     service -. port .-> integ["integrations/*<br/>third parties"]

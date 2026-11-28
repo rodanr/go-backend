@@ -3,9 +3,9 @@ package bootstrap
 import (
 	"runtime"
 
-	identityhandler "example.com/go-backend/internal/identity/handler"
-	identityrepo "example.com/go-backend/internal/identity/repository"
-	identitysvc "example.com/go-backend/internal/identity/service"
+	"example.com/go-backend/internal/identity"
+	identityhttp "example.com/go-backend/internal/identity/httpapi"
+	identitypg "example.com/go-backend/internal/identity/postgres"
 	identityworker "example.com/go-backend/internal/identity/worker"
 	"example.com/go-backend/internal/platform/config"
 	"example.com/go-backend/internal/platform/mail"
@@ -14,16 +14,16 @@ import (
 
 // wireIdentity builds the identity feature: repository -> service -> handler,
 // and registers its event subscribers and background jobs.
-func wireIdentity(d deps) (*identitysvc.Service, *identityhandler.Handler) {
-	cfg := identitysvc.DefaultConfig()
+func wireIdentity(d deps) (*identity.Service, *identityhttp.Handler) {
+	cfg := identity.DefaultConfig()
 	cfg.OpenSignup = d.cfg.SignupMode == config.SignupOpen
 
-	svc := identitysvc.New(
-		identityrepo.New(d.pool, d.publisher),
+	svc := identity.NewService(
+		identitypg.New(d.pool, d.publisher),
 		// At most min(4, CPUs) concurrent hashes bounds memory on small hosts.
 		password.NewHasher(password.Default(), min(4, runtime.NumCPU())),
 		identityMailer{q: mail.NewQueue(d.jobClient)}, d.limiter, d.jobClient, d.clock, d.log, cfg,
 	)
 	identityworker.Register(d.jobReg, d.evReg, svc)
-	return svc, identityhandler.New(svc)
+	return svc, identityhttp.New(svc)
 }

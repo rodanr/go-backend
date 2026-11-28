@@ -19,23 +19,23 @@ import re
 p = "internal/bootstrap/app.go"
 s = open(p).read()
 mod = re.search(r'^module (\S+)', open("go.mod").read(), re.M).group(1)
-s = s.replace('\tnoteshandler "', f'\tprojectshandler "{mod}/internal/projects/handler"\n\tnoteshandler "', 1)
+s = s.replace('\tnoteshttp "', f'\tprojectshttp "{mod}/internal/projects/httpapi"\n\tnoteshttp "', 1)
 s = s.replace("\t*notesAPI\n", "\t*notesAPI\n\t*projectsAPI\n", 1)
-s = s.replace("\tnotesAPI    = noteshandler.Handler\n", "\tnotesAPI    = noteshandler.Handler\n\tprojectsAPI = projectshandler.Handler\n", 1)
+s = s.replace("\tnotesAPI    = noteshttp.Handler\n", "\tnotesAPI    = noteshttp.Handler\n\tprojectsAPI = projectshttp.Handler\n", 1)
 s = s.replace("notesAPI: wireNotes(d)}", "notesAPI: wireNotes(d), projectsAPI: wireProjects(d)}", 1)
 open(p, "w").write(s)
 open("internal/bootstrap/wire_projects.go", "w").write(f"""package bootstrap
 
 import (
-	projectshandler "{mod}/internal/projects/handler"
-	projectsrepo "{mod}/internal/projects/repository"
-	projectssvc "{mod}/internal/projects/service"
+	"{mod}/internal/projects"
+	projectshttp "{mod}/internal/projects/httpapi"
+	projectspg "{mod}/internal/projects/postgres"
 )
 
-// wireProjects builds the projects feature: repository -> service -> handler.
-func wireProjects(d deps) *projectshandler.Handler {{
-	svc := projectssvc.New(projectsrepo.New(d.pool, d.publisher), d.clock)
-	return projectshandler.New(svc)
+// wireProjects builds the projects feature: postgres -> service -> httpapi.
+func wireProjects(d deps) *projectshttp.Handler {{
+	svc := projects.NewService(projectspg.New(d.pool, d.publisher), d.clock)
+	return projectshttp.New(svc)
 }}
 """)
 PY

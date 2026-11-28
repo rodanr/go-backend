@@ -17,8 +17,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"example.com/go-backend/internal/gen/api"
-	identityhandler "example.com/go-backend/internal/identity/handler"
-	noteshandler "example.com/go-backend/internal/notes/handler"
+	identityhttp "example.com/go-backend/internal/identity/httpapi"
+	noteshttp "example.com/go-backend/internal/notes/httpapi"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/config"
@@ -115,8 +115,8 @@ type apiHandlers struct {
 // Aliases give each embedded handler a distinct field name (both packages call
 // their type Handler).
 type (
-	identityAPI = identityhandler.Handler
-	notesAPI    = noteshandler.Handler
+	identityAPI = identityhttp.Handler
+	notesAPI    = noteshttp.Handler
 )
 
 var _ api.StrictServerInterface = apiHandlers{}

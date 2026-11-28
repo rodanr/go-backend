@@ -1,0 +1,135 @@
+// Package postgres is the storage layer of the @@plural@@ feature: it implements
+// @@plural@@.Repository over Postgres using the sqlc-generated queries. It is the only
+// package that imports internal/gen/db/@@plural@@, and it maps rows to the entity in
+// mapping.go. It contains SQL, locking and mapping; no business rules.
+package postgres
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+
+	@@plural@@db "example.com/go-backend/internal/gen/db/@@plural@@"
+	"example.com/go-backend/internal/@@plural@@"
+	@@plural@@events "example.com/go-backend/internal/@@plural@@/events"
+	"example.com/go-backend/internal/platform/errs"
+	"example.com/go-backend/internal/platform/events"
+	"example.com/go-backend/internal/platform/ids"
+	"example.com/go-backend/internal/platform/pg"
+)
+
+// DB is what a Repository needs from the pool: queries and the ability to begin
+// a transaction. *pgxpool.Pool satisfies it.
+type DB interface {
+	pg.Querier
+	pg.Beginner
+}
+
+// Repository reads and writes @@plural@@. All writes go through Create and Update so
+// row locking, saving and event publishing cannot be forgotten.
+type Repository struct {
+	q      pg.Querier
+	run    pg.Runner
+	events events.Publisher
+}
+
+var _ @@plural@@.Repository = (*Repository)(nil)
+
+// New returns a Repository over the pool.
+func New(db DB, publisher events.Publisher) *Repository {
+	return &Repository{q: db, run: pg.NewRunner(db), events: publisher}
+}
+
+// WithTx returns a Repository that joins tx instead of starting its own
+// transactions, for writes that span several features. The caller owns commit
+// and rollback.
+func (r *Repository) WithTx(tx pgx.Tx) *Repository {
+	return &Repository{q: tx, run: r.run.WithTx(tx), events: r.events}
+}
+
+// inTx runs fn in the caller's transaction, or starts one (retrying deadlocks).
+func (r *Repository) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
+	return r.run.InTx(ctx, fn)
+}
+
+// Create inserts a new @@singular@@ and publishes evs in the same transaction.
+func (r *Repository) Create(ctx context.Context, n *@@plural@@.@@Singular@@, evs ...@@plural@@events.Event) error {
+	return r.inTx(ctx, func(tx pgx.Tx) error {
+		if err := @@plural@@db.New(tx).Create@@Singular@@(ctx, createParams(n)); err != nil {
+			return fmt.Errorf("insert @@singular@@: %w", err)
+		}
+		return r.publish(ctx, tx, evs)
+	})
+}
+
+// Update loads the @@singular@@ under a row lock, runs fn, saves the result and
+// publishes the events fn returned, all in one transaction.
+//
+// fn must be pure: no I/O, no clock, no goroutines. It can run again after a
+// deadlock retry, and anything it did outside the transaction would repeat.
+// Whether the caller may act on the @@singular@@ is the entity's decision (it answers
+// "not found" to non-owners); this method only guarantees atomicity.
+func (r *Repository) Update(ctx context.Context, id ids.ID, fn func(*@@plural@@.@@Singular@@) ([]@@plural@@events.Event, error)) (*@@plural@@.@@Singular@@, error) {
+	var out *@@plural@@.@@Singular@@
+	err := r.inTx(ctx, func(tx pgx.Tx) error {
+		q := @@plural@@db.New(tx)
+
+		row, err := q.Get@@Singular@@ForUpdate(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errs.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("lock @@singular@@ %s: %w", id, err)
+		}
+
+		n := @@singular@@FromRow(row)
+		evs, err := fn(n)
+		if err != nil {
+			return err
+		}
+
+		saved, err := q.Update@@Singular@@(ctx, updateParams(n))
+		if err != nil {
+			return fmt.Errorf("update @@singular@@ %s: %w", id, err)
+		}
+		if err := r.publish(ctx, tx, evs); err != nil {
+			return err
+		}
+		out = @@singular@@FromRow(saved)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Get returns a @@singular@@ owned by owner. A @@singular@@ owned by someone else is reported
+// as not found.
+func (r *Repository) Get(ctx context.Context, id, owner ids.ID) (*@@plural@@.@@Singular@@, error) {
+	row, err := @@plural@@db.New(r.q).Get@@Singular@@(ctx, id, owner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errs.ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get @@singular@@ %s: %w", id, err)
+	}
+	return @@singular@@FromRow(row), nil
+}
+
+// List returns up to p.Limit @@plural@@, newest first.
+func (r *Repository) List(ctx context.Context, p @@plural@@.ListParams) ([]*@@plural@@.@@Singular@@, error) {
+	rows, err := @@plural@@db.New(r.q).List@@Plural@@(ctx, @@plural@@db.List@@Plural@@Params{
+		OwnerID: p.Owner, IncludeArchived: p.IncludeArchived, After: p.After, RowLimit: int32(p.Limit), //nolint:gosec // Limit is clamped by page.Limit
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list @@plural@@: %w", err)
+	}
+	out := make([]*@@plural@@.@@Singular@@, len(rows))
+	for i, row := range rows {
+		out[i] = @@singular@@FromRow(row)
+	}
+	return out, nil
+}

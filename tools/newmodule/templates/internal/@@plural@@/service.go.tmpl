@@ -1,0 +1,22 @@
+// Package @@plural@@ is the @@plural@@ feature: the @@Singular@@ entity and its rules (@@singular@@.go),
+// the error codes, the Repository interface the use cases need from storage,
+// and the Service with one file per use case. Business code lives here and does
+// no I/O of its own: it imports no net/http, SQL or generated code, and an
+// entity file imports only the standard library, platform/errs, platform/ids and
+// @@plural@@/events. Plumbing is in @@plural@@/postgres (storage) and @@plural@@/httpapi (HTTP).
+package @@plural@@
+
+import (
+	"example.com/go-backend/internal/platform/clock"
+)
+
+// Service holds the @@plural@@ use cases.
+type Service struct {
+	repo  Repository
+	clock clock.Clock
+}
+
+// NewService returns a Service.
+func NewService(repo Repository, clk clock.Clock) *Service {
+	return &Service{repo: repo, clock: clk}
+}

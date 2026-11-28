@@ -34,4 +34,4 @@ Short explanations of terms used across these docs. Skim it once; come back when
 
 **Strict server.** The generated HTTP layer that decodes requests and calls your handler with typed inputs and outputs, so mismatches with the OpenAPI contract fail at compile time.
 
-**Use case.** One thing the system can do, such as "update a note". It lives in one file in `<m>/service` and describes the steps, while the rules live in the entity.
+**Use case.** One thing the system can do, such as "update a note". It lives in one file in `<m>` and describes the steps, while the rules live in the entity.

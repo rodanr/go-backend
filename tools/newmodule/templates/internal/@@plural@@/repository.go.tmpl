@@ -1,0 +1,33 @@
+package @@plural@@
+
+import (
+	"context"
+
+	"example.com/go-backend/internal/@@plural@@/events"
+	"example.com/go-backend/internal/platform/ids"
+)
+
+// Repository is what the use cases need from storage. This package owns the
+// interface (the consumer defines what it needs); @@plural@@/postgres implements it
+// over Postgres and the use cases consume it. Tests use the real
+// implementation, never a hand-written fake.
+type Repository interface {
+	// Create stores a new @@singular@@ and publishes evs in the same transaction.
+	Create(ctx context.Context, n *@@Singular@@, evs ...events.Event) error
+	// Get returns a @@singular@@ owned by owner; someone else's @@singular@@ is "not found".
+	Get(ctx context.Context, id, owner ids.ID) (*@@Singular@@, error)
+	// List returns up to p.Limit @@plural@@, newest first.
+	List(ctx context.Context, p ListParams) ([]*@@Singular@@, error)
+	// Update loads the @@singular@@ under a row lock, runs fn, saves the result and
+	// publishes the events fn returns, all in one transaction. fn must be pure
+	// (no I/O, no clock): it can run again after a deadlock retry.
+	Update(ctx context.Context, id ids.ID, fn func(*@@Singular@@) ([]events.Event, error)) (*@@Singular@@, error)
+}
+
+// ListParams selects a page of an owner's @@plural@@, newest first.
+type ListParams struct {
+	Owner           ids.ID
+	IncludeArchived bool
+	After           *ids.ID // keyset cursor: only @@plural@@ older than this id
+	Limit           int     // rows to return (callers ask for one extra to detect more)
+}

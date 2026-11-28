@@ -77,12 +77,12 @@ flowchart LR
 | I want to... | Write it in |
 | --- | --- |
 | change the API contract | `api/*.yaml`, then `make gen` |
-| add a business rule | the entity: a method in `internal/<m>/domain/<entity>.go` |
-| add a use case (a sequence of steps) | `internal/<m>/service/<usecase>.go` (one file each) |
-| change SQL or how things are saved | `internal/<m>/repository/` and its `.sql` file |
-| map JSON and HTTP to a use case | `internal/<m>/handler/` |
-| run work from a job or an event | the use case in `<m>/service`, registered in `<m>/worker` |
-| call a third party | a port in `<m>/service/ports.go`, an adapter in `internal/integrations/<p>` |
+| add a business rule | the entity: a method in `internal/<m>/<entity>.go` |
+| add a use case (a sequence of steps) | `internal/<m>/<usecase>.go` (one file each) |
+| change SQL or how things are saved | `internal/<m>/postgres/` and its `.sql` file |
+| map JSON and HTTP to a use case | `internal/<m>/httpapi/` |
+| run work from a job or an event | the use case in `<m>`, registered in `<m>/worker` |
+| call a third party | a port in `<m>/ports.go`, an adapter in `internal/integrations/<p>` |
 
 New here? Read [`docs/README.md`](docs/README.md) for a reading order, then [`docs/request-walkthrough.md`](docs/request-walkthrough.md), which follows one request through the code, file by file.
 
@@ -108,7 +108,7 @@ New here? Read [`docs/README.md`](docs/README.md) for a reading order, then [`do
 api/                 the OpenAPI contract and its tooling config
 cmd/app/             the program: serve | migrate | healthcheck | version
 internal/<feature>/  one folder per feature (notes, identity, ...), with
-                     domain/ service/ repository/ handler/ events/ and an optional worker/
+                     entity and use cases at the top, then postgres/ httpapi/ events/ and an optional worker/
 internal/platform/   shared plumbing (config, database, HTTP helpers, errors, health, ...)
 internal/bootstrap/  the one place that plugs every feature together
 internal/archtest/   tests that enforce the architecture

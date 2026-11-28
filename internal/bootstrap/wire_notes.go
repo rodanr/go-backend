@@ -1,13 +1,13 @@
 package bootstrap
 
 import (
-	noteshandler "example.com/go-backend/internal/notes/handler"
-	notesrepo "example.com/go-backend/internal/notes/repository"
-	notessvc "example.com/go-backend/internal/notes/service"
+	"example.com/go-backend/internal/notes"
+	noteshttp "example.com/go-backend/internal/notes/httpapi"
+	notespg "example.com/go-backend/internal/notes/postgres"
 )
 
 // wireNotes builds the notes feature: repository -> service -> handler.
-func wireNotes(d deps) *noteshandler.Handler {
-	svc := notessvc.New(notesrepo.New(d.pool, d.publisher), d.clock)
-	return noteshandler.New(svc)
+func wireNotes(d deps) *noteshttp.Handler {
+	svc := notes.NewService(notespg.New(d.pool, d.publisher), d.clock)
+	return noteshttp.New(svc)
 }

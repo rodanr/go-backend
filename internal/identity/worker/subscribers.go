@@ -3,8 +3,8 @@ package worker
 import (
 	"context"
 
+	"example.com/go-backend/internal/identity"
 	idevents "example.com/go-backend/internal/identity/events"
-	"example.com/go-backend/internal/identity/service"
 	"example.com/go-backend/internal/platform/events"
 )
 
@@ -13,7 +13,7 @@ const auditSubscriber = "identity.audit_log"
 // registerSubscribers subscribes the auth audit log to this feature's own
 // published events. Delivery is at least once and RecordAudit is idempotent on the
 // event id, so redelivery never duplicates a row.
-func registerSubscribers(reg *events.Registry, svc *service.Service) {
+func registerSubscribers(reg *events.Registry, svc *identity.Service) {
 	events.Subscribe(reg, auditSubscriber, idevents.TypeUserRegistered, 1,
 		func(ctx context.Context, env events.Envelope, p idevents.UserRegisteredV1) error {
 			// The audit log keeps the user id only: the email address stays in the

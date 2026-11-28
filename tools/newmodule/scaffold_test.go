@@ -118,9 +118,9 @@ func TestRenderUsesTheNamesEverywhere(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"internal/projects/domain/project.go", "internal/projects/domain/repository.go", "internal/projects/README.md",
-		"internal/projects/service/service.go", "internal/projects/repository/repository.go",
-		"internal/projects/handler/handler.go", "internal/projects/events/events.go",
+		"internal/projects/project.go", "internal/projects/repository.go", "internal/projects/README.md",
+		"internal/projects/service.go", "internal/projects/postgres/repository.go",
+		"internal/projects/httpapi/handler.go", "internal/projects/events/events.go",
 		"api/paths/projects.yaml", "api/schemas/project.yaml", "migrations/00009_projects.sql",
 	} {
 		if !have[want] {
@@ -201,16 +201,16 @@ func TestApplyWritesFilesAndPatchesSQLCAndOpenAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, rel := range []string{"internal/projects/service/service.go", "migrations/00008_projects.sql", "api/paths/projects.yaml"} {
+	for _, rel := range []string{"internal/projects/service.go", "migrations/00008_projects.sql", "api/paths/projects.yaml"} {
 		if _, err := os.Stat(filepath.Join(tmp, rel)); err != nil {
 			t.Errorf("missing %s: %v", rel, err)
 		}
 	}
 	sqlc, _ := os.ReadFile(filepath.Join(tmp, "sqlc.yaml"))
-	if !strings.Contains(string(sqlc), "queries: internal/projects/repository") || !strings.Contains(string(sqlc), "out: internal/gen/db/projects") {
+	if !strings.Contains(string(sqlc), "queries: internal/projects/postgres") || !strings.Contains(string(sqlc), "out: internal/gen/db/projects") {
 		t.Errorf("sqlc.yaml was not patched:\n%s", sqlc)
 	}
-	if strings.Index(string(sqlc), "internal/projects/repository") > strings.Index(string(sqlc), "\nrules:\n  - name: update-needs-where") {
+	if strings.Index(string(sqlc), "internal/projects/postgres") > strings.Index(string(sqlc), "\nrules:\n  - name: update-needs-where") {
 		t.Error("the sqlc entry must be inserted before the top-level rules")
 	}
 	spec, _ := os.ReadFile(filepath.Join(tmp, "api", "openapi.yaml"))

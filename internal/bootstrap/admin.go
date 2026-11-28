@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	identitysvc "example.com/go-backend/internal/identity/service"
+	"example.com/go-backend/internal/identity"
 	"example.com/go-backend/internal/platform/ids"
 )
 
@@ -12,7 +12,7 @@ import (
 // shell access to the server, not on behalf of an API caller, so they are
 // reachable only through the `app admin` command (and tests).
 type Admin struct {
-	svc *identitysvc.Service
+	svc *identity.Service
 }
 
 // CreateInvite issues a single-use invitation code for an address.

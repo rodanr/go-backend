@@ -24,7 +24,7 @@ Run `go run ./tools/rename --name <name> --module <module>` (dry run) and show t
 ## 3. Apply (after the user agrees)
 
 1. `make rename name=<name> module=<module> apply=1` (it refuses a dirty git tree; the template checkout should be clean).
-2. If `notes` is being deleted: remove `internal/notes/` (`domain/`, `service/`, `repository/`, `handler/`, `events/`, `README.md`), its sqlc entry in `sqlc.yaml`, its `api/paths/notes.yaml` and path reference, its `internal/bootstrap/wire_notes.go`, its handler in `apiHandlers` (`app.go`), and its migration. Then regenerate (`make gen`) and refresh `db/schema.sql` (`make db-check` shows the diff to commit).
+2. If `notes` is being deleted: remove `internal/notes/` (the entity and use-case files, `postgres/`, `httpapi/`, `events/`, `README.md`), its sqlc entry in `sqlc.yaml`, its `api/paths/notes.yaml` and path reference, its `internal/bootstrap/wire_notes.go`, its handler in `apiHandlers` (`app.go`), and its migration. Then regenerate (`make gen`) and refresh `db/schema.sql` (`make db-check` shows the diff to commit).
 3. `make fmt` then `make gen` (when generators exist) then `make check`. Fix anything that fails and report real output.
 4. Update `README.md` (what this project is) and set `TEMPLATE_VERSION` handling: keep the file, it records which template version the project started from.
 

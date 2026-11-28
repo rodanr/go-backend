@@ -5,21 +5,20 @@
 // by archtest_test.go. Every violation names the rule and the fix, because the
 // reader is often an AI agent that needs to know what to do next.
 //
-// Layout (see docs/architecture.md): package by feature, one sub-package per
-// layer, handler -> service -> domain <- repository. A feature's own folder holds
-// only sub-packages, no Go files.
+// Layout (see docs/architecture.md and ADR 0015): package by feature, business
+// code at the feature root, plumbing in postgres/ and httpapi/.
 //
-//	internal/<m>/domain     entity: rules, value types, errors and the Repository
-//	                        interface; stdlib, platform/errs, platform/ids and its
-//	                        own events only
-//	internal/<m>/service    use cases; no net/http, no SQL, no generated code;
-//	                        talks to storage through domain.Repository
+//	internal/<m>            root: entity, errors, Repository interface, Service,
+//	                        use cases and ports; no net/http, no SQL, no generated
+//	                        code; an entity file imports only the standard library,
+//	                        platform/errs, platform/ids and its own events
 //	internal/<m>/events     public event contract: stdlib + platform/ids only
-//	internal/<m>/repository implements domain.Repository; the only importer of
-//	                        internal/gen/db/<m>; never imports service
-//	internal/<m>/handler    calls service; the only importer of internal/gen/api
-//	internal/<m>/worker     optional: job workers and event subscribers; calls
-//	                        service, like handler does for HTTP
+//	internal/<m>/postgres   implements the root Repository; the only importer of
+//	                        internal/gen/db/<m>
+//	internal/<m>/httpapi    calls the root Service; the only importer of
+//	                        internal/gen/api
+//	internal/<m>/worker     optional: job workers and event subscribers; calls the
+//	                        root Service, like httpapi does for HTTP
 package archtest
 
 import (
@@ -143,15 +142,8 @@ func checkImport(modulePath, pkg string, from loc, imp string, inTest bool) []Vi
 	case kindStdlib:
 		return stdlibRules(pkg, from, imp)
 	case kindExternal:
-		// Third-party libraries are policed by golangci depguard, except in a
-		// feature's domain package, which may use the standard library only.
-		if f := from; f.kind == kindModule && f.sub == "domain" && !inTest {
-			return []Violation{{
-				Package: pkg, Import: imp,
-				Rule: "a feature's domain package may import only the standard library, platform/errs, platform/ids and its own events",
-				Fix:  "keep third-party libraries out of the domain; use them in <m>/service, <m>/repository or <m>/handler",
-			}}
-		}
+		// Third-party libraries are policed by golangci depguard; a feature's
+		// entity files are checked by CheckEntityImports.
 		return nil
 	default:
 		// Packages of this module are judged below.
@@ -165,22 +157,22 @@ func checkImport(modulePath, pkg string, from loc, imp string, inTest bool) []Vi
 	if to.kind == kindGen && !inTest {
 		switch to.sub {
 		case "db":
-			if from.kind != kindModule || from.sub != "repository" || from.module != to.module {
-				add("only internal/<m>/repository may import internal/gen/db/<m>",
-					"move the query call into the feature's repository and expose it through a Repository method")
+			if from.kind != kindModule || from.sub != "postgres" || from.module != to.module {
+				add("only internal/<m>/postgres may import internal/gen/db/<m>",
+					"move the query call into the feature's postgres package and expose it through a Repository method")
 			}
 		case "api":
-			isHandler := from.kind == kindModule && from.sub == "handler"
-			if !isHandler && from.kind != kindBootstrap && from.kind != kindPlatform {
-				add("only */handler (and bootstrap/platform wiring) may import internal/gen/api",
-					"map generated request/response types to use-case inputs inside <m>/handler")
+			isHTTP := from.kind == kindModule && from.sub == "httpapi"
+			if !isHTTP && from.kind != kindBootstrap && from.kind != kindPlatform {
+				add("only */httpapi (and bootstrap/platform wiring) may import internal/gen/api",
+					"map generated request/response types to use-case inputs inside <m>/httpapi")
 			}
 		case "apiclient":
 			add("internal/gen/apiclient is test-only", "import it from a _test.go file")
 		}
 	}
-	if to.kind == kindGen && inTest && to.sub == "db" && from.kind == kindModule && from.sub != "repository" {
-		add("only internal/<m>/repository may import internal/gen/db/<m>, even in tests",
+	if to.kind == kindGen && inTest && to.sub == "db" && from.kind == kindModule && from.sub != "postgres" {
+		add("only internal/<m>/postgres may import internal/gen/db/<m>, even in tests",
 			"test through the Repository, not through generated queries")
 	}
 
@@ -193,7 +185,7 @@ func checkImport(modulePath, pkg string, from loc, imp string, inTest bool) []Vi
 	case kindIntegration:
 		if to.kind == kindModule || to.kind == kindBootstrap {
 			add("integrations must not import business modules",
-				"the feature declares the port in <m>/service/ports.go; the integration implements it without importing the feature")
+				"the feature declares the port in <m>/ports.go; the integration implements it without importing the feature")
 		}
 	case kindModule:
 		rules = append(rules, moduleRules(pkg, imp, from, to, inTest)...)
@@ -211,11 +203,11 @@ func stdlibRules(pkg string, from loc, imp string) []Violation {
 	if from.kind != kindModule {
 		return nil
 	}
-	if (from.sub == "domain" || from.sub == "service" || from.sub == "worker") && (imp == "net/http" || strings.HasPrefix(imp, "net/http/")) {
+	if (from.sub == "" || from.sub == "worker") && (imp == "net/http" || strings.HasPrefix(imp, "net/http/")) {
 		return []Violation{{
 			Package: pkg, Import: imp,
-			Rule: "a feature's domain, service and worker packages must not import net/http",
-			Fix:  "keep transport concerns in <m>/handler; the service works with plain inputs and errs",
+			Rule: "a feature's root and worker packages must not import net/http",
+			Fix:  "keep transport concerns in <m>/httpapi; use cases work with plain inputs and errs",
 		}}
 	}
 	return nil
@@ -227,42 +219,31 @@ func moduleRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 		out = append(out, Violation{Package: pkg, Import: imp, Rule: rule, Fix: fix})
 	}
 	sameModule := to.kind == kindModule && to.module == from.module
+	const otherFeature = "a feature may import another feature only through its events package"
+	const otherFeatureFix = "declare a small interface in <m>/ports.go that the other feature's Service satisfies; wire it in bootstrap (internal/bootstrap/adapters.go)"
 
 	switch from.sub {
-	case "": // a Go package directly in the feature folder; CheckRequired reports it once
-		return nil
-	case "domain":
-		if inTest {
-			return nil
-		}
-		allowed := to.kind == kindPlatform && (to.sub == "errs" || to.sub == "ids") ||
-			to.kind == kindModule && sameModule && to.sub == "events"
-		if !allowed {
-			add("a feature's domain package may import only the standard library, platform/errs, platform/ids and its own events",
-				"use cases and their dependencies belong in <m>/service; the domain only holds rules, value types, errors and the Repository interface")
-		}
-	case "service":
+	case "": // the feature root: entity, use cases, ports
 		if inTest {
 			return nil
 		}
 		switch {
 		case to.kind == kindIntegration:
-			add("a feature's service package must not import integrations",
-				"declare a port (small interface) in <m>/service/ports.go; bootstrap wires the adapter")
+			add("a feature's root package must not import integrations",
+				"declare a port (small interface) in <m>/ports.go; bootstrap wires the adapter")
 		case to.kind == kindGen:
-			add("a feature's service package must not import generated code",
-				"generated database code belongs to <m>/repository, generated API code to <m>/handler")
+			add("a feature's root package must not import generated code",
+				"generated database code belongs to <m>/postgres, generated API code to <m>/httpapi")
 		case to.kind == kindBootstrap:
-			add("a feature's service package must not import bootstrap", "bootstrap wires features, not the other way round")
+			add("a feature's root package must not import bootstrap", "bootstrap wires features, not the other way round")
 		case to.kind == kindPlatform && (to.sub == "pg" || to.sub == "httpx"):
-			add("a feature's service package must not import platform/"+to.sub,
-				"database access belongs to <m>/repository and HTTP mapping to <m>/handler; the service uses domain.Repository")
-		case to.kind == kindModule && sameModule && (to.sub == "repository" || to.sub == "handler" || to.sub == "worker"):
-			add("a feature's service package must not import its own "+to.sub,
-				"dependencies point inward: handler -> service -> domain; storage is reached through the domain.Repository interface")
+			add("a feature's root package must not import platform/"+to.sub,
+				"database access belongs to <m>/postgres and HTTP mapping to <m>/httpapi; use cases use the Repository interface")
+		case sameModule && (to.sub == "postgres" || to.sub == "httpapi" || to.sub == "worker"):
+			add("a feature's root package must not import its own "+to.sub,
+				"dependencies point inward: httpapi, worker and postgres import the root, never the other way round; storage is reached through the Repository interface")
 		case to.kind == kindModule && !sameModule && to.sub != "events":
-			add("a feature may import another feature only through its events package",
-				"declare a small interface in <m>/service/ports.go that the other feature's Service satisfies; wire it in bootstrap")
+			add(otherFeature, otherFeatureFix)
 		}
 	case "worker":
 		if inTest {
@@ -271,21 +252,20 @@ func moduleRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 		switch {
 		case to.kind == kindIntegration:
 			add("a feature's worker package must not import integrations",
-				"call a service use case; the service reaches third parties through its ports")
+				"call a use case on the root Service; it reaches third parties through its ports")
 		case to.kind == kindGen:
 			add("a feature's worker package must not import generated code",
-				"generated database code belongs to <m>/repository, generated API code to <m>/handler")
+				"generated database code belongs to <m>/postgres, generated API code to <m>/httpapi")
 		case to.kind == kindBootstrap:
 			add("a feature's worker package must not import bootstrap", "bootstrap wires features, not the other way round")
 		case to.kind == kindPlatform && (to.sub == "pg" || to.sub == "httpx"):
 			add("a feature's worker package must not import platform/"+to.sub,
-				"a worker calls service use cases; storage belongs to <m>/repository and HTTP to <m>/handler")
-		case to.kind == kindModule && sameModule && (to.sub == "repository" || to.sub == "handler"):
+				"a worker calls use cases on the root Service; storage belongs to <m>/postgres and HTTP to <m>/httpapi")
+		case sameModule && (to.sub == "postgres" || to.sub == "httpapi"):
 			add("a feature's worker package must not import its own "+to.sub,
-				"a worker calls <m>/service use cases; storage and HTTP are other layers")
+				"a worker calls use cases on the root Service; storage and HTTP are other packages")
 		case to.kind == kindModule && !sameModule && to.sub != "events":
-			add("a feature may import another feature only through its events package",
-				"declare a small interface in <m>/service/ports.go that the other feature's Service satisfies; wire it in bootstrap")
+			add(otherFeature, otherFeatureFix)
 		}
 	case "events":
 		if inTest {
@@ -293,51 +273,47 @@ func moduleRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 		}
 		if to.kind != kindPlatform || to.sub != "ids" {
 			add("an events contract package may import only the standard library and platform/ids",
-				"event payloads are plain versioned structs; map entities to them in the service")
+				"event payloads are plain versioned structs; map entities to them in the use case")
 		}
-	case "repository":
+	case "postgres":
 		if to.kind == kindModule && !sameModule {
-			add("repository must not import other features", "reference other features by ID only")
+			add("postgres must not import other features", "reference other features by ID only")
 		}
-		if sameModule && to.sub == "handler" {
-			add("repository must not import handler", "return entities from the Repository; HTTP types belong to handler")
+		if sameModule && to.sub == "httpapi" {
+			add("postgres must not import httpapi", "return entities from the Repository; HTTP types belong to <m>/httpapi")
 		}
 		if sameModule && to.sub == "worker" {
-			add("repository must not import worker", "a worker calls service use cases; the repository only stores")
-		}
-		if sameModule && to.sub == "service" {
-			add("repository must not import service",
-				"implement domain.Repository from <m>/domain; the service depends on storage, not the other way round")
+			add("postgres must not import worker", "a worker calls use cases on the root Service; postgres only stores")
 		}
 		if to.kind == kindIntegration {
-			add("repository must not import integrations", "storage code does not call third parties")
+			add("postgres must not import integrations", "storage code does not call third parties")
 		}
-	case "handler":
+	case "httpapi":
 		if to.kind == kindModule && !sameModule && to.sub != "events" {
-			add("handler must not import other features", "call your own feature's Service only")
+			add("httpapi must not import other features", "call your own feature's Service only")
 		}
 		if sameModule && to.sub == "worker" && !inTest {
-			add("handler must not import worker", "handlers and workers are separate entry points; both call <m>/service")
+			add("httpapi must not import worker", "httpapi and worker are separate entry points; both call the root Service")
 		}
-		if sameModule && to.sub == "repository" && !inTest {
-			add("handler must not import repository", "handlers call service use cases; they never touch storage")
+		if sameModule && to.sub == "postgres" && !inTest {
+			add("httpapi must not import postgres", "httpapi calls use cases on the root Service; it never touches storage")
 		}
 		if to.kind == kindIntegration {
-			add("handler must not import integrations", "handlers call service use cases")
+			add("httpapi must not import integrations", "httpapi calls use cases on the root Service")
 		}
 	default:
-		add("a feature has only the sub-packages domain, service, handler, repository, events and worker",
-			"put entity code in <m>/domain and use cases in <m>/service; split a large feature into sub-features instead of adding layers")
+		add("a feature has only its root package plus events, postgres, httpapi and worker",
+			"put business code at the feature root; split a large feature into sub-features (ADR 0014) instead of adding packages")
 	}
 	return out
 }
 
-// RequiredSubpackages lists the packages every business module must have.
-var RequiredSubpackages = []string{"domain", "service", "handler"}
+// RequiredSubpackages lists the packages, besides the root, that every business
+// feature must have.
+var RequiredSubpackages = []string{"httpapi"}
 
-// CheckRequired reports business modules that lack a required sub-package, and
-// Go packages sitting directly in a feature folder (a feature holds only
-// sub-packages).
+// CheckRequired reports business features that lack their root package or a
+// required sub-package.
 func CheckRequired(modulePath string, pkgs []Package) []Violation {
 	present := map[string]map[string]bool{} // module -> sub-package -> exists
 	for _, p := range pkgs {
@@ -353,12 +329,12 @@ func CheckRequired(modulePath string, pkgs []Package) []Violation {
 
 	var out []Violation
 	for module, subs := range present {
-		if subs[""] {
+		if !subs[""] {
 			out = append(out, Violation{
 				Package: modulePath + "/internal/" + module,
-				Import:  "(Go files in the feature folder)",
-				Rule:    "a feature's top-level folder holds only sub-packages",
-				Fix:     "entity code belongs in <m>/domain and use cases in <m>/service; describe the folders in <m>/README.md instead of a doc.go",
+				Import:  "(missing root package)",
+				Rule:    "every feature needs a root package with its entity, Service and use cases",
+				Fix:     "put the entity and use cases directly in internal/" + module + "; scaffold with `go run ./tools/newmodule " + module + "`",
 			})
 		}
 		for _, need := range RequiredSubpackages {
@@ -366,7 +342,7 @@ func CheckRequired(modulePath string, pkgs []Package) []Violation {
 				out = append(out, Violation{
 					Package: modulePath + "/internal/" + module,
 					Import:  "(missing " + need + ")",
-					Rule:    "every feature needs a domain package, a service package and a handler package",
+					Rule:    "every feature needs a root package and an httpapi package",
 					Fix:     "scaffold with `go run ./tools/newmodule " + module + "` or add the package",
 				})
 			}

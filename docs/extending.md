@@ -13,7 +13,7 @@ If the thing you need has no recipe, add one here as part of the change.
 | Extension | Where it plugs in | Notes |
 | --- | --- | --- |
 | New feature (module) | `make module name=<plural> singular=<singular>` then `docs/adding-a-module.md` | One fixed shape (handler -> service -> repository); archtest enforces it; templates are kept identical to `internal/notes` by a test |
-| Third-party API (Stripe, LlamaParse, ...) | Port in `<m>/service/ports.go`, adapter in `internal/integrations/<p>` with timeouts and `fake.go`, wired in `bootstrap` | Never call from inside a transaction; use a job or event |
+| Third-party API (Stripe, LlamaParse, ...) | Port in `<m>/ports.go`, adapter in `internal/integrations/<p>` with timeouts and `fake.go`, wired in `bootstrap` | Never call from inside a transaction; use a job or event |
 | Webhook from a provider | `platform/webhook` (built): add a `Verifier` and handlers to a `webhook.Registry`, pass it with `bootstrap.WithWebhooks` | Handlers are idempotent and re-fetch provider state; see below |
 | Durable workflows / concurrency limits | Inngest behind a `Workflows` port, or River Pro if the project accepts the cost | Not in the template; free River covers jobs and the outbox |
 | OpenTelemetry | `otelhttp` in the middleware chain, `otelpgx` on the pool, `otelriver` on the job client, `trace_id` in the slog context handler | Recipe below |
@@ -24,7 +24,7 @@ If the thing you need has no recipe, add one here as part of the change.
 | CORS | `go-chi/cors` or a small middleware with an allowlist | Recipe below |
 | Multi-factor authentication | TOTP secrets and recovery codes in `identity` (new tables, use cases, spec paths), enforced in `Login` before issuing a session | Recipe below |
 | Login hardening (lockout abuse, credential stuffing) | Per-(account, client IP) throttling, step-up checks, breached-password screening in `identity` | Recipe below; each option trades one risk for another |
-| Refresh-token retry window | A short reuse grace in `identity/repository` `RotateRefresh` | Recipe below; weakens theft detection slightly |
+| Refresh-token retry window | A short reuse grace in `identity/postgres` `RotateRefresh` | Recipe below; weakens theft detection slightly |
 | Metrics | Prometheus handler or OTel metrics | Recipe below |
 | Front end API client | The spec published with each release; the front end repo generates its own typed client | Recipe below; nothing front end specific lands in this repo |
 | Release / deploy workflow | `.github/workflows/release.yml` building and pushing the image with provenance | Recipe below |
@@ -36,7 +36,7 @@ If the thing you need has no recipe, add one here as part of the change.
 
 ### A read model inside one feature (real CQRS, only when it pays off)
 
-The template has no CQRS bus on purpose. Add a read side to **one** feature only when reads and writes genuinely diverge: a reporting query that joins several tables, a search index, a very different read shape or load. Put it in the feature: a `<m>/readmodel.go` interface of query methods the service (or a new `Reader`) uses, implemented in `<m>/repository/` with its own `.sql` file and, if needed, a table filled by an event subscriber (`events.Subscribe`, idempotent). Keep writes on `Repository.Update`; the read side never changes state. Record the reason in an ADR.
+The template has no CQRS bus on purpose. Add a read side to **one** feature only when reads and writes genuinely diverge: a reporting query that joins several tables, a search index, a very different read shape or load. Put it in the feature: a `<m>/readmodel.go` interface of query methods the service (or a new `Reader`) uses, implemented in `<m>/postgres/` with its own `.sql` file and, if needed, a table filled by an event subscriber (`events.Subscribe`, idempotent). Keep writes on `Repository.Update`; the read side never changes state. Record the reason in an ADR.
 
 ### Extracting a feature into its own service
 
@@ -125,7 +125,7 @@ Decide before the first project migration: retrofitting touches every table and 
 
 1. Add `golang.org/x/oauth2` and `github.com/coreos/go-oidc/v3/oidc`. Provider client id and secret come from config (`*_FILE` secret for the secret); add to `.env.example`.
 2. Migration: `user_identities` (`id`, `user_id` FK to `app.users`, `provider`, `subject`, `email`, `created_at`) with `UNIQUE (provider, subject)`.
-3. New use cases in `internal/identity/service`, one file each: start login (generate `state`, a nonce and a PKCE verifier, store them short-lived server side or in a signed cookie, return the provider URL) and callback (check `state`, exchange the code with the verifier, verify the ID token and nonce with `go-oidc`).
+3. New use cases in `internal/identity`, one file each: start login (generate `state`, a nonce and a PKCE verifier, store them short-lived server side or in a signed cookie, return the provider URL) and callback (check `state`, exchange the code with the verifier, verify the ID token and nonce with `go-oidc`).
 4. Callback logic: find the identity by `(provider, subject)` and log that user in; otherwise link or create a user. Only trust the provider's email when it is marked verified; never link to an existing account by an unverified email. The linking rule is an entity method in `domain`.
 5. Issue our own access and refresh tokens exactly as `Login` does today; the provider token is discarded. Keep the provider calls behind the `Authenticator`-style port with a fake for tests (a third-party boundary), and add the spec paths in `api/` first.
 6. Test with a fake provider: new user, returning user, unverified email, bad state. Record an ADR.
@@ -144,7 +144,7 @@ Only for browser clients that should not hold tokens in JavaScript. The template
 ### Multi-factor authentication (TOTP)
 
 1. Migration: `user_mfa` (`user_id`, `secret_encrypted`, `confirmed_at`) and `mfa_recovery_codes` (`user_id`, `code_hash`, `used_at`). Encrypt the secret with a key from config (`*_FILE`); hash recovery codes the way `platform/token` stores tokens.
-2. Use cases in `internal/identity/service`, one file each: begin enrollment (generate a secret, return the `otpauth://` URI), confirm enrollment (verify a code, set `confirmed_at`, return recovery codes once), disable. Use a maintained TOTP library; do not write the algorithm.
+2. Use cases in `internal/identity`, one file each: begin enrollment (generate a secret, return the `otpauth://` URI), confirm enrollment (verify a code, set `confirmed_at`, return recovery codes once), disable. Use a maintained TOTP library; do not write the algorithm.
 3. Enforce it in `Login`: when the user has MFA confirmed, return a short-lived "mfa pending" token instead of a session. A new `VerifyMFA` use case takes that token plus a TOTP or recovery code and then issues the session. Reject a TOTP time step already used.
 4. Rate-limit verification with the existing `ratelimit.Limiter` per user and per IP, like the auth endpoints in `internal/bootstrap/app.go`.
 5. Add spec paths in `api/` first, then regenerate. Audit enrollment, disable and recovery-code use.
@@ -152,7 +152,7 @@ Only for browser clients that should not hold tokens in JavaScript. The template
 
 ### Harden login against lockout abuse and credential stuffing
 
-The template locks an account after repeated failures (`identity/domain/user.go`). That stops guessing spread over many addresses, but anyone who knows an email can keep that account locked, because a locked account refuses even the correct password. Decide what your product needs; each option trades one risk for another, so change one thing at a time:
+The template locks an account after repeated failures (`identity/user.go`). That stops guessing spread over many addresses, but anyone who knows an email can keep that account locked, because a locked account refuses even the correct password. Decide what your product needs; each option trades one risk for another, so change one thing at a time:
 
 1. **Throttle per account and client IP instead of per account.** Key the limiter on a hash of the address plus the client IP (a `ratelimit.KeyForEmailIP` next to `KeyForEmail`), and stop refusing the correct password on the account lock. A stranger then exhausts only their own budget. The cost: a botnet gets that budget per address it controls, which makes credential stuffing easier. To get the client IP into the service, set it from `httpx.ClientIP` in a middleware, read it in the handler and pass it in `LoginInput`; the service must not import `httpx`.
 2. **Set `TRUSTED_PROXY_HEADER` behind a proxy.** Without it every client shares the proxy's address, so any per-IP key collapses into one shared budget.
@@ -165,9 +165,9 @@ The template locks an account after repeated failures (`identity/domain/user.go`
 
 The template follows the OAuth 2.0 Security BCP: refresh tokens are single use, and presenting a used one revokes the whole session as a theft signal. A client that retries after losing the response (a flaky mobile network) is therefore signed out. Prefer fixing this in the client first: serialise refreshes so only one is in flight, and store the new pair before using it. Add a server-side window only if that is not enough:
 
-1. Add a constant such as `RefreshReuseGrace = 10 * time.Second` in `internal/identity/domain`. Keep it short: it is the time during which a stolen token still works once.
-2. Extend `GetRefreshTokenState` in `internal/identity/repository/identity.sql` to also return the token's `expires_at` and the session's `revoked_at`, then `make gen`.
-3. In `RotateRefresh` (`internal/identity/repository/sessions.go`), when the token is already used but unexpired, its session is live and `now - used_at <= RefreshReuseGrace`, issue a fresh pair on the same session and return `Rotated`. Outside the window keep today's behaviour: revoke the session and return `Reused`.
+1. Add a constant such as `RefreshReuseGrace = 10 * time.Second` in `internal/identity`. Keep it short: it is the time during which a stolen token still works once.
+2. Extend `GetRefreshTokenState` in `internal/identity/postgres/identity.sql` to also return the token's `expires_at` and the session's `revoked_at`, then `make gen`.
+3. In `RotateRefresh` (`internal/identity/postgres/sessions.go`), when the token is already used but unexpired, its session is live and `now - used_at <= RefreshReuseGrace`, issue a fresh pair on the same session and return `Rotated`. Outside the window keep today's behaviour: revoke the session and return `Reused`.
 4. The trade-off: inside the window a thief holding the same token also gets a valid pair, and the earlier pair stays valid until its own expiry. Log every grace-window use (session id only) so it is visible, and record an ADR that amends the single-use rule.
 5. Test: a retry inside the window succeeds and the new pair works; a replay after the window revokes the session; expired and revoked sessions stay invalid; two concurrent retries do not create two live chains.
 

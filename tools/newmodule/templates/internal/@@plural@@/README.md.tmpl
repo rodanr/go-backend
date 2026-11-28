@@ -2,24 +2,50 @@
 
 Personal @@plural@@ owned by one user.
 
-A feature folder holds only sub-packages, one per layer:
+## Files here
+
+Everything at the top of this folder is business code: open it to see what the feature does.
+
+| File | What it holds |
+| --- | --- |
+| `@@singular@@.go` | The entity `@@Singular@@` and its rules (`New@@Singular@@`, `Edit`, `Archive`). Pure Go: no database, no HTTP, no clock. |
+| `errors.go` | Error codes (`@@plural@@.<reason>`). |
+| `repository.go` | The `Repository` interface and its parameter types: what the use cases need from storage. |
+| `service.go` and one file per use case | `Service`, `NewService`, and `create.go`, `get.go`, `list.go`, `update.go`, `archive.go`. They orchestrate; the entity decides. |
+| `ports.go` | (when needed) small interfaces for third parties and for other features. |
+
+Plumbing sits in sub-folders you rarely open:
 
 | Folder | What lives there |
 | --- | --- |
-| `domain/` | The entity `@@Singular@@` and its rules (`@@singular@@.go`), domain errors and codes (`errors.go`) and the `Repository` interface with its data types (`repository.go`). Pure Go: no database, no HTTP. |
-| `service/` | The use cases, one file each (`create.go`, `get.go`, ...), plus `service.go` (`Service`, `New`). Orchestrates; decides nothing about business meaning. |
-| `repository/` | The `domain.Repository` over Postgres: SQL (`@@plural@@.sql`), locking, row mapping. The only importer of `internal/gen/db/@@plural@@`. |
-| `handler/` | HTTP handlers: JSON <-> use case inputs, nothing else. The only importer of `internal/gen/api`. |
+| `postgres/` | `Repository` over Postgres: SQL (`@@plural@@.sql`), locking, row mapping. The only importer of `internal/gen/db/@@plural@@`. |
+| `httpapi/` | HTTP handlers: JSON <-> use case inputs, nothing else. The only importer of `internal/gen/api`. |
 | `events/` | The public event contract other features may import. |
 
 Where do I write what?
 
 | I want to... | Write it in |
 | --- | --- |
-| add a business rule | `domain/@@singular@@.go` (a method on the entity) |
-| add a use case (a sequence of steps) | `service/`, its own file |
-| change SQL, saving or locking | `repository/` and `repository/@@plural@@.sql` |
-| map JSON/HTTP to a use case | `handler/` |
+| add a business rule | `@@singular@@.go` (a method on the entity) |
+| add a use case (a sequence of steps) | its own file here |
+| change SQL, saving or locking | `postgres/` and `postgres/@@plural@@.sql` |
+| map JSON/HTTP to a use case | `httpapi/` |
 | change the API contract | `api/*.yaml`, then `make gen` |
 
-A request flows handler -> service -> domain rules -> repository -> database.
+A request flows httpapi -> use case -> entity rules -> `Repository` (postgres) -> database.
+
+## Language
+
+Use these words the same way in the code, the API and the docs.
+
+| Term | Meaning |
+| --- | --- |
+| @@singular@@ | One piece of text with a title and a body, owned by exactly one user. |
+| owner | The user who created the @@singular@@. To everyone else the @@singular@@ does not exist (not found, never forbidden). |
+| archived | A @@singular@@ that is read-only and hidden from the default list. Archiving twice is a conflict. |
+
+## Talks to
+
+- **Calls:** nothing in other features (it only needs the owner's id from the caller).
+- **Publishes:** `@@plural@@.@@singular@@_created` and `@@plural@@.@@singular@@_archived` (see `events/`).
+- **Listens to:** nothing.

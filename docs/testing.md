@@ -13,7 +13,7 @@
 ## Principles
 
 - Test behaviour, not implementation; assert on error codes, not messages.
-- No mocks or fakes of our own code, including a feature's `Repository` interface (the architecture test fails on one). Real Postgres for repositories and use cases; fakes only for third-party boundaries (`integrations/<p>/fake.go`, `testutil.EventRecorder` for the outbox).
+- No mocks or fakes of our own code, including a feature's `Repository` interface (the architecture test fails on one). Real Postgres for `postgres/` and use cases; a use case that needs another feature is tested with that feature's real `Service` over the same database; fakes only for third-party boundaries (`integrations/<p>/fake.go`, `testutil.EventRecorder` for the outbox).
 - Table-driven with `t.Parallel()`. Tests for concurrency hold a lock deterministically instead of sleeping.
 - Write the failing test first.
 
@@ -26,7 +26,7 @@
 | Editing a committed migration | Claude hook; CI `migrations` job (`scripts/check-migrations-immutable.sh`) |
 | Wrong layer import, cross-feature import, `go` statement in business code, a `Repository` fake, entity fields assigned outside the entity | `internal/archtest` |
 | `time.Now`, `http.DefaultClient`, `fmt.Print` in business code | golangci `forbidigo` |
-| `pgtype` leaking out of `mapping.go`; pgx in a feature's service package; mocks; zap/logrus | golangci `depguard` |
+| `pgtype` leaking out of `postgres/mapping.go`; pgx in a feature's root package; mocks; zap/logrus | golangci `depguard` |
 | Skipped DB tests reported as passing | `REQUIRE_DOCKER=1` in `make test` and CI |
 | Secrets in commits | lefthook + CI Betterleaks |
 | AI attribution or non-conventional commit | `commit-msg` hook + CI `commits` job |

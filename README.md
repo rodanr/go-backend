@@ -64,12 +64,12 @@ Every feature has the same simple shape, so you always know where things live:
 
 ```mermaid
 flowchart LR
-    Client --> handler["handler<br/>HTTP in, HTTP out"]
-    handler --> service["service<br/>the steps of a use case"]
-    service --> domain["domain<br/>the business rules"]
-    service --> repo["repository<br/>SQL"]
-    repo --> pg[(Postgres)]
-    repo -. "saved together" .-> jobs["jobs and events"]
+    Client --> http["httpapi<br/>HTTP in, HTTP out"]
+    http --> usecase["use case<br/>the steps, at the feature root"]
+    usecase --> entity["entity<br/>the business rules"]
+    usecase --> store["postgres<br/>SQL"]
+    store --> pg[(Postgres)]
+    store -. "saved together" .-> jobs["jobs and events"]
 ```
 
 ### Where do I write what?

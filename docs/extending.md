@@ -12,7 +12,7 @@ If the thing you need has no recipe, add one here as part of the change.
 
 | Extension | Where it plugs in | Notes |
 | --- | --- | --- |
-| New feature (module) | `make module name=<plural> singular=<singular>` then `docs/adding-a-module.md` | One fixed shape (handler -> service -> repository); archtest enforces it; templates are kept identical to `internal/notes` by a test |
+| New feature (module) | `make module name=<plural> singular=<singular>` then `docs/adding-a-module.md` | One fixed shape (business code at the feature root, plumbing in `postgres/` and `httpapi/`); archtest enforces it; templates are kept identical to `internal/notes` by a test |
 | Third-party API (Stripe, LlamaParse, ...) | Port in `<m>/ports.go`, adapter in `internal/integrations/<p>` with timeouts and `fake.go`, wired in `bootstrap` | Never call from inside a transaction; use a job or event |
 | Webhook from a provider | `platform/webhook` (built): add a `Verifier` and handlers to a `webhook.Registry`, pass it with `bootstrap.WithWebhooks` | Handlers are idempotent and re-fetch provider state; see below |
 | Durable workflows / concurrency limits | Inngest behind a `Workflows` port, or River Pro if the project accepts the cost | Not in the template; free River covers jobs and the outbox |
@@ -157,7 +157,7 @@ The template locks an account after repeated failures (`identity/user.go`). That
 1. **Throttle per account and client IP instead of per account.** Key the limiter on a hash of the address plus the client IP (a `ratelimit.KeyForEmailIP` next to `KeyForEmail`), and stop refusing the correct password on the account lock. A stranger then exhausts only their own budget. The cost: a botnet gets that budget per address it controls, which makes credential stuffing easier. To get the client IP into the service, set it from `httpx.ClientIP` in a middleware, read it in the handler and pass it in `LoginInput`; the service must not import `httpx`.
 2. **Set `TRUSTED_PROXY_HEADER` behind a proxy.** Without it every client shares the proxy's address, so any per-IP key collapses into one shared budget.
 3. **Add a step-up check instead of a hard refusal.** After repeated failures require a CAPTCHA or an emailed code rather than refusing outright. This needs a small provider port in `service/ports.go` (see the third-party recipe).
-4. **Screen new passwords against a breached-password list** (for example a k-anonymity range lookup) in the service (`Signup`, `ChangePassword`, `ConfirmPasswordReset`) through a port, because the domain does no I/O. This raises the cost of stuffing without touching availability.
+4. **Screen new passwords against a breached-password list** (for example a k-anonymity range lookup) in the use cases (`Signup`, `ChangePassword`, `ConfirmPasswordReset`) through a port, because the entity does no I/O. This raises the cost of stuffing without touching availability.
 5. **Multi-factor authentication** (recipe below) is the strongest answer to stuffing and makes the lockout less necessary.
 6. Whichever you pick: keep the password-reset recovery path working and tested, keep identical failure responses and the dummy hashing, and add tests for an attacker who knows only the email address and for a botnet using many addresses. Record an ADR.
 

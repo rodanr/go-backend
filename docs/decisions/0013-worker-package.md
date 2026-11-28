@@ -1,6 +1,6 @@
 # 0013 An optional `worker/` package holds a feature's job workers and event subscribers
 
-- Status: accepted (supersedes the "no worker package yet" alternative recorded in [0012](0012-domain-folder.md))
+- Status: accepted (amended by [0015](0015-business-code-at-feature-root.md): `worker/` stays, it now calls the root `Service`; supersedes the "no worker package yet" alternative recorded in [0012](0012-domain-folder.md))
 - Date: 2026-11-19
 
 ## Context

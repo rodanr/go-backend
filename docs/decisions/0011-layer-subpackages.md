@@ -1,6 +1,6 @@
 # 0011 One sub-package per layer: entity, service, repository, handler
 
-- Status: accepted (supersedes the feature-shape part of [0010](0010-package-by-feature-handler-service-repository.md); the handler -> service -> repository flow and every other rule in 0010 stand). The "feature root package is the entity" part is superseded by [0012](0012-domain-folder.md): the entity now lives in `<m>/domain`.
+- Status: superseded by [0015](0015-business-code-at-feature-root.md) (supersedes the feature-shape part of [0010](0010-package-by-feature-handler-service-repository.md); the handler -> service -> repository flow and every other rule in 0010 stand). The "feature root package is the entity" part is superseded by [0012](0012-domain-folder.md): the entity now lives in `<m>/domain`.
 - Date: 2026-11-19
 
 ## Context

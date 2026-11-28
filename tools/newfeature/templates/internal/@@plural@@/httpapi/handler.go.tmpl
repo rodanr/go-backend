@@ -5,16 +5,7 @@
 package httpapi
 
 import (
-	"context"
-
-	openapi_types "github.com/oapi-codegen/runtime/types"
-
-	"example.com/go-backend/internal/gen/api"
-	"example.com/go-backend/internal/@@plural@@/domain"
 	"example.com/go-backend/internal/@@plural@@/service"
-	"example.com/go-backend/internal/platform/authctx"
-	"example.com/go-backend/internal/platform/httpx"
-	"example.com/go-backend/internal/platform/ids"
 )
 
 // Handler implements the @@plural@@ operations of api.StrictServerInterface.
@@ -24,100 +15,6 @@ type Handler struct {
 
 // New returns a Handler.
 func New(svc *service.Service) *Handler { return &Handler{svc: svc} }
-
-// Create@@Singular@@ implements POST /v1/@@plural@@.
-func (h *Handler) Create@@Singular@@(ctx context.Context, req api.Create@@Singular@@RequestObject) (api.Create@@Singular@@ResponseObject, error) {
-	owner, err := authctx.RequireUser(ctx)
-	if err != nil {
-		return nil, err
-	}
-	@@singular@@, err := h.svc.Create(ctx, owner, service.CreateInput{Title: req.Body.Title, Body: deref(req.Body.Body)})
-	if err != nil {
-		return nil, err
-	}
-	etag, location := httpx.ETag(@@singular@@.Version), "/v1/@@plural@@/"+@@singular@@.ID.String()
-	return api.Create@@Singular@@201JSONResponse{
-		Body:    to@@Singular@@(@@singular@@),
-		Headers: api.Create@@Singular@@201ResponseHeaders{ETag: &etag, Location: &location},
-	}, nil
-}
-
-// List@@Plural@@ implements GET /v1/@@plural@@.
-func (h *Handler) List@@Plural@@(ctx context.Context, req api.List@@Plural@@RequestObject) (api.List@@Plural@@ResponseObject, error) {
-	owner, err := authctx.RequireUser(ctx)
-	if err != nil {
-		return nil, err
-	}
-	res, err := h.svc.List(ctx, owner, service.ListInput{
-		Limit: req.Params.Limit, Cursor: deref(req.Params.Cursor), IncludeArchived: deref(req.Params.Archived),
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	items := make([]api.@@Singular@@, len(res.Items))
-	for i, n := range res.Items {
-		items[i] = to@@Singular@@(n)
-	}
-	out := api.List@@Plural@@200JSONResponse{Items: items}
-	if res.NextCursor != "" {
-		out.NextCursor = &res.NextCursor
-	}
-	return out, nil
-}
-
-// Get@@Singular@@ implements GET /v1/@@plural@@/{id}.
-func (h *Handler) Get@@Singular@@(ctx context.Context, req api.Get@@Singular@@RequestObject) (api.Get@@Singular@@ResponseObject, error) {
-	owner, err := authctx.RequireUser(ctx)
-	if err != nil {
-		return nil, err
-	}
-	@@singular@@, err := h.svc.Get(ctx, owner, ids.ID(req.Id))
-	if err != nil {
-		return nil, err
-	}
-	etag := httpx.ETag(@@singular@@.Version)
-	return api.Get@@Singular@@200JSONResponse{Body: to@@Singular@@(@@singular@@), Headers: api.Get@@Singular@@200ResponseHeaders{ETag: &etag}}, nil
-}
-
-// Update@@Singular@@ implements PUT /v1/@@plural@@/{id}.
-func (h *Handler) Update@@Singular@@(ctx context.Context, req api.Update@@Singular@@RequestObject) (api.Update@@Singular@@ResponseObject, error) {
-	actor, err := authctx.RequireUser(ctx)
-	if err != nil {
-		return nil, err
-	}
-	ifVersion, err := httpx.ParseIfMatch(req.Params.IfMatch)
-	if err != nil {
-		return nil, err
-	}
-	@@singular@@, err := h.svc.Update(ctx, actor, ids.ID(req.Id), service.UpdateInput{
-		Title: req.Body.Title, Body: deref(req.Body.Body), IfVersion: ifVersion,
-	})
-	if err != nil {
-		return nil, err
-	}
-	etag := httpx.ETag(@@singular@@.Version)
-	return api.Update@@Singular@@200JSONResponse{Body: to@@Singular@@(@@singular@@), Headers: api.Update@@Singular@@200ResponseHeaders{ETag: &etag}}, nil
-}
-
-// Archive@@Singular@@ implements POST /v1/@@plural@@/{id}/archive.
-func (h *Handler) Archive@@Singular@@(ctx context.Context, req api.Archive@@Singular@@RequestObject) (api.Archive@@Singular@@ResponseObject, error) {
-	actor, err := authctx.RequireUser(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if err := h.svc.Archive(ctx, actor, ids.ID(req.Id)); err != nil {
-		return nil, err
-	}
-	return api.Archive@@Singular@@204Response{}, nil
-}
-
-func to@@Singular@@(n *domain.@@Singular@@) api.@@Singular@@ {
-	return api.@@Singular@@{
-		Id: openapi_types.UUID(n.ID), Title: n.Title, Body: n.Body, Archived: n.Archived(), ArchivedAt: n.ArchivedAt,
-		CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt, Version: n.Version,
-	}
-}
 
 func deref[T any](p *T) T {
 	var zero T

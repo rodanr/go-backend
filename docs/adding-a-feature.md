@@ -22,7 +22,7 @@ It copies the `notes` example under your names and writes the files, a migration
 6. **Events contract** (`internal/<m>/events`): versioned payload structs other features may import.
 7. **Use cases** (`internal/<m>/service/service.go` and one file per use case): each reads the clock before the `Update` closure, calls entity methods and returns the events that happened.
 8. **Storage** (`internal/<m>/postgres`): `Create`, `Update(ctx, id, fn)`, `Get`, `List`; `mapping.go`; `publish.go` mapping events to envelopes. Test against real Postgres, including a concurrency test.
-9. **HTTP** (`internal/<m>/httpapi`): map only. Add `internal/bootstrap/wire_<m>.go` (copy `wire_notes.go`) and embed the handler in `apiHandlers` in `app.go`; a missing operation is a compile error.
+9. **HTTP** (`internal/<m>/httpapi`): map only. `handler.go` holds the `Handler` type; the operations go in a file named for the resource (`<plural>.go`). Add `internal/bootstrap/wire_<m>.go` (copy `wire_notes.go`) and embed the handler in `apiHandlers` in `app.go`; a missing operation is a compile error.
 10. Add an end-to-end test through the generated client and run `make check`.
 
 Background work (a job or an event subscriber) goes in an optional `internal/<m>/worker` package that registers the worker and calls a use case (ADR 0013; the scaffold does not generate one, see `internal/identity/worker`). If you need another feature's data, declare a small interface in `<m>/service/ports.go` and let `bootstrap` wire the other feature's `Service` into it; never import another feature's packages (except its `events`). If you deviate from a convention, write an ADR.

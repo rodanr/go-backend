@@ -30,7 +30,7 @@ internal/<m>/
   domain/          the rules: entity, value objects, error codes, the Repository interface (pure: no I/O, no clock)
   service/         the use cases: Service and one file per use case, plus ports.go
   postgres/        implements domain.Repository over Postgres; the only importer of internal/gen/db/<m>
-  httpapi/         the HTTP handlers; the only importer of internal/gen/api
+  httpapi/         the HTTP handlers (handler.go is the Handler type; one file per resource); the only importer of internal/gen/api
   events/          public, versioned event contract (the only thing other features may import)
   worker/          (optional) job workers and event subscribers; they call the service
 ```
@@ -71,7 +71,7 @@ Three kinds of types never mix: database rows (`postgres`), the entity (`domain`
 
 ### HTTP handlers
 
-Each feature's handlers live in `internal/<m>/httpapi/` and only map JSON to and from use cases; failures are returned as `*errs.Error`, never written by the handler. `internal/bootstrap/app.go` combines every feature's handlers into the one generated `api.StrictServerInterface` (a missing operation is a compile error) and mounts it under `/v1/` with the middleware chain from `platform/httpx`. A growing `httpapi/` splits into files (one per resource), never into more packages.
+Each feature's handlers live in `internal/<m>/httpapi/` and only map JSON to and from use cases; failures are returned as `*errs.Error`, never written by the handler. `internal/bootstrap/app.go` combines every feature's handlers into the one generated `api.StrictServerInterface` (a missing operation is a compile error) and mounts it under `/v1/` with the middleware chain from `platform/httpx`. `handler.go` holds only the `Handler` type, its constructor and shared helpers; the operations live in one file per resource (`notes.go`; `identity` has `accounts.go`, `sessions.go` and `passwords.go`). A growing feature adds a resource file, never another package.
 
 ### Rules the build enforces
 

@@ -8,12 +8,22 @@ The folder holds only sub-packages, one per job:
 
 | Folder | What lives there |
 | --- | --- |
-| `domain/` | The rules. The entity `User`, `Email` and the password policy (`user.go`, `email.go`, `password_policy.go`), error codes (`errors.go`), token prefixes (`token_prefixes.go`) and the `Repository` interface with its data types (`repository.go`). Pure Go: no database, no HTTP, no clock. |
+| `domain/` | The rules. The entity `User`, `Email` and the password policy (`user.go`, `email.go`, `password_policy.go`), error codes (`errors.go`), token prefixes (`token_prefixes.go`), the `Repository` interface (`repository.go`) and the data types its methods use (`repository_types.go`). Pure Go: no database, no HTTP, no clock. |
 | `service/` | The use cases, one file each (`login.go`, `signup.go`, `refresh.go`, ...), plus `service.go` (`Service`, `Config`, `NewService`), `ports.go` (hasher and mailer) and `notify.go` (outgoing mail). Includes the use cases that background work runs (`cleanup.go`, `audit.go`). They orchestrate; the entities decide. |
 | `postgres/` | `domain.Repository` over Postgres: SQL (`identity.sql`), locking, row mapping. The only importer of `internal/gen/db/identity`. |
-| `httpapi/` | HTTP handlers: JSON <-> use case inputs, nothing else. The only importer of `internal/gen/api`. |
+| `httpapi/` | HTTP handlers: JSON <-> use case inputs, nothing else. `handler.go` is the `Handler` type; the operations are in `accounts.go`, `sessions.go` and `passwords.go`. The only importer of `internal/gen/api`. |
 | `worker/` | Background entry points: the job workers and the event subscribers. They only call use cases, like `httpapi` does for HTTP. |
 | `events/` | The public event contract other features may import. |
+
+The use cases in `service/` by concern:
+
+| Concern | Files |
+| --- | --- |
+| accounts | `signup.go`, `verify_email.go`, `get_me.go`, `account.go` (the read model), `admin.go` (operator commands) |
+| sessions | `login.go`, `logout.go`, `refresh.go`, `authenticate.go`, `session.go` (the token pair) |
+| passwords | `password_reset.go` (change, request reset, confirm reset) |
+| background work | `cleanup.go`, `audit.go`, `notify.go` (outgoing mail) |
+| wiring | `service.go` (`Service`, `Config`), `ports.go` (hasher and mailer) |
 
 Where do I write what?
 

@@ -11,7 +11,7 @@ The folder holds only sub-packages, one per job:
 | `domain/` | The rules. The entity `@@Singular@@` and its methods (`@@singular@@.go`), error codes (`errors.go`) and the `Repository` interface with its data types (`repository.go`). Pure Go: no database, no HTTP, no clock. |
 | `service/` | The use cases, one file each (`create.go`, `get.go`, `list.go`, `update.go`, `archive.go`), plus `service.go` (`Service`, `NewService`). They orchestrate; the entity decides. |
 | `postgres/` | `domain.Repository` over Postgres: SQL (`@@plural@@.sql`), locking, row mapping. The only importer of `internal/gen/db/@@plural@@`. |
-| `httpapi/` | HTTP handlers: JSON <-> use case inputs, nothing else. The only importer of `internal/gen/api`. |
+| `httpapi/` | HTTP handlers: JSON <-> use case inputs, nothing else. `handler.go` is the `Handler` type; the operations are in `@@plural@@.go`. The only importer of `internal/gen/api`. |
 | `events/` | The public event contract other features may import. |
 
 Where do I write what?

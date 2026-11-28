@@ -1,0 +1,62 @@
+// Session operations: signing in, refreshing and signing out.
+
+package httpapi
+
+import (
+	"context"
+
+	"example.com/go-backend/internal/gen/api"
+	"example.com/go-backend/internal/identity/service"
+	"example.com/go-backend/internal/platform/authctx"
+	"example.com/go-backend/internal/platform/errs"
+)
+
+// Login implements POST /v1/auth/login.
+func (h *Handler) Login(ctx context.Context, req api.LoginRequestObject) (api.LoginResponseObject, error) {
+	sess, err := h.svc.Login(ctx, service.LoginInput{Email: req.Body.Email, Password: deref(req.Body.Password)})
+	if err != nil {
+		return nil, err
+	}
+	return api.Login200JSONResponse(toTokenPair(sess)), nil
+}
+
+// RefreshSession implements POST /v1/auth/refresh.
+func (h *Handler) RefreshSession(ctx context.Context, req api.RefreshSessionRequestObject) (api.RefreshSessionResponseObject, error) {
+	sess, err := h.svc.Refresh(ctx, req.Body.RefreshToken)
+	if err != nil {
+		return nil, err
+	}
+	return api.RefreshSession200JSONResponse(toTokenPair(sess)), nil
+}
+
+// Logout implements POST /v1/auth/logout.
+func (h *Handler) Logout(ctx context.Context, _ api.LogoutRequestObject) (api.LogoutResponseObject, error) {
+	p, ok := authctx.From(ctx)
+	if !ok {
+		return nil, errs.ErrUnauthenticated
+	}
+	if err := h.svc.Logout(ctx, p.SessionID); err != nil {
+		return nil, err
+	}
+	return api.Logout204Response{}, nil
+}
+
+// LogoutAll implements POST /v1/auth/logout-all.
+func (h *Handler) LogoutAll(ctx context.Context, _ api.LogoutAllRequestObject) (api.LogoutAllResponseObject, error) {
+	user, err := authctx.RequireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.svc.LogoutAll(ctx, user); err != nil {
+		return nil, err
+	}
+	return api.LogoutAll204Response{}, nil
+}
+
+func toTokenPair(s service.Session) api.TokenPair {
+	return api.TokenPair{
+		TokenType:   api.Bearer,
+		AccessToken: s.AccessToken, AccessExpiresAt: s.AccessExpires,
+		RefreshToken: s.RefreshToken, RefreshExpiresAt: s.RefreshExpires,
+	}
+}

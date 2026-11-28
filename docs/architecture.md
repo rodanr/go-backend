@@ -93,6 +93,72 @@ What imports cannot see (for example a `postgres` file calling a use case) is co
 
 A feature that passes 3,000 non-test Go lines is a candidate for splitting into sub-features (`billing/invoices`, `billing/subscriptions`), each with the same shape; split when it holds distinct aggregates, not for size alone (ADR 0014). Extend the architecture rules to nested features when that first happens. Features talk only through events and small consumer-side interfaces, so one can later be extracted into its own service (recipe in `docs/extending.md`). Each feature has one `internal/bootstrap/wire_<m>.go`. If reads and writes genuinely diverge, add a read model inside that feature (also in `docs/extending.md`); there is no CQRS bus.
 
+## Features working together
+
+One principle covers every case: **a feature imports another feature only through its `events` package.** Otherwise it declares a small interface (a *port*) in its own `internal/<m>/ports.go` for what it needs, and `internal/bootstrap` plugs the other feature in. The build enforces this; this section says what to do instead.
+
+| Situation | Do | Don't |
+| --- | --- | --- |
+| Use another feature's logic or data during a request | A port in the consumer's `ports.go`, using only the consumer's own or standard-library types. Bootstrap passes in the provider's `*Service` when it already matches, otherwise a small adapter in `internal/bootstrap/adapters.go`. | Import the provider; move the logic into `platform` |
+| React to something that happened elsewhere | Subscribe to the provider's versioned event in the consumer's `worker/`. The handler must be safe to run twice and calls a use case. | Have the provider call the consumer |
+| Two features' data must change together | Events: let it settle shortly after, and add a compensating use case for failures. If it truly must be one transaction, the two belong to one feature (merge them, or make them sub-features of one, ADR 0014). | Pass a `pgx.Tx` through a port or hide it in `ctx` |
+| Show data from several features together | A batch port `Xs(ctx, ids []ids.ID) (map[ids.ID]X, error)` (one call, not one per row), or a read model fed by events (see `docs/extending.md`) | A SQL join on another feature's tables |
+| The same pure helper is needed in two places | No business meaning: `platform`, with a short ADR. A business rule: one feature owns it and the others use a port. A little duplication is fine. | `shared`, `common`, `utils` (the architecture test bans these names) |
+| The same entity is needed (a user, say) | The owner keeps the entity; others keep the id plus their own small view type | Share the struct |
+| A needs B and B needs A | One direction is a port (a direct call), the other an event; bootstrap builds the provider first | Setting fields after construction |
+| Who is calling, and may they? | Caller identity comes from `authctx.Principal`; feature-specific permissions are entity methods in the owning feature, reached through a port | Re-implementing another feature's rules |
+
+### The four patterns in code
+
+A port, declared by the consumer, using only its own and standard-library types:
+
+```go
+// internal/notes/ports.go
+package notes
+
+// Users answers questions about accounts. Another feature's Service satisfies it.
+type Users interface {
+	IsVerified(ctx context.Context, id ids.ID) (bool, error)
+}
+```
+
+Wiring in bootstrap, passing the provider directly when its method already matches, or an adapter when the types differ:
+
+```go
+// internal/bootstrap/adapters.go
+type notesUsers struct{ svc *identity.Service }
+
+func (u notesUsers) IsVerified(ctx context.Context, id ids.ID) (bool, error) {
+	acct, err := u.svc.Me(ctx, id)
+	return acct.EmailVerified, err
+}
+
+// internal/bootstrap/wire_notes.go
+svc := notes.NewService(notespg.New(d.pool, d.publisher), notesUsers{identitySvc}, d.clock)
+```
+
+A subscriber in the consumer's `worker/`, reacting to the provider's event and calling its own use case:
+
+```go
+// internal/notes/worker/worker.go
+events.Subscribe(evReg, "notes.welcome", idevents.TypeUserRegistered, 1,
+	func(ctx context.Context, _ events.Envelope, e idevents.UserRegisteredV1) error {
+		return svc.CreateWelcomeNote(ctx, e.UserID) // idempotent: a repeated event changes nothing
+	})
+```
+
+A batch port, so listing 50 notes asks for 50 owners in one call:
+
+```go
+type Authors interface {
+	DisplayNames(ctx context.Context, ids []ids.ID) (map[ids.ID]string, error)
+}
+```
+
+### Testing a port
+
+A use case that depends on another feature is tested with that feature's **real** `Service` over the same test database (`testutil.NewDB`), exactly like the `Repository`. The architecture test rejects a hand-written fake of a port another feature satisfies; a port for a third party (a mailer, a hasher) can still be faked. `skills/connect-features` walks through the steps.
+
 ## Write path
 
 All changes to existing data go through `Repository.Update(ctx, id, fn)`. It:

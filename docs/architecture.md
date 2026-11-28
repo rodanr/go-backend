@@ -86,7 +86,7 @@ Each feature's handlers live in `internal/<m>/httpapi/` and only map JSON to and
 - `postgres` and `httpapi` never import each other, `worker` or an integration, and no feature imports another's code except its `events`;
 - a feature has no sub-package besides `events`, `postgres`, `httpapi` and `worker`, and always has a root package and an `httpapi`;
 - `platform` never imports a feature; only `cmd/` imports `bootstrap`;
-- nobody writes a `Repository` fake by hand or assigns entity fields outside the entity file and `postgres/mapping.go`.
+- nobody writes a `Repository` fake by hand, changes an entity from outside its file (assigning its fields, overwriting it with `*p = ...`, or building it with a struct literal instead of `New<Entity>`), or puts a use case inside an entity file.
 
 What imports cannot see (for example a `postgres` file calling a use case) is covered by the `architecture-reviewer` agent.
 

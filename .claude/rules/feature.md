@@ -17,7 +17,7 @@ Business code lives here: the entity and its rules, errors, the `Repository` int
 ## Entity (`<entity>.go`)
 
 - A plain struct with exported fields so `postgres/` can load and save it. The constructor (`New<Entity>`) validates and returns `*errs.Error`; methods (`Edit`, `Archive`) enforce rules and take the actor and the time as parameters. Never call `time.Now`.
-- Outside the entity file and `postgres/mapping.go`, never assign its fields (architecture test). Change it through its methods; add a method if none fits.
+- Outside the entity file and `postgres/mapping.go`, never assign its fields, overwrite it (`*p = ...`) or build it with a struct literal; always go through `New<Entity>` and its methods (architecture test). Add a method if none fits. An entity file holds no use cases (no `Service` method).
 - Permission rules ("only the owner may archive") are entity methods taking the actor, never SQL or `httpapi` code.
 - Error codes (`errors.go`) are `"<feature>.<reason>"` constants (for example `notes.archived`); document each in `docs/api.md`. Never rename a published code.
 - The entity tests are pure table-driven tests (package `<m>_test`, no Docker, `t.Parallel()`).

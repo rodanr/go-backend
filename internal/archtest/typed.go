@@ -11,14 +11,20 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// CheckEntityFieldWrites enforces "never assign entity fields outside the entity
-// file and postgres/mapping.go", using type information.
+// CheckEntityFieldWrites enforces that entities change only through their own
+// methods, using type information.
 //
 // The entity has exported fields so the repository can load and save it, but its
 // rules (who may edit, what is valid) are only guaranteed if every change goes
 // through its methods. Use cases, httpapi and worker code must therefore not
-// assign the fields of an entity, or of a struct declared in an entity file (an
-// order line, say).
+//   - assign the fields of an entity, or of a struct declared in an entity file
+//     (an order line, say);
+//   - overwrite a whole entity (*p = *q);
+//   - build one with a struct literal (&Note{...}), which skips New<Entity> and
+//     its validation;
+//
+// and an entity file must hold no use cases (no method on Service): a use case
+// there would escape the purity rule that keeps entity files free of I/O.
 //
 // It resolves the type of the thing being assigned to, so an input struct that
 // merely shares a field name (in.Title = ...) is not flagged, and a child
@@ -41,6 +47,8 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 		}
 	}
 
+	var out []Violation
+
 	// Pass 1: the protected types, and the files that declare an entity.
 	protected := map[string]bool{} // "<pkg path>.<type name>"
 	entityFiles := map[string]bool{}
@@ -52,7 +60,17 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 			if !declaresEntity(f) {
 				continue
 			}
-			entityFiles[p.Fset.Position(f.Pos()).Filename] = true
+			file := p.Fset.Position(f.Pos()).Filename
+			entityFiles[file] = true
+			if usesService(f) {
+				rel, _ := filepath.Rel(filepath.Join(root, "internal"), file)
+				out = append(out, Violation{
+					Package: filepath.ToSlash(rel),
+					Import:  "(Service in an entity file)",
+					Rule:    "an entity file must not hold use cases: no Service type or method in a file that declares an entity",
+					Fix:     "move the use case to its own file at the feature root; the entity file keeps only the entity and its rules",
+				})
+			}
 			for _, d := range f.Decls {
 				gd, ok := d.(*ast.GenDecl)
 				if !ok || gd.Tok != token.TYPE {
@@ -69,8 +87,7 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 		}
 	}
 
-	// Pass 2: assignments to a protected type's fields.
-	var out []Violation
+	// Pass 2: writes to, overwrites of and literals of a protected type.
 	for _, p := range pkgs {
 		feature, sub := splitInternal(p.PkgPath)
 		if feature == "" || (sub != "" && sub != "httpapi" && sub != "worker") {
@@ -81,7 +98,17 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 			if entityFiles[file] || strings.HasSuffix(file, "_test.go") {
 				continue
 			}
+			rel, _ := filepath.Rel(filepath.Join(root, "internal"), file)
+			report := func(pos token.Pos, rule, fix string) {
+				out = append(out, Violation{Package: filepath.ToSlash(rel), Import: p.Fset.Position(pos).String(), Rule: rule, Fix: fix})
+			}
 			ast.Inspect(f, func(n ast.Node) bool {
+				if lit, ok := n.(*ast.CompositeLit); ok && isProtected(p.TypesInfo.TypeOf(lit), protected) {
+					report(lit.Pos(),
+						"do not build an entity with a struct literal outside the entity file: it skips New<Entity> and its validation",
+						"call the constructor (New<Entity>), or load from storage in postgres/mapping.go; add a constructor if none fits")
+					return true
+				}
 				var targets []ast.Expr
 				switch st := n.(type) {
 				case *ast.AssignStmt:
@@ -90,17 +117,19 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 					targets = []ast.Expr{st.X}
 				}
 				for _, t := range targets {
+					if star, ok := ast.Unparen(t).(*ast.StarExpr); ok && isProtected(p.TypesInfo.TypeOf(star), protected) {
+						report(star.Pos(),
+							"do not overwrite a whole entity (*p = ...) outside the entity file: it bypasses every rule",
+							"change the entity through its methods; add a method if none fits")
+						continue
+					}
 					sel := assignedSelector(t)
 					if sel == nil || !writesProtectedField(p.TypesInfo, sel, protected) {
 						continue
 					}
-					rel, _ := filepath.Rel(filepath.Join(root, "internal"), file)
-					out = append(out, Violation{
-						Package: filepath.ToSlash(rel),
-						Import:  p.Fset.Position(sel.Pos()).String(),
-						Rule:    "do not assign entity fields outside the entity file and postgres/mapping.go",
-						Fix:     "change the entity through its methods (New<Entity>, Edit, Archive, ...) so its rules apply; add a method if none fits",
-					})
+					report(sel.Pos(),
+						"do not assign entity fields outside the entity file and postgres/mapping.go",
+						"change the entity through its methods (New<Entity>, Edit, Archive, ...) so its rules apply; add a method if none fits")
 				}
 				return true
 			})
@@ -170,6 +199,15 @@ func assignedSelector(e ast.Expr) *ast.SelectorExpr {
 			return nil
 		}
 	}
+}
+
+// isProtected reports whether t is a protected struct type or a pointer to one.
+func isProtected(t types.Type, protected map[string]bool) bool {
+	if ptr, ok := t.(*types.Pointer); ok {
+		t = ptr.Elem()
+	}
+	named, ok := t.(*types.Named)
+	return ok && named.Obj().Pkg() != nil && protected[named.Obj().Pkg().Path()+"."+named.Obj().Name()]
 }
 
 // writesProtectedField reports whether sel selects a field of a protected struct.

@@ -260,6 +260,55 @@ func TestEntityFieldWritesOutsideTheEntityAreRejected(t *testing.T) {
 	}
 }
 
+func TestEntityCannotBeBuiltOrOverwrittenOutsideItsFile(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/x\n\ngo 1.22\n")
+	write(t, root, "internal/projects/project.go", "package projects\n\ntype Project struct {\n\tID string\n\tVersion int\n}\n\n// NewProject is the one place a Project is built, so its rules always apply.\nfunc NewProject(id string) *Project { return &Project{ID: id, Version: 1} }\n")
+	write(t, root, "internal/projects/service.go", "package projects\n\ntype Service struct{}\n")
+	// Rejected: a literal skips NewProject and its validation; *p = *q overwrites every field.
+	write(t, root, "internal/projects/bypass.go", "package projects\n\nfunc (s *Service) Bypass() *Project { return &Project{ID: \"x\"} }\n\nfunc (s *Service) Overwrite(p, q *Project) { *p = *q }\n")
+	// Allowed: reading, passing and returning entities, and calling the constructor.
+	write(t, root, "internal/projects/ok.go", "package projects\n\nfunc (s *Service) Make() *Project { return NewProject(\"y\") }\n\nfunc (s *Service) Pass(p *Project) *Project { return p }\n")
+	// Tests may build entities freely.
+	write(t, root, "internal/projects/bypass_test.go", "package projects\n\nfunc fixture() *Project { return &Project{ID: \"t\"} }\n")
+	// httpapi may not build one either.
+	write(t, root, "internal/projects/httpapi/handler.go", "package httpapi\n\nimport \"example.com/x/internal/projects\"\n\nfunc h() projects.Project { return projects.Project{ID: \"h\"} }\n")
+
+	got, err := archtest.CheckEntityFieldWrites(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byFile := map[string]int{}
+	for _, v := range got {
+		byFile[v.Package]++
+		if v.Fix == "" || staleLayerPath.MatchString(v.Rule+" "+v.Fix) {
+			t.Fatalf("violation without a current fix: %+v", v)
+		}
+	}
+	if len(got) != 3 || byFile["projects/bypass.go"] != 2 || byFile["projects/httpapi/handler.go"] != 1 {
+		t.Fatalf("want the literal and the overwrite in bypass.go and the literal in httpapi rejected (NewProject, ok.go and tests are fine), got %v", got)
+	}
+}
+
+func TestEntityFilesHoldNoUseCases(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "go.mod", "module example.com/x\n\ngo 1.22\n")
+	write(t, root, "internal/projects/service.go", "package projects\n\ntype Service struct{}\n")
+	// A use case written inside the entity file would also escape the purity rule.
+	write(t, root, "internal/projects/project.go", "package projects\n\ntype Project struct {\n\tID string\n\tVersion int\n}\n\nfunc (s *Service) Archive(p *Project) {}\n")
+	write(t, root, "internal/tasks/task.go", "package tasks\n\ntype Task struct {\n\tID string\n\tVersion int\n}\n\nfunc (t *Task) Done() {}\n")
+
+	got, err := archtest.CheckEntityFieldWrites(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Package != "projects/project.go" || !strings.Contains(got[0].Rule, "entity file") || got[0].Fix == "" {
+		t.Fatalf("want only the Service method in the projects entity file rejected, got %v", got)
+	}
+}
+
 func TestCrossFeaturePortFakesAreRejected(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()

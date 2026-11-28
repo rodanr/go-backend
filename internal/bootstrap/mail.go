@@ -5,19 +5,11 @@ import (
 	"errors"
 	"log/slog"
 
-	"example.com/go-backend/internal/identity"
 	"example.com/go-backend/internal/integrations/smtp"
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/config"
 	"example.com/go-backend/internal/platform/mail"
 )
-
-// identityMailer adapts the mail queue to the port the identity module declares.
-type identityMailer struct{ q *mail.Queue }
-
-func (m identityMailer) Send(ctx context.Context, msg identity.Message) error {
-	return m.q.Send(ctx, mail.Message{To: msg.To, Subject: msg.Subject, Text: msg.Text})
-}
 
 // newSender picks the delivery adapter: SMTP when configured, a log-only sender
 // in development, and a failing sender in production (jobs retry until an

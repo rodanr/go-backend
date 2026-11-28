@@ -22,4 +22,24 @@ if [ -n "$changed" ]; then
   echo "fix: restore them and add a new migration instead ('make migration name=<change>')." >&2
   exit 1
 fi
-echo "migrations are immutable: no merged migration changed since $base"
+
+# New migrations must be numbered above everything already in the base, so two
+# branches cannot both ship the same (or an earlier) version.
+max="$(git ls-tree --name-only "$base" migrations/ | sed -nE 's|^migrations/([0-9]+)_.*\.sql$|\1|p' | sort -n | tail -n1)"
+max="${max:-0}"
+added="$(git diff --name-only --no-renames --diff-filter=A "$base"...HEAD -- 'migrations/*.sql')"
+bad=""
+for f in $added; do
+  n="$(basename "$f" | sed -nE 's|^([0-9]+)_.*|\1|p')"
+  if [ -z "$n" ] || [ "$((10#$n))" -le "$((10#$max))" ]; then
+    bad="$bad  $f\n"
+  fi
+done
+if [ -n "$bad" ]; then
+  printf 'New migrations must be numbered above %s (the highest in %s):\n' "$max" "$base" >&2
+  printf '%b' "$bad" >&2
+  echo "fix: renumber them (rebase on the base branch, then run 'make migration name=<change>' again)." >&2
+  exit 1
+fi
+
+echo "migrations are immutable and correctly numbered since $base"

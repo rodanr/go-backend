@@ -18,5 +18,6 @@ Architecture Decision Records in a short [MADR](https://adr.github.io/madr/) for
 | [0012](0012-domain-folder.md) | A feature folder holds only sub-packages: the entity moves to `domain/` | superseded by 0015 |
 | [0013](0013-worker-package.md) | Optional `worker/` package for job workers and event subscribers | accepted (amended by 0015) |
 | [0014](0014-measurable-feature-split-rule.md) | The feature split trigger is 3,000 non-test lines, not a file count | accepted |
-| [0015](0015-business-code-at-feature-root.md) | Business code at the feature root; plumbing in `postgres/` and `httpapi/` | accepted |
-| [0016](0016-practical-ddd-patterns.md) | Practical DDD: a few tactical patterns, no extra layers | accepted |
+| [0015](0015-business-code-at-feature-root.md) | Business code at the feature root; plumbing in `postgres/` and `httpapi/` | accepted (amended by 0017) |
+| [0016](0016-practical-ddd-patterns.md) | Practical DDD: a few tactical patterns, no extra layers | accepted (amended by 0017) |
+| [0017](0017-domain-and-app-packages.md) | A feature has separate `domain/` and `app/` packages | accepted |

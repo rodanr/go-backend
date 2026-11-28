@@ -1,6 +1,6 @@
 # 0015 Business code lives at the feature root; plumbing sits in `postgres/` and `httpapi/`
 
-- Status: accepted (supersedes [0011](0011-layer-subpackages.md) and [0012](0012-domain-folder.md); amends [0010](0010-package-by-feature-handler-service-repository.md) and [0013](0013-worker-package.md): the `handler -> service -> repository` flow and the `worker/` package stay, the package boundaries move)
+- Status: accepted (amended by [0017](0017-domain-and-app-packages.md): the root package is split again into `domain/` and `app/`; the rest stands; supersedes [0011](0011-layer-subpackages.md) and [0012](0012-domain-folder.md); amends [0010](0010-package-by-feature-handler-service-repository.md) and [0013](0013-worker-package.md): the `handler -> service -> repository` flow and the `worker/` package stay, the package boundaries move)
 - Date: 2026-11-29
 
 ## Context

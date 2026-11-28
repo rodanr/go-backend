@@ -126,7 +126,7 @@ tidy-check: ## Fail if go.mod/go.sum or tools.mod/tools.sum are not tidy
 	@tmp="$$(mktemp -d)" && cp tools.mod "$$tmp/go.mod" && cp tools.sum "$$tmp/go.sum" && \
 	  (cd "$$tmp" && $(GO) mod tidy -diff); rc=$$?; rm -rf "$$tmp"; exit $$rc
 
-docs-check: ## Check doc links, paths, make targets and rule globs
+docs-check: ## Check doc links, paths, make targets, rule globs and stale wording
 	$(GO) run ./tools/docscheck
 
 check: fmt-check vet gen-check lint test db-check vuln tidy-check docs-check ## Everything CI runs

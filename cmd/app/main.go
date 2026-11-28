@@ -74,6 +74,7 @@ func serve(ctx context.Context, stderr io.Writer) error {
 	}
 
 	opts := pg.DefaultPoolOptions()
+	opts.MaxConns = int32(cfg.DBMaxConns) //nolint:gosec // validated: a small positive count
 	pool, err := pg.Connect(ctx, cfg.DatabaseURL, opts)
 	if err != nil {
 		return err

@@ -15,7 +15,9 @@ PostgreSQL 18, schema `app`, accessed by two roles: `app_owner` (owns objects, r
 ## Connections
 
 - River's LISTEN needs a session-mode connection, so it cannot sit behind a transaction-mode pooler (PgBouncer, Supabase/Neon pooler). `DATABASE_DIRECT_URL` (worker/all roles and migrations) must be session mode; `DATABASE_URL` may point at a pooler for the API role.
-- Default pool: 10 connections (`pg.DefaultPoolOptions`), lifetime one hour. Budget: sum over instances of pool size (+1 for River's listener) plus a few for migrations and admin must stay under half of `max_connections`.
+- Pool size is `DB_MAX_CONNS` (default 10), the only place it is set: `pool_max_conns` in a URL is rejected at startup. Connections live for one hour (`pg.DefaultPoolOptions`).
+- Job workers run their business code on this same pool, so with `APP_ROLE=all` or `worker`, `DB_MAX_CONNS` must exceed `JOB_WORKERS + 1` (startup fails otherwise). In production run `APP_ROLE=api` and `APP_ROLE=worker` as separate processes so a burst of jobs cannot starve HTTP requests.
+- Budget: the sum over instances of `DB_MAX_CONNS`, plus River's own pool when `DATABASE_DIRECT_URL` differs (`JOB_WORKERS + 2` per worker process), plus a few for migrations and admin, must stay under half of `max_connections`.
 - Timeouts are set on the role (`ALTER ROLE app SET statement_timeout = '10s'`, lock timeout 5s, idle-in-transaction 30s, transaction timeout 60s), not as connection parameters, because poolers drop startup parameters. Long jobs use `SET LOCAL`.
 - Isolation is READ COMMITTED. Correctness comes from row locks (`FOR NO KEY UPDATE`), not from SERIALIZABLE.
 

@@ -8,7 +8,7 @@ Go through this before the first real deploy of a project.
 - [ ] `TRUSTED_PROXY_HEADER` set only if a proxy overwrites that header; otherwise empty
 
 **Database**
-- [ ] Role timeouts applied (`ALTER ROLE app SET …`, see deploy.md); connection budget under half of `max_connections`
+- [ ] Role timeouts applied (`ALTER ROLE app SET …`, see deploy.md); `DB_MAX_CONNS` sized per process and the connection budget under half of `max_connections`; API and worker roles run as separate processes
 - [ ] Automated backups and point-in-time recovery enabled; **a restore has been rehearsed**
 - [ ] Migrations run as a separate step before new instances start
 

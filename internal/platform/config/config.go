@@ -64,6 +64,11 @@ type Config struct {
 	// `app migrate`. It defaults to DatabaseDirectURL.
 	MigrateDatabaseURL string `env:"MIGRATE_DATABASE_URL"`
 
+	// DBMaxConns is the size of the main connection pool. It is the only place
+	// the pool size is set (pool_max_conns in a URL is rejected). Job workers run
+	// their business code on this pool too, so it must exceed JobWorkers.
+	DBMaxConns int `env:"DB_MAX_CONNS" envDefault:"10"`
+
 	// TrustedProxyHeader names the header that carries the client IP when the
 	// service runs behind a trusted proxy. Empty means forwarding headers are
 	// never trusted.
@@ -150,6 +155,11 @@ func (c Config) Validate() error {
 	if c.JobWorkers < 1 {
 		errs = append(errs, errors.New("JOB_WORKERS must be at least 1"))
 	}
+	if c.DBMaxConns < 2 {
+		errs = append(errs, errors.New("DB_MAX_CONNS must be at least 2"))
+	} else if c.RunsWorkers() && c.DBMaxConns <= c.JobWorkers+1 {
+		errs = append(errs, errors.New("DB_MAX_CONNS must exceed JOB_WORKERS + 1 (workers run on this pool; leave room for HTTP)"))
+	}
 	if c.SMTPAddr != "" {
 		if _, _, err := net.SplitHostPort(c.SMTPAddr); err != nil {
 			errs = append(errs, errors.New("SMTP_ADDR must be host:port"))
@@ -214,6 +224,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("trusted_proxy_header", c.TrustedProxyHeader),
 		slog.String("signup_mode", c.SignupMode),
 		slog.Int("auth_rate_limit", c.AuthRateLimit),
+		slog.Int("db_max_conns", c.DBMaxConns),
 		slog.Int("job_workers", c.JobWorkers),
 		slog.String("smtp_addr", c.SMTPAddr),
 		slog.Bool("smtp_require_tls", c.SMTPRequireTLS),
@@ -239,6 +250,9 @@ func validatePostgresURL(raw string) error {
 	}
 	if u.Host == "" {
 		return errors.New("must include a host")
+	}
+	if u.Query().Has("pool_max_conns") {
+		return errors.New("set the pool size with DB_MAX_CONNS, not pool_max_conns")
 	}
 	return nil
 }

@@ -125,3 +125,66 @@ func TestSlug(t *testing.T) {
 		}
 	}
 }
+
+func TestStaleWordingFlagsOldVocabularyEverywhereButHistory(t *testing.T) {
+	t.Parallel()
+	got := problems(t, map[string]string{
+		"Makefile":                  makefile,
+		"tools/docscheck/stale.txt": "# old vocabulary\nfeature root\tthe feature is now domain/ + app/\nroot (package|file)\tsay domain or app\n",
+		"docs/a.md":                 "# A\n\nThe feature root holds it.\n",
+		"internal/x/x.go":           "package x\n\n// the root package decides\n",
+		"scripts/s.sh":              "# a root file\n",
+		"internal/x/ok.go":          "package x\n\n// fine\n",
+		// History is exempt: ADRs describe what was true then, the changelog too.
+		"docs/decisions/0001-x.md": "feature root, at the time\n",
+		"docs/decisions/README.md": "| [0001](0001-x.md) | x |\n",
+		"CHANGELOG.md":             "- the feature root moved\n",
+		// Env files and unknown extensions are never read.
+		".env.example": "feature root=1\n",
+		"data.bin":     "feature root\n",
+	})
+	for _, want := range []string{
+		`docs/a.md:3: stale wording "feature root"`,
+		`internal/x/x.go:3: stale wording "root package"`,
+		`scripts/s.sh:1: stale wording "root file"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing problem %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "fix: the feature is now domain/ + app/") == false {
+		t.Errorf("the hint from stale.txt must be reported:\n%s", got)
+	}
+	if n := strings.Count(got, "stale wording"); n != 3 {
+		t.Errorf("want exactly 3 stale-wording problems (decisions, CHANGELOG, .env.example and .bin are exempt), got %d:\n%s", n, got)
+	}
+}
+
+func TestStaleWordingNeedsNoRuleFile(t *testing.T) {
+	t.Parallel()
+	for name, files := range map[string]map[string]string{
+		"no stale.txt":    {"Makefile": makefile, "docs/a.md": "feature root\n"},
+		"only comments":   {"Makefile": makefile, "docs/a.md": "feature root\n", "tools/docscheck/stale.txt": "# nothing yet\n\n"},
+		"empty stale.txt": {"Makefile": makefile, "docs/a.md": "feature root\n", "tools/docscheck/stale.txt": ""},
+	} {
+		if got := problems(t, files); got != "" {
+			t.Errorf("%s: want no problems, got:\n%s", name, got)
+		}
+	}
+}
+
+func TestStaleRuleWithABadRegexpIsAnError(t *testing.T) {
+	t.Parallel()
+	_, err := Run(tree(t, map[string]string{"Makefile": makefile, "tools/docscheck/stale.txt": "([unclosed\thint\n"}))
+	if err == nil || !strings.Contains(err.Error(), "stale.txt") {
+		t.Fatalf("want an error naming stale.txt, got %v", err)
+	}
+}
+
+func TestInternalReadmeIsChecked(t *testing.T) {
+	t.Parallel()
+	got := problems(t, map[string]string{"Makefile": makefile, "internal/README.md": "See [x](nope.md).\n"})
+	if !strings.Contains(got, "internal/README.md:1: link target nope.md does not exist") {
+		t.Fatalf("internal/README.md must be in scope, got:\n%s", got)
+	}
+}

@@ -1,0 +1,8 @@
+# Old words that must not appear anywhere (docs, rules, skills, templates, Go
+# comments and messages, scripts, workflows) once a rename or layout change has
+# landed. One rule per line: a regular expression, a TAB, then a hint saying what
+# to write instead. Lines starting with # are comments.
+#
+# History is exempt (docs/decisions/, CHANGELOG.md), so ADRs can still describe
+# what was true when they were written. Add a pattern when you rename something,
+# fix every hit, and leave the pattern in place so it cannot come back.

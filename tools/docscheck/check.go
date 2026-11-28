@@ -68,6 +68,11 @@ func Run(root string) ([]Problem, error) {
 		return nil, err
 	}
 	out = append(out, adrs...)
+	stale, err := staleWording(root)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, stale...)
 
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].File != out[j].File {
@@ -105,7 +110,7 @@ func docFiles(root string) ([]string, error) {
 
 func inScope(rel string) bool {
 	switch {
-	case rel == "README.md", rel == "AGENTS.md", rel == "CLAUDE.md":
+	case rel == "README.md", rel == "AGENTS.md", rel == "CLAUDE.md", rel == "internal/README.md":
 		return true
 	case strings.HasPrefix(rel, "docs/") && strings.HasSuffix(rel, ".md"):
 		return true
@@ -384,4 +389,84 @@ func adrIndex(root string) ([]Problem, error) {
 		}
 	}
 	return out, nil
+}
+
+// staleRule is one line of tools/docscheck/stale.txt.
+type staleRule struct {
+	re   *regexp.Regexp
+	hint string
+}
+
+// readStale reads tools/docscheck/stale.txt: one `regexp<TAB>fix hint` per line,
+// `#` for comments. A missing file means no rules.
+func readStale(root string) ([]staleRule, error) {
+	b, err := os.ReadFile(filepath.Join(root, "tools", "docscheck", "stale.txt")) //nolint:gosec // fixed path under root
+	if err != nil {
+		return nil, nil //nolint:nilerr // no rule file means nothing is stale yet
+	}
+	var rules []staleRule
+	for i, line := range strings.Split(string(b), "\n") {
+		if strings.TrimSpace(line) == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		pattern, hint, _ := strings.Cut(line, "\t")
+		re, err := regexp.Compile(pattern)
+		if err != nil {
+			return nil, fmt.Errorf("tools/docscheck/stale.txt:%d: %w", i+1, err)
+		}
+		rules = append(rules, staleRule{re: re, hint: strings.TrimSpace(hint)})
+	}
+	return rules, nil
+}
+
+// staleTextExt are the file types scanned for stale wording. Env files and
+// anything else are never read.
+var staleTextExt = []string{".md", ".go", ".tmpl", ".sh", ".yml", ".yaml", ".txt"}
+
+// staleWording reports every line of every text file that matches a rule in
+// stale.txt. It is how a rename or a layout change is proven to have landed
+// everywhere: the old words are listed once and CI fails while any remain.
+// History (ADRs, the changelog), generated files and the rule file itself are
+// exempt.
+func staleWording(root string) ([]Problem, error) {
+	rules, err := readStale(root)
+	if err != nil || len(rules) == 0 {
+		return nil, err
+	}
+	var out []Problem
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		rel = filepath.ToSlash(rel)
+		if d.IsDir() {
+			switch {
+			case d.Name() == ".git", d.Name() == "node_modules", d.Name() == "bin", d.Name() == "testdata",
+				rel == "internal/gen", rel == "docs/decisions":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		switch rel {
+		case "CHANGELOG.md", "api/bundled.yaml", "tools/docscheck/stale.txt", "tools/docscheck/check_test.go":
+			return nil
+		}
+		if !slices.Contains(staleTextExt, filepath.Ext(rel)) {
+			return nil
+		}
+		b, err := os.ReadFile(p) //nolint:gosec // found by walking root
+		if err != nil {
+			return err
+		}
+		for i, line := range strings.Split(string(b), "\n") {
+			for _, r := range rules {
+				if m := r.re.FindString(line); m != "" {
+					out = append(out, Problem{File: rel, Line: i + 1, Msg: fmt.Sprintf("stale wording %q", m), Fix: r.hint})
+				}
+			}
+		}
+		return nil
+	})
+	return out, err
 }

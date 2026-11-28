@@ -1,0 +1,22 @@
+package service
+
+import (
+	"context"
+
+	"example.com/go-backend/internal/@@plural@@/domain"
+
+	"example.com/go-backend/internal/@@plural@@/events"
+	"example.com/go-backend/internal/platform/ids"
+)
+
+// Archive archives the @@singular@@ on behalf of the actor.
+func (s *Service) Archive(ctx context.Context, actor, id ids.ID) error {
+	now := s.clock.Now()
+	_, err := s.repo.Update(ctx, id, func(n *domain.@@Singular@@) ([]events.Event, error) {
+		if err := n.Archive(actor, now); err != nil {
+			return nil, err
+		}
+		return []events.Event{events.@@Singular@@ArchivedV1{@@Singular@@ID: n.ID, OwnerID: n.OwnerID, At: now}}, nil
+	})
+	return err
+}

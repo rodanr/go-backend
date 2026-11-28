@@ -10,7 +10,8 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"example.com/go-backend/internal/gen/api"
-	"example.com/go-backend/internal/notes"
+	"example.com/go-backend/internal/notes/domain"
+	"example.com/go-backend/internal/notes/service"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/httpx"
 	"example.com/go-backend/internal/platform/ids"
@@ -18,11 +19,11 @@ import (
 
 // Handler implements the notes operations of api.StrictServerInterface.
 type Handler struct {
-	svc *notes.Service
+	svc *service.Service
 }
 
 // New returns a Handler.
-func New(svc *notes.Service) *Handler { return &Handler{svc: svc} }
+func New(svc *service.Service) *Handler { return &Handler{svc: svc} }
 
 // CreateNote implements POST /v1/notes.
 func (h *Handler) CreateNote(ctx context.Context, req api.CreateNoteRequestObject) (api.CreateNoteResponseObject, error) {
@@ -30,7 +31,7 @@ func (h *Handler) CreateNote(ctx context.Context, req api.CreateNoteRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	note, err := h.svc.Create(ctx, owner, notes.CreateInput{Title: req.Body.Title, Body: deref(req.Body.Body)})
+	note, err := h.svc.Create(ctx, owner, service.CreateInput{Title: req.Body.Title, Body: deref(req.Body.Body)})
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +48,7 @@ func (h *Handler) ListNotes(ctx context.Context, req api.ListNotesRequestObject)
 	if err != nil {
 		return nil, err
 	}
-	res, err := h.svc.List(ctx, owner, notes.ListInput{
+	res, err := h.svc.List(ctx, owner, service.ListInput{
 		Limit: req.Params.Limit, Cursor: deref(req.Params.Cursor), IncludeArchived: deref(req.Params.Archived),
 	})
 	if err != nil {
@@ -89,7 +90,7 @@ func (h *Handler) UpdateNote(ctx context.Context, req api.UpdateNoteRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	note, err := h.svc.Update(ctx, actor, ids.ID(req.Id), notes.UpdateInput{
+	note, err := h.svc.Update(ctx, actor, ids.ID(req.Id), service.UpdateInput{
 		Title: req.Body.Title, Body: deref(req.Body.Body), IfVersion: ifVersion,
 	})
 	if err != nil {
@@ -111,7 +112,7 @@ func (h *Handler) ArchiveNote(ctx context.Context, req api.ArchiveNoteRequestObj
 	return api.ArchiveNote204Response{}, nil
 }
 
-func toNote(n *notes.Note) api.Note {
+func toNote(n *domain.Note) api.Note {
 	return api.Note{
 		Id: openapi_types.UUID(n.ID), Title: n.Title, Body: n.Body, Archived: n.Archived(), ArchivedAt: n.ArchivedAt,
 		CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt, Version: n.Version,

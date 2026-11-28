@@ -14,14 +14,14 @@ import (
 // CheckNoRepositoryFakes fails when a feature's Repository interface has a
 // hand-written implementation outside the feature's own postgres package.
 //
-// The feature root owns the Repository interface (<m>/repository.go) so the
-// use cases do not depend on Postgres, but that makes a fake easy to write, and
-// a fake only proves the use cases against themselves. Tests use the real repository
+// The domain package owns the Repository interface (<m>/domain/repository.go) so
+// the use cases do not depend on Postgres, but that makes a fake easy to write,
+// and a fake only proves the use cases against themselves. Tests use the real repository
 // over a real database (testutil.NewDB). Third-party boundaries (the outbox,
 // mail) may be faked: they are not Repository interfaces.
 //
 // A feature that has a postgres package must declare its Repository interface
-// in <m>/repository.go; otherwise the guard would silently skip the feature.
+// in <m>/domain/repository.go; otherwise the guard would silently skip the feature.
 func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 	internal := filepath.Join(root, "internal")
 	entries, err := os.ReadDir(internal)
@@ -34,7 +34,7 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 		if !e.IsDir() || !IsModuleName(e.Name()) {
 			continue
 		}
-		methods, err := repositoryMethods(filepath.Join(internal, e.Name(), "repository.go"))
+		methods, err := repositoryMethods(filepath.Join(internal, e.Name(), "domain", "repository.go"))
 		if err != nil && !os.IsNotExist(err) {
 			return nil, err
 		}
@@ -43,8 +43,8 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 				out = append(out, Violation{
 					Package: e.Name(),
 					Import:  "(missing Repository interface)",
-					Rule:    "a feature with a postgres package must declare `type Repository interface` in <m>/repository.go",
-					Fix:     "declare the interface at the feature root, next to the data types it uses; <m>/postgres implements it and the use cases consume it",
+					Rule:    "a feature with a postgres package must declare `type Repository interface` in <m>/domain/repository.go",
+					Fix:     "declare the interface in <m>/domain, next to the data types it uses; <m>/postgres implements it and <m>/service consumes it",
 				})
 			}
 			continue
@@ -67,10 +67,11 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 				return nil
 			}
 			// A feature's Service legitimately has the same method names as a
-			// Repository (Create, Get, ...), so in the feature's root package that
+			// Repository (Create, Get, ...), so in the feature's service package that
 			// one receiver is exempt; any other type there, in a test or not, is
 			// checked.
-			isFeaturePkg := filepath.Dir(path) == internal && IsModuleName(filepath.Base(path))
+			isFeaturePkg := filepath.Base(path) == "service" && filepath.Dir(filepath.Dir(path)) == internal &&
+				IsModuleName(filepath.Base(filepath.Dir(path)))
 			types, err := methodSets(path, false)
 			if err != nil {
 				return err
@@ -187,8 +188,8 @@ func hasAll(have, want []string) bool {
 // CheckNoPortFakes fails when a test hand-writes a fake of a port that another
 // feature satisfies.
 //
-// A port is an interface a feature declares in its root package for something it
-// needs from outside (ports.go). When a port is third-party (a mailer, a hasher)
+// A port is an interface a feature declares in its service package for something it
+// needs from outside (service/ports.go). When a port is third-party (a mailer, a hasher)
 // a fake in tests is fine. When another feature's types already have all the
 // port's methods, the port is a cross-feature seam and a fake only proves the
 // consumer against itself: the test must wire the real provider (over
@@ -209,11 +210,11 @@ func CheckNoPortFakes(root string) ([]Violation, error) {
 		}
 	}
 
-	// Each feature's non-test method sets, and the interfaces its root declares.
+	// Each feature's non-test method sets, and the interfaces its service package declares.
 	provided := map[string]map[string][]string{}
 	ports := map[string]map[string][]string{}
 	for _, f := range features {
-		dir := filepath.Join(internal, f)
+		dir := filepath.Join(internal, f, "service")
 		sets, err := methodSetsOf(dir, func(file string) bool { return !strings.HasSuffix(file, "_test.go") })
 		if err != nil {
 			return nil, err
@@ -228,7 +229,7 @@ func CheckNoPortFakes(root string) ([]Violation, error) {
 
 	var out []Violation
 	for _, consumer := range features {
-		tests, err := methodSetsOf(filepath.Join(internal, consumer), func(file string) bool { return strings.HasSuffix(file, "_test.go") })
+		tests, err := methodSetsOf(filepath.Join(internal, consumer, "service"), func(file string) bool { return strings.HasSuffix(file, "_test.go") })
 		if err != nil {
 			return nil, err
 		}
@@ -242,10 +243,10 @@ func CheckNoPortFakes(root string) ([]Violation, error) {
 					continue
 				}
 				out = append(out, Violation{
-					Package: consumer + "/" + testFileDeclaring(filepath.Join(internal, consumer), typeName),
+					Package: consumer + "/service/" + testFileDeclaring(filepath.Join(internal, consumer, "service"), typeName),
 					Import:  "type " + typeName,
 					Rule:    "no hand-written fake of " + consumer + "." + port + ", a port that " + provider + " satisfies",
-					Fix:     "wire the real " + provider + ".Service in the test (" + provider + ".NewService over " + provider + "/postgres.New(testutil.NewDB(t), ...)); only third-party ports get fakes",
+					Fix:     "wire the real " + provider + " service.Service in the test (service.NewService over " + provider + "/postgres.New(testutil.NewDB(t), ...)); only third-party ports get fakes",
 				})
 			}
 		}

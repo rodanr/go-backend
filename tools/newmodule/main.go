@@ -1,7 +1,7 @@
 // Command newmodule scaffolds a business feature with the shape of the reference
-// feature (internal/notes): the root package (entity, Repository interface, Service
-// and use cases), its events, postgres and httpapi packages, a README, a
-// migration, sqlc queries, OpenAPI paths and tests.
+// feature (internal/notes): the domain package (entity and Repository interface),
+// the service package (Service and use cases), and its events, postgres and httpapi
+// packages, a README, a migration, sqlc queries, OpenAPI paths and tests.
 //
 //	go run ./tools/newmodule --name projects --singular project          # preview
 //	go run ./tools/newmodule --name projects --singular project --apply  # write
@@ -132,21 +132,21 @@ func nextSteps(modulePath string, n Names) string {
 	return fmt.Sprintf(`
 Written. Next:
 
- 1. Edit the migration, the entity and the use cases (both directly in internal/%[1]s)
-    so they describe your resource (the scaffold is the notes example renamed:
-    title/body/archive). Keep names and shapes consistent: spec, SQL, entity and
-    internal/%[1]s/httpapi must agree.
+ 1. Edit the migration, the entity (internal/%[1]s/domain) and the use cases
+    (internal/%[1]s/app) so they describe your resource (the scaffold is the notes
+    example renamed: title/body/archive). Keep names and shapes consistent: spec,
+    SQL, entity and internal/%[1]s/httpapi must agree.
  2. make gen        # generates the API interface and typed SQL
  3. Wire the feature: add internal/bootstrap/wire_%[1]s.go (copy wire_notes.go):
 
       func wire%[4]s(d deps) *%[1]shttp.Handler {
-          svc := %[1]s.NewService(%[1]spg.New(d.pool, d.publisher), d.clock)
+          svc := %[1]ssvc.NewService(%[1]spg.New(d.pool, d.publisher), d.clock)
           return %[1]shttp.New(svc)
       }
 
     with these imports:
 
-          "%[2]s/internal/%[1]s"
+          %[1]ssvc  "%[2]s/internal/%[1]s/app"
           %[1]shttp "%[2]s/internal/%[1]s/httpapi"
           %[1]spg   "%[2]s/internal/%[1]s/postgres"
 

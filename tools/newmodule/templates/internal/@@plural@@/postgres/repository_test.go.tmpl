@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"example.com/go-backend/internal/@@plural@@"
+	"example.com/go-backend/internal/@@plural@@/domain"
 	@@plural@@events "example.com/go-backend/internal/@@plural@@/events"
 	"example.com/go-backend/internal/@@plural@@/postgres"
 	"example.com/go-backend/internal/platform/errs"
@@ -28,17 +28,17 @@ func newRepo(t *testing.T) (*postgres.Repository, *testutil.EventRecorder, *pgxp
 
 var now = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
 
-func created(n *@@plural@@.@@Singular@@) @@plural@@events.Event {
+func created(n *domain.@@Singular@@) @@plural@@events.Event {
 	return @@plural@@events.@@Singular@@CreatedV1{@@Singular@@ID: n.ID, OwnerID: n.OwnerID, Title: n.Title, At: n.CreatedAt}
 }
 
-func archived(n *@@plural@@.@@Singular@@, at time.Time) []@@plural@@events.Event {
+func archived(n *domain.@@Singular@@, at time.Time) []@@plural@@events.Event {
 	return []@@plural@@events.Event{@@plural@@events.@@Singular@@ArchivedV1{@@Singular@@ID: n.ID, OwnerID: n.OwnerID, At: at}}
 }
 
-func mustCreate(t *testing.T, s *postgres.Repository, owner ids.ID, title string, at time.Time) *@@plural@@.@@Singular@@ {
+func mustCreate(t *testing.T, s *postgres.Repository, owner ids.ID, title string, at time.Time) *domain.@@Singular@@ {
 	t.Helper()
-	n, err := @@plural@@.New@@Singular@@(ids.New(), owner, title, "body", at)
+	n, err := domain.New@@Singular@@(ids.New(), owner, title, "body", at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestUpdateSavesBumpsVersionAndPublishesEvents(t *testing.T) {
 	n := mustCreate(t, s, owner, "Old", now)
 	id := n.ID
 
-	got, err := s.Update(context.Background(), id, func(n *@@plural@@.@@Singular@@) ([]@@plural@@events.Event, error) {
+	got, err := s.Update(context.Background(), id, func(n *domain.@@Singular@@) ([]@@plural@@events.Event, error) {
 		at := now.Add(time.Hour)
 		if err := n.Archive(owner, at); err != nil {
 			return nil, err
@@ -117,11 +117,11 @@ func TestUpdateOfMissingOrForeign@@Singular@@IsNotFoundAndChangesNothing(t *test
 	n := mustCreate(t, s, owner, "Mine", now)
 	id := n.ID
 
-	if _, err := s.Update(context.Background(), ids.New(), func(*@@plural@@.@@Singular@@) ([]@@plural@@events.Event, error) { return nil, nil }); !errs.Is(err, errs.CodeNotFound) {
+	if _, err := s.Update(context.Background(), ids.New(), func(*domain.@@Singular@@) ([]@@plural@@events.Event, error) { return nil, nil }); !errs.Is(err, errs.CodeNotFound) {
 		t.Fatalf("missing: err = %v", err)
 	}
 	stranger := ids.New()
-	_, err := s.Update(context.Background(), id, func(n *@@plural@@.@@Singular@@) ([]@@plural@@events.Event, error) {
+	_, err := s.Update(context.Background(), id, func(n *domain.@@Singular@@) ([]@@plural@@events.Event, error) {
 		return nil, n.Archive(stranger, now)
 	})
 	if !errs.Is(err, errs.CodeNotFound) {
@@ -139,7 +139,7 @@ func TestFailedClosureRollsBackAndPublishesNothing(t *testing.T) {
 	n := mustCreate(t, s, owner, "Mine", now)
 	before := len(rec.Types())
 
-	_, err := s.Update(context.Background(), n.ID, func(n *@@plural@@.@@Singular@@) ([]@@plural@@events.Event, error) {
+	_, err := s.Update(context.Background(), n.ID, func(n *domain.@@Singular@@) ([]@@plural@@events.Event, error) {
 		if err := n.Archive(owner, now); err != nil {
 			return nil, err
 		}
@@ -164,7 +164,7 @@ func TestCreateIsAtomicWithEventPublishing(t *testing.T) {
 	rec.FailWith(errors.New("outbox unavailable"))
 	s := postgres.New(pool, rec)
 	owner := testutil.InsertUser(t, pool)
-	n, _ := @@plural@@.New@@Singular@@(ids.New(), owner, "Mine", "", now)
+	n, _ := domain.New@@Singular@@(ids.New(), owner, "Mine", "", now)
 
 	if err := s.Create(context.Background(), n, created(n)); err == nil {
 		t.Fatal("expected the publish failure to fail the write")
@@ -180,7 +180,7 @@ func TestWithTxJoinsTheCallersTransaction(t *testing.T) {
 	pool := testutil.NewDB(t)
 	s := postgres.New(pool, &testutil.EventRecorder{})
 	owner := testutil.InsertUser(t, pool)
-	n, _ := @@plural@@.New@@Singular@@(ids.New(), owner, "Mine", "", now)
+	n, _ := domain.New@@Singular@@(ids.New(), owner, "Mine", "", now)
 	errAbort := errors.New("abort the outer transaction")
 
 	err := pg.InTx(context.Background(), pool, func(tx pgx.Tx) error {
@@ -210,7 +210,7 @@ func TestConcurrentUpdatesAreSerialisedWithoutLostUpdates(t *testing.T) {
 	errCh := make(chan error, writers)
 	for range writers {
 		wg.Go(func() {
-			_, err := s.Update(context.Background(), id, func(n *@@plural@@.@@Singular@@) ([]@@plural@@events.Event, error) {
+			_, err := s.Update(context.Background(), id, func(n *domain.@@Singular@@) ([]@@plural@@events.Event, error) {
 				return nil, n.Edit(owner, "edited", "body", now.Add(time.Minute), nil)
 			})
 			errCh <- err
@@ -243,7 +243,7 @@ func TestListIsNewestFirstWithKeysetPagination(t *testing.T) {
 	}
 	mustCreate(t, s, testutil.InsertUser(t, pool), "someone else's", now) // must never appear
 
-	first, err := s.List(ctx, @@plural@@.ListParams{Owner: owner, Limit: 2})
+	first, err := s.List(ctx, domain.ListParams{Owner: owner, Limit: 2})
 	if err != nil || len(first) != 2 {
 		t.Fatalf("first page: %v %v", first, err)
 	}
@@ -251,7 +251,7 @@ func TestListIsNewestFirstWithKeysetPagination(t *testing.T) {
 		t.Fatal("expected newest first")
 	}
 	after := first[1].ID
-	second, err := s.List(ctx, @@plural@@.ListParams{Owner: owner, Limit: 10, After: &after})
+	second, err := s.List(ctx, domain.ListParams{Owner: owner, Limit: 10, After: &after})
 	if err != nil || len(second) != 3 {
 		t.Fatalf("second page: %v %v", second, err)
 	}
@@ -267,14 +267,14 @@ func TestListHidesArchivedUnlessAsked(t *testing.T) {
 	owner := testutil.InsertUser(t, pool)
 	keep := mustCreate(t, s, owner, "keep", now)
 	gone := mustCreate(t, s, owner, "gone", now)
-	if _, err := s.Update(ctx, gone.ID, func(n *@@plural@@.@@Singular@@) ([]@@plural@@events.Event, error) {
+	if _, err := s.Update(ctx, gone.ID, func(n *domain.@@Singular@@) ([]@@plural@@events.Event, error) {
 		return archived(n, now), n.Archive(owner, now)
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	visible, _ := s.List(ctx, @@plural@@.ListParams{Owner: owner, Limit: 10})
-	all, _ := s.List(ctx, @@plural@@.ListParams{Owner: owner, Limit: 10, IncludeArchived: true})
+	visible, _ := s.List(ctx, domain.ListParams{Owner: owner, Limit: 10})
+	all, _ := s.List(ctx, domain.ListParams{Owner: owner, Limit: 10, IncludeArchived: true})
 
 	if len(visible) != 1 || visible[0].ID != keep.ID {
 		t.Fatalf("visible = %+v", visible)

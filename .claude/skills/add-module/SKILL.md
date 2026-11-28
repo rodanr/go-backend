@@ -11,7 +11,7 @@ Read `internal/notes` (the reference implementation) and `docs/adding-a-module.m
 
 ## 1. Plan before code
 
-Write down (and confirm with the user if anything is unclear): the entity and its invariants, who may do what (permission rules live in entity methods), the use cases, the events they cause, the endpoints, and whether it needs another feature's data (then a consumer-side interface in `<m>/ports.go`, never an import of that feature's package).
+Write down (and confirm with the user if anything is unclear): the entity and its invariants, who may do what (permission rules live in entity methods), the use cases, the events they cause, the endpoints, and whether it needs another feature's data (then a consumer-side interface in `<m>/service/ports.go`, never an import of that feature's package).
 
 ## 2. Scaffold
 
@@ -21,7 +21,7 @@ Write down (and confirm with the user if anything is unclear): the entity and it
 
 1. Migration (`migrations/NNNNN_<plural>.sql`): your columns, named constraints, an index per foreign key. Then `make db-update`.
 2. Spec (`api/paths`, `api/schemas`): your operations and fields.
-3. Entity tests first (`internal/<plural>/<singular>_test.go`, no Docker), watch them fail, then change the entity until they pass.
+3. Entity tests first (`internal/<plural>/domain/<singular>_test.go`, no Docker), watch them fail, then change the entity until they pass.
 4. Queries (`postgres/<plural>.sql`), `make gen`, then `postgres/mapping.go`, `postgres/repository.go`, `postgres/publish.go` and the storage tests (real Postgres, include a concurrency test for any new write rule).
 5. Use cases (one file each in `internal/<plural>`, returning the events they cause; background jobs or event subscribers go in an optional `<plural>/worker`) and handlers (`httpapi/`, mapping only).
 6. Wire it: copy `internal/bootstrap/wire_notes.go` to `wire_<plural>.go` (the feature root is imported as `<plural>`, with `<plural>pg` for postgres and `<plural>http` for httpapi) and add the handler in `app.go` (the scaffold prints the lines). A missing operation is a compile error.

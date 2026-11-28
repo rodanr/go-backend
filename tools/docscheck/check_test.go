@@ -130,7 +130,7 @@ func TestStaleWordingFlagsOldVocabularyEverywhereButHistory(t *testing.T) {
 	t.Parallel()
 	got := problems(t, map[string]string{
 		"Makefile":                  makefile,
-		"tools/docscheck/stale.txt": "# old vocabulary\nfeature root\tthe feature is now domain/ + app/\nroot (package|file)\tsay domain or app\n",
+		"tools/docscheck/stale.txt": "# old vocabulary\nfeature root\tthe feature is now domain/ + service/\nroot (package|file)\tsay domain or service\n",
 		"docs/a.md":                 "# A\n\nThe feature root holds it.\n",
 		"internal/x/x.go":           "package x\n\n// the root package decides\n",
 		"scripts/s.sh":              "# a root file\n",
@@ -152,7 +152,7 @@ func TestStaleWordingFlagsOldVocabularyEverywhereButHistory(t *testing.T) {
 			t.Errorf("missing problem %q in:\n%s", want, got)
 		}
 	}
-	if strings.Contains(got, "fix: the feature is now domain/ + app/") == false {
+	if strings.Contains(got, "fix: the feature is now domain/ + service/") == false {
 		t.Errorf("the hint from stale.txt must be reported:\n%s", got)
 	}
 	if n := strings.Count(got, "stale wording"); n != 3 {

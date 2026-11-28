@@ -6,3 +6,13 @@
 # History is exempt (docs/decisions/, CHANGELOG.md), so ADRs can still describe
 # what was true when they were written. Add a pattern when you rename something,
 # fix every hit, and leave the pattern in place so it cannot come back.
+
+# --- ADR 0017: a feature has separate domain/ and app/ packages -------------
+# A Go file directly in a feature folder (the folder holds only sub-packages).
+internal/(<m>|<plural>|notes|identity|projects)/[A-Za-z_<>]+\.go	feature files live in domain/ or service/ (ADR 0017)
+# The removed layer names.
+(<m>|<plural>|notes|identity|projects)/(repository|handler)\b	use domain/, service/, postgres/ or httpapi/ (ADR 0017)
+# Placeholder paths without domain/ or service/.
+<m>/(ports|repository|errors|service)\.go	write <m>/service/ports.go, <m>/domain/repository.go or <m>/domain/errors.go (ADR 0017)
+# Old qualified call sites.
+\b(notes|identity)\.(NewService|NewNote|NewUser)\b	use service.NewService, domain.NewNote or domain.NewUser (ADR 0017)

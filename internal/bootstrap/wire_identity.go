@@ -3,9 +3,9 @@ package bootstrap
 import (
 	"runtime"
 
-	"example.com/go-backend/internal/identity"
 	identityhttp "example.com/go-backend/internal/identity/httpapi"
 	identitypg "example.com/go-backend/internal/identity/postgres"
+	identitysvc "example.com/go-backend/internal/identity/service"
 	identityworker "example.com/go-backend/internal/identity/worker"
 	"example.com/go-backend/internal/platform/config"
 	"example.com/go-backend/internal/platform/mail"
@@ -14,11 +14,11 @@ import (
 
 // wireIdentity builds the identity feature: repository -> service -> handler,
 // and registers its event subscribers and background jobs.
-func wireIdentity(d deps) (*identity.Service, *identityhttp.Handler) {
-	cfg := identity.DefaultConfig()
+func wireIdentity(d deps) (*identitysvc.Service, *identityhttp.Handler) {
+	cfg := identitysvc.DefaultConfig()
 	cfg.OpenSignup = d.cfg.SignupMode == config.SignupOpen
 
-	svc := identity.NewService(
+	svc := identitysvc.NewService(
 		identitypg.New(d.pool, d.publisher),
 		// At most min(4, CPUs) concurrent hashes bounds memory on small hosts.
 		password.NewHasher(password.Default(), min(4, runtime.NumCPU())),

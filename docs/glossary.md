@@ -26,7 +26,7 @@ Short explanations of terms used across these docs. Skim it once; come back when
 
 **Outbox (transactional outbox).** A pattern where an event or job is saved in the same database transaction as the change that caused it. The change and its follow-up work are committed together or not at all. Here River's job table plays this role.
 
-**Port.** A small interface that the code using it owns (for example "send an email", or "is this user verified?" asked of another feature). It lives in `internal/<m>/ports.go`; the matching adapter is wired in `internal/bootstrap`. This keeps third parties and other features at the edge.
+**Port.** A small interface that the code using it owns (for example "send an email", or "is this user verified?" asked of another feature). It lives in `internal/<m>/service/ports.go`; the matching adapter is wired in `internal/bootstrap`. This keeps third parties and other features at the edge.
 
 **Problem response (RFC 9457).** The standard JSON shape for HTTP errors: `type`, `title`, `status`, `detail`, plus a stable `code` in this template.
 

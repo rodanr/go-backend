@@ -45,12 +45,12 @@ internal/<m>/             package <m>: open this folder to see what the feature 
 | I want to... | Write it in |
 | --- | --- |
 | change the API contract | `api/*.yaml`, then `make gen` |
-| add a business rule | `internal/<m>/<entity>.go` (a method on the entity) |
-| add a use case (a sequence of steps) | `internal/<m>/<usecase>.go`, one file each |
+| add a business rule | `internal/<m>/domain/<entity>.go` (a method on the entity) |
+| add a use case (a sequence of steps) | `internal/<m>/service/<usecase>.go`, one file each |
 | change SQL, saving or locking | `internal/<m>/postgres/` and its `.sql` file |
 | map JSON/HTTP to a use case | `internal/<m>/httpapi/` |
-| call a third party | a port in `internal/<m>/ports.go`, the adapter in `internal/integrations/<p>` |
-| read another feature's data | a port in `internal/<m>/ports.go`, wired in bootstrap |
+| call a third party | a port in `internal/<m>/service/ports.go`, the adapter in `internal/integrations/<p>` |
+| read another feature's data | a port in `internal/<m>/service/ports.go`, wired in bootstrap |
 | background work | the use case at the feature root, the registration in `internal/<m>/worker` |
 
 A quick way to decide: if the code is a **rule**, it belongs in the entity. If it is a sequence of **steps**, it belongs in a use-case file. **SQL** goes in `postgres/`, and **JSON or HTTP** goes in `httpapi/`. In everyday terms, the use cases are the feature and `postgres/` is the store.
@@ -96,7 +96,7 @@ A feature that passes 3,000 non-test Go lines is a candidate for splitting into 
 
 ## Features working together
 
-One principle covers every case: **a feature imports another feature only through its `events` package.** Otherwise it declares a small interface (a *port*) in its own `internal/<m>/ports.go` for what it needs, and `internal/bootstrap` plugs the other feature in. The build enforces this; this section says what to do instead.
+One principle covers every case: **a feature imports another feature only through its `events` package.** Otherwise it declares a small interface (a *port*) in its own `internal/<m>/service/ports.go` for what it needs, and `internal/bootstrap` plugs the other feature in. The build enforces this; this section says what to do instead.
 
 | Situation | Do | Don't |
 | --- | --- | --- |
@@ -114,7 +114,7 @@ One principle covers every case: **a feature imports another feature only throug
 A port, declared by the consumer, using only its own and standard-library types:
 
 ```go
-// internal/notes/ports.go
+// internal/notes/service/ports.go
 package notes
 
 // Users answers questions about accounts. Another feature's Service satisfies it.
@@ -135,7 +135,7 @@ func (u notesUsers) IsVerified(ctx context.Context, id ids.ID) (bool, error) {
 }
 
 // internal/bootstrap/wire_notes.go
-svc := notes.NewService(notespg.New(d.pool, d.publisher), notesUsers{identitySvc}, d.clock)
+svc := notessvc.NewService(notespg.New(d.pool, d.publisher), notesUsers{identitySvc}, d.clock)
 ```
 
 A subscriber in the consumer's `worker/`, reacting to the provider's event and calling its own use case:

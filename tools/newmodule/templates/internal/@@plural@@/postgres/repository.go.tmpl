@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	@@plural@@db "example.com/go-backend/internal/gen/db/@@plural@@"
-	"example.com/go-backend/internal/@@plural@@"
+	"example.com/go-backend/internal/@@plural@@/domain"
 	@@plural@@events "example.com/go-backend/internal/@@plural@@/events"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/events"
@@ -35,7 +35,7 @@ type Repository struct {
 	events events.Publisher
 }
 
-var _ @@plural@@.Repository = (*Repository)(nil)
+var _ domain.Repository = (*Repository)(nil)
 
 // New returns a Repository over the pool.
 func New(db DB, publisher events.Publisher) *Repository {
@@ -55,7 +55,7 @@ func (r *Repository) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 }
 
 // Create inserts a new @@singular@@ and publishes evs in the same transaction.
-func (r *Repository) Create(ctx context.Context, n *@@plural@@.@@Singular@@, evs ...@@plural@@events.Event) error {
+func (r *Repository) Create(ctx context.Context, n *domain.@@Singular@@, evs ...@@plural@@events.Event) error {
 	return r.inTx(ctx, func(tx pgx.Tx) error {
 		if err := @@plural@@db.New(tx).Create@@Singular@@(ctx, createParams(n)); err != nil {
 			return fmt.Errorf("insert @@singular@@: %w", err)
@@ -71,8 +71,8 @@ func (r *Repository) Create(ctx context.Context, n *@@plural@@.@@Singular@@, evs
 // deadlock retry, and anything it did outside the transaction would repeat.
 // Whether the caller may act on the @@singular@@ is the entity's decision (it answers
 // "not found" to non-owners); this method only guarantees atomicity.
-func (r *Repository) Update(ctx context.Context, id ids.ID, fn func(*@@plural@@.@@Singular@@) ([]@@plural@@events.Event, error)) (*@@plural@@.@@Singular@@, error) {
-	var out *@@plural@@.@@Singular@@
+func (r *Repository) Update(ctx context.Context, id ids.ID, fn func(*domain.@@Singular@@) ([]@@plural@@events.Event, error)) (*domain.@@Singular@@, error) {
+	var out *domain.@@Singular@@
 	err := r.inTx(ctx, func(tx pgx.Tx) error {
 		q := @@plural@@db.New(tx)
 
@@ -108,7 +108,7 @@ func (r *Repository) Update(ctx context.Context, id ids.ID, fn func(*@@plural@@.
 
 // Get returns a @@singular@@ owned by owner. A @@singular@@ owned by someone else is reported
 // as not found.
-func (r *Repository) Get(ctx context.Context, id, owner ids.ID) (*@@plural@@.@@Singular@@, error) {
+func (r *Repository) Get(ctx context.Context, id, owner ids.ID) (*domain.@@Singular@@, error) {
 	row, err := @@plural@@db.New(r.q).Get@@Singular@@(ctx, id, owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errs.ErrNotFound
@@ -120,14 +120,14 @@ func (r *Repository) Get(ctx context.Context, id, owner ids.ID) (*@@plural@@.@@S
 }
 
 // List returns up to p.Limit @@plural@@, newest first.
-func (r *Repository) List(ctx context.Context, p @@plural@@.ListParams) ([]*@@plural@@.@@Singular@@, error) {
+func (r *Repository) List(ctx context.Context, p domain.ListParams) ([]*domain.@@Singular@@, error) {
 	rows, err := @@plural@@db.New(r.q).List@@Plural@@(ctx, @@plural@@db.List@@Plural@@Params{
 		OwnerID: p.Owner, IncludeArchived: p.IncludeArchived, After: p.After, RowLimit: int32(p.Limit), //nolint:gosec // Limit is clamped by page.Limit
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list @@plural@@: %w", err)
 	}
-	out := make([]*@@plural@@.@@Singular@@, len(rows))
+	out := make([]*domain.@@Singular@@, len(rows))
 	for i, row := range rows {
 		out[i] = @@singular@@FromRow(row)
 	}

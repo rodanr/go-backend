@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/domain"
 	idevents "example.com/go-backend/internal/identity/events"
 	"example.com/go-backend/internal/identity/postgres"
 	"example.com/go-backend/internal/platform/errs"
@@ -23,37 +23,37 @@ func newStore(t *testing.T) *postgres.Repository {
 	return postgres.New(testutil.NewDB(t), &testutil.EventRecorder{})
 }
 
-func mustUser(t *testing.T, s *postgres.Repository, email string, verified bool) *identity.User {
+func mustUser(t *testing.T, s *postgres.Repository, email string, verified bool) *domain.User {
 	t.Helper()
-	e, err := identity.ParseEmail(email)
+	e, err := domain.ParseEmail(email)
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := identity.NewUser(ids.New(), e, "hash", verified, now)
+	u := domain.NewUser(ids.New(), e, "hash", verified, now)
 	if err := s.Create(context.Background(), u); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	return u
 }
 
-// issued is a token pair as the app layer would produce it: plaintext for the
+// issued is a token pair as the service layer would produce it: plaintext for the
 // "client", hashes for the Store.
 type issued struct {
 	access, refresh string
-	tokens          identity.Tokens
+	tokens          domain.Tokens
 }
 
 func issue(t *testing.T, accessTTL, refreshTTL time.Duration) issued {
 	t.Helper()
-	a, ah, err := token.New(identity.TokenPrefixAccess)
+	a, ah, err := token.New(domain.TokenPrefixAccess)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, rh, err := token.New(identity.TokenPrefixRefresh)
+	r, rh, err := token.New(domain.TokenPrefixRefresh)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return issued{access: a, refresh: r, tokens: identity.Tokens{
+	return issued{access: a, refresh: r, tokens: domain.Tokens{
 		AccessHash: ah, AccessExpires: now.Add(accessTTL), RefreshHash: rh, RefreshExpires: now.Add(refreshTTL),
 	}}
 }
@@ -81,8 +81,8 @@ func TestDuplicateEmailIsReportedAsEmailTaken(t *testing.T) {
 	s := newStore(t)
 	mustUser(t, s, "alice@example.com", true)
 
-	dup := identity.NewUser(ids.New(), "alice@example.com", "other", true, now)
-	if err := s.Create(context.Background(), dup); !errs.Is(err, identity.CodeEmailTaken) {
+	dup := domain.NewUser(ids.New(), "alice@example.com", "other", true, now)
+	if err := s.Create(context.Background(), dup); !errs.Is(err, domain.CodeEmailTaken) {
 		t.Fatalf("err = %v, want email taken", err)
 	}
 }
@@ -96,7 +96,7 @@ func TestEmailUniquenessIsEnforcedByTheDatabaseForRacingSignups(t *testing.T) {
 	var wg sync.WaitGroup
 	for range racers {
 		wg.Go(func() {
-			u := identity.NewUser(ids.New(), "race@example.com", "h", true, now)
+			u := domain.NewUser(ids.New(), "race@example.com", "h", true, now)
 			results <- s.Create(context.Background(), u)
 		})
 	}
@@ -108,7 +108,7 @@ func TestEmailUniquenessIsEnforcedByTheDatabaseForRacingSignups(t *testing.T) {
 		switch {
 		case err == nil:
 			created++
-		case !errs.Is(err, identity.CodeEmailTaken):
+		case !errs.Is(err, domain.CodeEmailTaken):
 			t.Fatalf("unexpected error: %v", err)
 		}
 	}
@@ -123,14 +123,14 @@ func TestUpdateAppliesTheClosureAtomically(t *testing.T) {
 	ctx := context.Background()
 	u := mustUser(t, s, "alice@example.com", false)
 
-	saved, err := s.Update(ctx, u.ID, func(u *identity.User) ([]idevents.Event, error) {
+	saved, err := s.Update(ctx, u.ID, func(u *domain.User) ([]idevents.Event, error) {
 		u.VerifyEmail(now)
 		return []idevents.Event{idevents.EmailVerifiedV1{UserID: u.ID, At: now}}, nil
 	})
 	if err != nil || !saved.Verified() {
 		t.Fatalf("Update: %+v %v", saved, err)
 	}
-	if _, err := s.Update(ctx, ids.New(), func(*identity.User) ([]idevents.Event, error) { return nil, nil }); !errs.Is(err, errs.CodeNotFound) {
+	if _, err := s.Update(ctx, ids.New(), func(*domain.User) ([]idevents.Event, error) { return nil, nil }); !errs.Is(err, errs.CodeNotFound) {
 		t.Fatalf("missing user: %v", err)
 	}
 }
@@ -145,7 +145,7 @@ func TestFailedLoginCountersSurviveConcurrentAttempts(t *testing.T) {
 	var wg sync.WaitGroup
 	for range attempts {
 		wg.Go(func() {
-			_, err := s.Update(ctx, u.ID, func(u *identity.User) ([]idevents.Event, error) {
+			_, err := s.Update(ctx, u.ID, func(u *domain.User) ([]idevents.Event, error) {
 				u.RecordFailedLogin(now)
 				return nil, nil
 			})
@@ -257,7 +257,7 @@ func TestRefreshRotationIssuesANewPairAndRetiresTheOldToken(t *testing.T) {
 
 	second := issue(t, 15*time.Minute, 24*time.Hour)
 	res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), second.tokens, now.Add(time.Minute))
-	if err != nil || res.Outcome != identity.Rotated || res.UserID != u.ID || res.SessionID != sessionID {
+	if err != nil || res.Outcome != domain.Rotated || res.UserID != u.ID || res.SessionID != sessionID {
 		t.Fatalf("rotate: %+v %v", res, err)
 	}
 	if _, sid, err := s.Authenticate(ctx, token.Hash(second.access), now.Add(time.Minute)); err != nil || sid != sessionID {
@@ -275,14 +275,14 @@ func TestReusingARefreshTokenRevokesTheWholeSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := issue(t, time.Hour, 24*time.Hour)
-	if res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), second.tokens, now); err != nil || res.Outcome != identity.Rotated {
+	if res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), second.tokens, now); err != nil || res.Outcome != domain.Rotated {
 		t.Fatalf("legitimate rotation: %+v %v", res, err)
 	}
 
 	// An attacker (or a buggy client) replays the retired refresh token.
 	third := issue(t, time.Hour, 24*time.Hour)
 	res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), third.tokens, now.Add(time.Second))
-	if err != nil || res.Outcome != identity.Reused {
+	if err != nil || res.Outcome != domain.Reused {
 		t.Fatalf("reuse must be detected and reported without an error: %+v %v", res, err)
 	}
 
@@ -290,7 +290,7 @@ func TestReusingARefreshTokenRevokesTheWholeSession(t *testing.T) {
 	if _, _, err := s.Authenticate(ctx, token.Hash(second.access), now.Add(time.Second)); err == nil {
 		t.Fatal("after reuse detection the session's access tokens must stop working")
 	}
-	if res, _ := s.RotateRefresh(ctx, token.Hash(second.refresh), issue(t, time.Hour, time.Hour).tokens, now.Add(time.Second)); res.Outcome != identity.Invalid {
+	if res, _ := s.RotateRefresh(ctx, token.Hash(second.refresh), issue(t, time.Hour, time.Hour).tokens, now.Add(time.Second)); res.Outcome != domain.Invalid {
 		t.Fatalf("the newest refresh token must be dead too, got %+v", res)
 	}
 	if _, _, err := s.Authenticate(ctx, token.Hash(third.access), now); err == nil {
@@ -309,7 +309,7 @@ func TestOnlyOneOfConcurrentRefreshesWins(t *testing.T) {
 	}
 
 	const racers = 8
-	outcomes := make(chan identity.RotateOutcome, racers)
+	outcomes := make(chan domain.RotateOutcome, racers)
 	var wg sync.WaitGroup
 	for range racers {
 		wg.Go(func() {
@@ -325,7 +325,7 @@ func TestOnlyOneOfConcurrentRefreshesWins(t *testing.T) {
 
 	rotated := 0
 	for o := range outcomes {
-		if o == identity.Rotated {
+		if o == domain.Rotated {
 			rotated++
 		}
 	}
@@ -345,11 +345,11 @@ func TestExpiredAndUnknownRefreshTokensAreInvalid(t *testing.T) {
 	}
 
 	res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), issue(t, time.Hour, time.Hour).tokens, now.Add(25*time.Hour))
-	if err != nil || res.Outcome != identity.Invalid {
+	if err != nil || res.Outcome != domain.Invalid {
 		t.Fatalf("expired: %+v %v", res, err)
 	}
 	res, err = s.RotateRefresh(ctx, token.Hash("rt_never-issued"), issue(t, time.Hour, time.Hour).tokens, now)
-	if err != nil || res.Outcome != identity.Invalid {
+	if err != nil || res.Outcome != domain.Invalid {
 		t.Fatalf("unknown: %+v %v", res, err)
 	}
 	if _, _, err := s.Authenticate(ctx, token.Hash(first.access), now); err != nil {
@@ -362,19 +362,19 @@ func TestEmailTokensAreSingleUseAndPurposeBound(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	u := mustUser(t, s, "alice@example.com", false)
-	plain, hash, _ := token.New(identity.TokenPrefixEmail)
-	if err := s.CreateEmailToken(ctx, u.ID, identity.PurposeVerifyEmail, hash, now.Add(time.Hour), now); err != nil {
+	plain, hash, _ := token.New(domain.TokenPrefixEmail)
+	if err := s.CreateEmailToken(ctx, u.ID, domain.PurposeVerifyEmail, hash, now.Add(time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := s.ConsumeEmailToken(ctx, token.Hash(plain), identity.PurposeResetPassword, now); !errs.Is(err, identity.CodeInvalidToken) {
+	if _, err := s.ConsumeEmailToken(ctx, token.Hash(plain), domain.PurposeResetPassword, now); !errs.Is(err, domain.CodeInvalidToken) {
 		t.Fatalf("a verification token must not reset a password: %v", err)
 	}
-	got, err := s.ConsumeEmailToken(ctx, token.Hash(plain), identity.PurposeVerifyEmail, now)
+	got, err := s.ConsumeEmailToken(ctx, token.Hash(plain), domain.PurposeVerifyEmail, now)
 	if err != nil || got != u.ID {
 		t.Fatalf("consume: %v %v", got, err)
 	}
-	if _, err := s.ConsumeEmailToken(ctx, token.Hash(plain), identity.PurposeVerifyEmail, now); !errs.Is(err, identity.CodeInvalidToken) {
+	if _, err := s.ConsumeEmailToken(ctx, token.Hash(plain), domain.PurposeVerifyEmail, now); !errs.Is(err, domain.CodeInvalidToken) {
 		t.Fatalf("a token must work only once: %v", err)
 	}
 }
@@ -385,19 +385,19 @@ func TestEmailTokensExpireAndANewOneInvalidatesTheOld(t *testing.T) {
 	ctx := context.Background()
 	u := mustUser(t, s, "alice@example.com", true)
 
-	oldPlain, oldHash, _ := token.New(identity.TokenPrefixEmail)
-	newPlain, newHash, _ := token.New(identity.TokenPrefixEmail)
-	if err := s.CreateEmailToken(ctx, u.ID, identity.PurposeResetPassword, oldHash, now.Add(time.Hour), now); err != nil {
+	oldPlain, oldHash, _ := token.New(domain.TokenPrefixEmail)
+	newPlain, newHash, _ := token.New(domain.TokenPrefixEmail)
+	if err := s.CreateEmailToken(ctx, u.ID, domain.PurposeResetPassword, oldHash, now.Add(time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CreateEmailToken(ctx, u.ID, identity.PurposeResetPassword, newHash, now.Add(time.Hour), now.Add(time.Minute)); err != nil {
+	if err := s.CreateEmailToken(ctx, u.ID, domain.PurposeResetPassword, newHash, now.Add(time.Hour), now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := s.ConsumeEmailToken(ctx, token.Hash(oldPlain), identity.PurposeResetPassword, now.Add(2*time.Minute)); !errs.Is(err, identity.CodeInvalidToken) {
+	if _, err := s.ConsumeEmailToken(ctx, token.Hash(oldPlain), domain.PurposeResetPassword, now.Add(2*time.Minute)); !errs.Is(err, domain.CodeInvalidToken) {
 		t.Fatalf("requesting a new reset link must invalidate the old one: %v", err)
 	}
-	if _, err := s.ConsumeEmailToken(ctx, token.Hash(newPlain), identity.PurposeResetPassword, now.Add(2*time.Hour)); !errs.Is(err, identity.CodeInvalidToken) {
+	if _, err := s.ConsumeEmailToken(ctx, token.Hash(newPlain), domain.PurposeResetPassword, now.Add(2*time.Hour)); !errs.Is(err, domain.CodeInvalidToken) {
 		t.Fatalf("an expired token must be refused: %v", err)
 	}
 }
@@ -407,15 +407,15 @@ func TestInviteIsBoundToItsEmailAndSingleUse(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 	user := mustUser(t, s, "alice@example.com", true)
-	plain, hash, _ := token.New(identity.TokenPrefixInvite)
+	plain, hash, _ := token.New(domain.TokenPrefixInvite)
 	if err := s.CreateInvite(ctx, "alice@example.com", hash, now.Add(24*time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := s.ConsumeInvite(ctx, token.Hash(plain), "mallory@example.com", now); !errs.Is(err, identity.CodeInvalidInvite) {
+	if err := s.ConsumeInvite(ctx, token.Hash(plain), "mallory@example.com", now); !errs.Is(err, domain.CodeInvalidInvite) {
 		t.Fatalf("an invite must only work for the address it was issued to: %v", err)
 	}
-	if err := s.ConsumeInvite(ctx, token.Hash(plain), "alice@example.com", now.Add(48*time.Hour)); !errs.Is(err, identity.CodeInvalidInvite) {
+	if err := s.ConsumeInvite(ctx, token.Hash(plain), "alice@example.com", now.Add(48*time.Hour)); !errs.Is(err, domain.CodeInvalidInvite) {
 		t.Fatalf("expired invite: %v", err)
 	}
 	if err := s.ConsumeInvite(ctx, token.Hash(plain), "alice@example.com", now); err != nil {
@@ -424,7 +424,7 @@ func TestInviteIsBoundToItsEmailAndSingleUse(t *testing.T) {
 	if err := s.LinkInviteUser(ctx, token.Hash(plain), user.ID); err != nil {
 		t.Fatalf("link: %v", err)
 	}
-	if err := s.ConsumeInvite(ctx, token.Hash(plain), "alice@example.com", now); !errs.Is(err, identity.CodeInvalidInvite) {
+	if err := s.ConsumeInvite(ctx, token.Hash(plain), "alice@example.com", now); !errs.Is(err, domain.CodeInvalidInvite) {
 		t.Fatalf("a second redemption must fail: %v", err)
 	}
 }
@@ -433,14 +433,14 @@ func TestInTxRollsBackEverythingOnFailure(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)
 	ctx := context.Background()
-	plain, hash, _ := token.New(identity.TokenPrefixInvite)
+	plain, hash, _ := token.New(domain.TokenPrefixInvite)
 	if err := s.CreateInvite(ctx, "carol@example.com", hash, now.Add(time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
-	carol := identity.NewUser(ids.New(), "carol@example.com", "h", true, now)
+	carol := domain.NewUser(ids.New(), "carol@example.com", "h", true, now)
 	errBoom := errors.New("a later step failed")
 
-	err := s.InTx(ctx, func(tx identity.Repository) error {
+	err := s.InTx(ctx, func(tx domain.Repository) error {
 		if err := tx.Create(ctx, carol); err != nil {
 			return err
 		}
@@ -456,9 +456,9 @@ func TestInTxRollsBackEverythingOnFailure(t *testing.T) {
 	if _, err := s.FindByEmail(ctx, "carol@example.com"); !errs.Is(err, errs.CodeNotFound) {
 		t.Fatal("the account must not exist after a rolled-back signup")
 	}
-	if err := s.InTx(ctx, func(tx identity.Repository) error {
+	if err := s.InTx(ctx, func(tx domain.Repository) error {
 		return tx.ConsumeInvite(ctx, token.Hash(plain), "carol@example.com", now)
-	}); errs.Is(err, identity.CodeInvalidInvite) {
+	}); errs.Is(err, domain.CodeInvalidInvite) {
 		t.Fatal("a failed signup must not burn the invitation")
 	}
 }
@@ -480,7 +480,7 @@ func TestCleanupRemovesIdleSessionsButKeepsLiveOnes(t *testing.T) {
 
 	// Ten days later the idle session's tokens have long expired.
 	later := now.Add(10 * 24 * time.Hour)
-	res, err := s.Cleanup(ctx, identity.CleanupCutoffs{Tokens: later.Add(-time.Hour), Session: later.Add(-time.Hour), Audit: later})
+	res, err := s.Cleanup(ctx, domain.CleanupCutoffs{Tokens: later.Add(-time.Hour), Session: later.Add(-time.Hour), Audit: later})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,7 +492,7 @@ func TestCleanupRemovesIdleSessionsButKeepsLiveOnes(t *testing.T) {
 		t.Fatalf("an idle session must not live forever: %+v", res)
 	}
 	// The live session still has an unexpired refresh token and survives.
-	if res, _ := s.RotateRefresh(ctx, token.Hash(live.refresh), issue(t, time.Minute, time.Hour).tokens, later); res.Outcome != identity.Rotated {
+	if res, _ := s.RotateRefresh(ctx, token.Hash(live.refresh), issue(t, time.Minute, time.Hour).tokens, later); res.Outcome != domain.Rotated {
 		t.Fatalf("a session with a valid refresh token must survive cleanup, got %+v", res)
 	}
 }
@@ -508,8 +508,8 @@ func TestConcurrentTokenRequestsLeaveExactlyOneWorkingLink(t *testing.T) {
 	var wg sync.WaitGroup
 	for range requests {
 		wg.Go(func() {
-			_, hash, _ := token.New(identity.TokenPrefixEmail)
-			if err := s.CreateEmailToken(ctx, u.ID, identity.PurposeResetPassword, hash, now.Add(time.Hour), now); err != nil {
+			_, hash, _ := token.New(domain.TokenPrefixEmail)
+			if err := s.CreateEmailToken(ctx, u.ID, domain.PurposeResetPassword, hash, now.Add(time.Hour), now); err != nil {
 				t.Errorf("create: %v", err)
 			}
 		})
@@ -532,7 +532,7 @@ func TestAuditLogIsAppendOnlyForTheRuntimeRole(t *testing.T) {
 	ctx := context.Background()
 	u := mustUser(t, s, "alice@example.com", true)
 	uid := u.ID
-	entry := identity.AuditEntry{EventID: ids.New(), UserID: &uid, EventType: "identity.login_succeeded", OccurredAt: now}
+	entry := domain.AuditEntry{EventID: ids.New(), UserID: &uid, EventType: "identity.login_succeeded", OccurredAt: now}
 
 	if err := s.RecordAudit(ctx, entry); err != nil {
 		t.Fatal(err)
@@ -548,7 +548,7 @@ func TestAuditLogIsAppendOnlyForTheRuntimeRole(t *testing.T) {
 		t.Fatal("the runtime role must not be able to rewrite the audit log")
 	}
 	// Retention cleanup is still allowed to delete old entries.
-	if _, err := s.Cleanup(ctx, identity.CleanupCutoffs{Tokens: now, Session: now, Audit: now.Add(time.Hour)}); err != nil {
+	if _, err := s.Cleanup(ctx, domain.CleanupCutoffs{Tokens: now, Session: now, Audit: now.Add(time.Hour)}); err != nil {
 		t.Fatalf("cleanup must still delete old audit entries: %v", err)
 	}
 	if rows, _ := s.ListAudit(ctx, uid, 10); len(rows) != 0 {

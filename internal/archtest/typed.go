@@ -16,21 +16,19 @@ import (
 //
 // The entity has exported fields so the repository can load and save it, but its
 // rules (who may edit, what is valid) are only guaranteed if every change goes
-// through its methods. Use cases, httpapi and worker code must therefore not
+// through its methods. Use cases (service), httpapi and worker code must therefore
+// not
 //   - assign the fields of an entity, or of a struct declared in an entity file
 //     (an order line, say);
-//   - overwrite a whole entity (*p = *q);
+//   - overwrite a whole entity (*p = ...);
 //   - build one with a struct literal (&Note{...}), which skips New<Entity> and
-//     its validation;
-//
-// and an entity file must hold no use cases (no method on Service): a use case
-// there would escape the purity rule that keeps entity files free of I/O.
+//     its validation.
 //
 // It resolves the type of the thing being assigned to, so an input struct that
 // merely shares a field name (in.Title = ...) is not flagged, and a child
-// entity without an ID/Version is still protected. Files that declare an entity
-// are exempt (they are the entity), and so is postgres/mapping.go, which is not
-// scanned: only the feature root, httpapi and worker are.
+// entity without an ID/Version is still protected. The domain package is the
+// entity and is not scanned, and neither is postgres, whose mapping.go builds
+// entities from rows.
 func CheckEntityFieldWrites(root string) ([]Violation, error) {
 	pkgs, err := packages.Load(&packages.Config{
 		// No NeedDeps: dependencies come from compiled export data, which keeps
@@ -49,27 +47,16 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 
 	var out []Violation
 
-	// Pass 1: the protected types, and the files that declare an entity.
+	// Pass 1: the protected types: structs declared in a domain file that
+	// declares an entity.
 	protected := map[string]bool{} // "<pkg path>.<type name>"
-	entityFiles := map[string]bool{}
 	for _, p := range pkgs {
-		if feature, sub := splitInternal(p.PkgPath); feature == "" || sub != "" {
+		if feature, sub := splitInternal(p.PkgPath); feature == "" || sub != "domain" {
 			continue
 		}
 		for _, f := range p.Syntax {
 			if !declaresEntity(f) {
 				continue
-			}
-			file := p.Fset.Position(f.Pos()).Filename
-			entityFiles[file] = true
-			if usesService(f) {
-				rel, _ := filepath.Rel(filepath.Join(root, "internal"), file)
-				out = append(out, Violation{
-					Package: filepath.ToSlash(rel),
-					Import:  "(Service in an entity file)",
-					Rule:    "an entity file must not hold use cases: no Service type or method in a file that declares an entity",
-					Fix:     "move the use case to its own file at the feature root; the entity file keeps only the entity and its rules",
-				})
 			}
 			for _, d := range f.Decls {
 				gd, ok := d.(*ast.GenDecl)
@@ -90,12 +77,12 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 	// Pass 2: writes to, overwrites of and literals of a protected type.
 	for _, p := range pkgs {
 		feature, sub := splitInternal(p.PkgPath)
-		if feature == "" || (sub != "" && sub != "httpapi" && sub != "worker") {
+		if feature == "" || (sub != "service" && sub != "httpapi" && sub != "worker") {
 			continue
 		}
 		for _, f := range p.Syntax {
 			file := p.Fset.Position(f.Pos()).Filename
-			if entityFiles[file] || strings.HasSuffix(file, "_test.go") {
+			if strings.HasSuffix(file, "_test.go") {
 				continue
 			}
 			rel, _ := filepath.Rel(filepath.Join(root, "internal"), file)
@@ -105,8 +92,8 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 			ast.Inspect(f, func(n ast.Node) bool {
 				if lit, ok := n.(*ast.CompositeLit); ok && isProtected(p.TypesInfo.TypeOf(lit), protected) {
 					report(lit.Pos(),
-						"do not build an entity with a struct literal outside the entity file: it skips New<Entity> and its validation",
-						"call the constructor (New<Entity>), or load from storage in postgres/mapping.go; add a constructor if none fits")
+						"do not build an entity with a struct literal outside the domain package: it skips New<Entity> and its validation",
+						"call the constructor (domain.New<Entity>), or load from storage in postgres/mapping.go; add a constructor if none fits")
 					return true
 				}
 				var targets []ast.Expr
@@ -119,7 +106,7 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 				for _, t := range targets {
 					if star, ok := ast.Unparen(t).(*ast.StarExpr); ok && isProtected(p.TypesInfo.TypeOf(star), protected) {
 						report(star.Pos(),
-							"do not overwrite a whole entity (*p = ...) outside the entity file: it bypasses every rule",
+							"do not overwrite a whole entity (*p = ...) outside the domain package: it bypasses every rule",
 							"change the entity through its methods; add a method if none fits")
 						continue
 					}
@@ -128,7 +115,7 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 						continue
 					}
 					report(sel.Pos(),
-						"do not assign entity fields outside the entity file and postgres/mapping.go",
+						"do not assign entity fields outside the domain package and postgres/mapping.go",
 						"change the entity through its methods (New<Entity>, Edit, Archive, ...) so its rules apply; add a method if none fits")
 				}
 				return true
@@ -138,8 +125,8 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 	return out, nil
 }
 
-// splitInternal returns the feature and the sub-package ("" for the feature
-// root) of an import path under internal/, or "" when the path is not a feature.
+// splitInternal returns the feature and the sub-package ("domain", "service", ...)
+// of an import path under internal/, or "" when the path is not a feature.
 func splitInternal(pkgPath string) (feature, sub string) {
 	_, rel, ok := strings.Cut(pkgPath, "/internal/")
 	if !ok {

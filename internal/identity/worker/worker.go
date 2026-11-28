@@ -4,14 +4,14 @@
 package worker
 
 import (
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/service"
 	"example.com/go-backend/internal/platform/events"
 	"example.com/go-backend/internal/platform/jobs"
 )
 
 // Register wires the periodic housekeeping, the password-reset job and the audit
 // log subscribers into the job and event registries.
-func Register(jobReg *jobs.Registry, evReg *events.Registry, svc *identity.Service) {
+func Register(jobReg *jobs.Registry, evReg *events.Registry, svc *service.Service) {
 	registerJobs(jobReg, svc)
 	registerSubscribers(evReg, svc)
 }

@@ -10,7 +10,8 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"example.com/go-backend/internal/gen/api"
-	"example.com/go-backend/internal/@@plural@@"
+	"example.com/go-backend/internal/@@plural@@/domain"
+	"example.com/go-backend/internal/@@plural@@/service"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/httpx"
 	"example.com/go-backend/internal/platform/ids"
@@ -18,11 +19,11 @@ import (
 
 // Handler implements the @@plural@@ operations of api.StrictServerInterface.
 type Handler struct {
-	svc *@@plural@@.Service
+	svc *service.Service
 }
 
 // New returns a Handler.
-func New(svc *@@plural@@.Service) *Handler { return &Handler{svc: svc} }
+func New(svc *service.Service) *Handler { return &Handler{svc: svc} }
 
 // Create@@Singular@@ implements POST /v1/@@plural@@.
 func (h *Handler) Create@@Singular@@(ctx context.Context, req api.Create@@Singular@@RequestObject) (api.Create@@Singular@@ResponseObject, error) {
@@ -30,7 +31,7 @@ func (h *Handler) Create@@Singular@@(ctx context.Context, req api.Create@@Singul
 	if err != nil {
 		return nil, err
 	}
-	@@singular@@, err := h.svc.Create(ctx, owner, @@plural@@.CreateInput{Title: req.Body.Title, Body: deref(req.Body.Body)})
+	@@singular@@, err := h.svc.Create(ctx, owner, service.CreateInput{Title: req.Body.Title, Body: deref(req.Body.Body)})
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +48,7 @@ func (h *Handler) List@@Plural@@(ctx context.Context, req api.List@@Plural@@Requ
 	if err != nil {
 		return nil, err
 	}
-	res, err := h.svc.List(ctx, owner, @@plural@@.ListInput{
+	res, err := h.svc.List(ctx, owner, service.ListInput{
 		Limit: req.Params.Limit, Cursor: deref(req.Params.Cursor), IncludeArchived: deref(req.Params.Archived),
 	})
 	if err != nil {
@@ -89,7 +90,7 @@ func (h *Handler) Update@@Singular@@(ctx context.Context, req api.Update@@Singul
 	if err != nil {
 		return nil, err
 	}
-	@@singular@@, err := h.svc.Update(ctx, actor, ids.ID(req.Id), @@plural@@.UpdateInput{
+	@@singular@@, err := h.svc.Update(ctx, actor, ids.ID(req.Id), service.UpdateInput{
 		Title: req.Body.Title, Body: deref(req.Body.Body), IfVersion: ifVersion,
 	})
 	if err != nil {
@@ -111,7 +112,7 @@ func (h *Handler) Archive@@Singular@@(ctx context.Context, req api.Archive@@Sing
 	return api.Archive@@Singular@@204Response{}, nil
 }
 
-func to@@Singular@@(n *@@plural@@.@@Singular@@) api.@@Singular@@ {
+func to@@Singular@@(n *domain.@@Singular@@) api.@@Singular@@ {
 	return api.@@Singular@@{
 		Id: openapi_types.UUID(n.ID), Title: n.Title, Body: n.Body, Archived: n.Archived(), ArchivedAt: n.ArchivedAt,
 		CreatedAt: n.CreatedAt, UpdatedAt: n.UpdatedAt, Version: n.Version,

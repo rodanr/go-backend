@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	notesdb "example.com/go-backend/internal/gen/db/notes"
-	"example.com/go-backend/internal/notes"
+	"example.com/go-backend/internal/notes/domain"
 	notesevents "example.com/go-backend/internal/notes/events"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/events"
@@ -35,7 +35,7 @@ type Repository struct {
 	events events.Publisher
 }
 
-var _ notes.Repository = (*Repository)(nil)
+var _ domain.Repository = (*Repository)(nil)
 
 // New returns a Repository over the pool.
 func New(db DB, publisher events.Publisher) *Repository {
@@ -55,7 +55,7 @@ func (r *Repository) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
 }
 
 // Create inserts a new note and publishes evs in the same transaction.
-func (r *Repository) Create(ctx context.Context, n *notes.Note, evs ...notesevents.Event) error {
+func (r *Repository) Create(ctx context.Context, n *domain.Note, evs ...notesevents.Event) error {
 	return r.inTx(ctx, func(tx pgx.Tx) error {
 		if err := notesdb.New(tx).CreateNote(ctx, createParams(n)); err != nil {
 			return fmt.Errorf("insert note: %w", err)
@@ -71,8 +71,8 @@ func (r *Repository) Create(ctx context.Context, n *notes.Note, evs ...noteseven
 // deadlock retry, and anything it did outside the transaction would repeat.
 // Whether the caller may act on the note is the entity's decision (it answers
 // "not found" to non-owners); this method only guarantees atomicity.
-func (r *Repository) Update(ctx context.Context, id ids.ID, fn func(*notes.Note) ([]notesevents.Event, error)) (*notes.Note, error) {
-	var out *notes.Note
+func (r *Repository) Update(ctx context.Context, id ids.ID, fn func(*domain.Note) ([]notesevents.Event, error)) (*domain.Note, error) {
+	var out *domain.Note
 	err := r.inTx(ctx, func(tx pgx.Tx) error {
 		q := notesdb.New(tx)
 
@@ -108,7 +108,7 @@ func (r *Repository) Update(ctx context.Context, id ids.ID, fn func(*notes.Note)
 
 // Get returns a note owned by owner. A note owned by someone else is reported
 // as not found.
-func (r *Repository) Get(ctx context.Context, id, owner ids.ID) (*notes.Note, error) {
+func (r *Repository) Get(ctx context.Context, id, owner ids.ID) (*domain.Note, error) {
 	row, err := notesdb.New(r.q).GetNote(ctx, id, owner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errs.ErrNotFound
@@ -120,14 +120,14 @@ func (r *Repository) Get(ctx context.Context, id, owner ids.ID) (*notes.Note, er
 }
 
 // List returns up to p.Limit notes, newest first.
-func (r *Repository) List(ctx context.Context, p notes.ListParams) ([]*notes.Note, error) {
+func (r *Repository) List(ctx context.Context, p domain.ListParams) ([]*domain.Note, error) {
 	rows, err := notesdb.New(r.q).ListNotes(ctx, notesdb.ListNotesParams{
 		OwnerID: p.Owner, IncludeArchived: p.IncludeArchived, After: p.After, RowLimit: int32(p.Limit), //nolint:gosec // Limit is clamped by page.Limit
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list notes: %w", err)
 	}
-	out := make([]*notes.Note, len(rows))
+	out := make([]*domain.Note, len(rows))
 	for i, row := range rows {
 		out[i] = noteFromRow(row)
 	}

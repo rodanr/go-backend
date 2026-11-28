@@ -27,14 +27,14 @@ open(p, "w").write(s)
 open("internal/bootstrap/wire_projects.go", "w").write(f"""package bootstrap
 
 import (
-	"{mod}/internal/projects"
+	projectssvc "{mod}/internal/projects/service"
 	projectshttp "{mod}/internal/projects/httpapi"
 	projectspg "{mod}/internal/projects/postgres"
 )
 
-// wireProjects builds the projects feature: postgres -> service -> httpapi.
+// wireProjects builds the projects feature: postgres -> app -> httpapi.
 func wireProjects(d deps) *projectshttp.Handler {{
-	svc := projects.NewService(projectspg.New(d.pool, d.publisher), d.clock)
+	svc := projectssvc.NewService(projectspg.New(d.pool, d.publisher), d.clock)
 	return projectshttp.New(svc)
 }}
 """)

@@ -1,6 +1,6 @@
 // Package authctx carries the authenticated caller through a request.
 //
-// platform never imports the identity module. Instead identity's app.Service
+// platform never imports the identity module. Instead identity's service.Service
 // implements Authenticator, bootstrap injects it into the HTTP edge, and the
 // edge stores the resulting Principal here for handlers to read.
 package authctx

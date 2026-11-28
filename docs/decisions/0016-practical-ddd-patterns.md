@@ -1,6 +1,6 @@
 # 0016 Practical domain-driven design: a few tactical patterns, no extra layers
 
-- Status: accepted (amended by [0017](0017-domain-and-app-packages.md): where it says feature root, value objects, aggregates, domain services and policies live in `domain/`, and use cases in `app/`)
+- Status: accepted (amended by [0017](0017-domain-and-service-packages.md): where it says feature root, value objects, aggregates, domain services and policies live in `domain/`, and use cases in `service/`)
 - Date: 2026-11-29
 
 ## Context

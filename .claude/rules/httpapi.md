@@ -7,7 +7,7 @@ paths:
 
 The HTTP layer. It implements the generated strict-server methods. `internal/bootstrap` combines every feature's handlers into the one generated interface and mounts it under `/v1/`; middleware and the error mapping live in `platform/httpx`.
 
-- Mapping only: request DTO -> `<m>.<Verb>Input`, result -> response DTO. It calls the feature's `Service` and may use the feature root for types and error codes. No business rules, no SQL, no `postgres` import.
+- Mapping only: request DTO -> `<m>.<Verb>Input`, result -> response DTO. It calls `internal/<m>/service` and may use `<m>/domain` for types and error codes. No business rules, no SQL, no `postgres` import.
 - This is the only package (with `bootstrap`) that imports `internal/gen/api`.
 - Return errors; do not write responses for failures. `platform/httpx` maps `errs` kinds to RFC 9457 problems exactly once.
 - The caller's identity comes from `authctx`, set by the authentication middleware. Never parse tokens here.

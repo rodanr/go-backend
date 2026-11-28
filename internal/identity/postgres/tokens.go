@@ -9,13 +9,13 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	identitydb "example.com/go-backend/internal/gen/db/identity"
-	"example.com/go-backend/internal/identity"
+	"example.com/go-backend/internal/identity/domain"
 	"example.com/go-backend/internal/platform/ids"
 )
 
 // CreateEmailToken stores a single-use token for the user and invalidates any
 // earlier unused token of the same purpose, so only the newest link works.
-func (r *Repository) CreateEmailToken(ctx context.Context, userID ids.ID, purpose identity.EmailPurpose, hash []byte, expires, now time.Time) error {
+func (r *Repository) CreateEmailToken(ctx context.Context, userID ids.ID, purpose domain.EmailPurpose, hash []byte, expires, now time.Time) error {
 	return r.inTx(ctx, func(tx pgx.Tx) error {
 		// Serialise issuance per (user, purpose). Under READ COMMITTED two concurrent
 		// requests would each miss the other's uncommitted token and both stay
@@ -39,10 +39,10 @@ func (r *Repository) CreateEmailToken(ctx context.Context, userID ids.ID, purpos
 
 // PeekEmailToken returns the user a still-valid token belongs to without using it
 // up, or identity.ErrInvalidToken.
-func (r *Repository) PeekEmailToken(ctx context.Context, hash []byte, purpose identity.EmailPurpose, now time.Time) (ids.ID, error) {
+func (r *Repository) PeekEmailToken(ctx context.Context, hash []byte, purpose domain.EmailPurpose, now time.Time) (ids.ID, error) {
 	userID, err := r.queries().PeekEmailToken(ctx, identitydb.PeekEmailTokenParams{TokenHash: hash, Purpose: string(purpose), Now: now})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ids.Nil(), identity.ErrInvalidToken
+		return ids.Nil(), domain.ErrInvalidToken
 	}
 	if err != nil {
 		return ids.Nil(), fmt.Errorf("peek email token: %w", err)
@@ -53,10 +53,10 @@ func (r *Repository) PeekEmailToken(ctx context.Context, hash []byte, purpose id
 // ConsumeEmailToken marks a token used and returns its user. Unknown, expired,
 // already-used and wrong-purpose tokens all return identity.ErrInvalidToken, so
 // a caller cannot probe which tokens exist.
-func (r *Repository) ConsumeEmailToken(ctx context.Context, hash []byte, purpose identity.EmailPurpose, now time.Time) (ids.ID, error) {
+func (r *Repository) ConsumeEmailToken(ctx context.Context, hash []byte, purpose domain.EmailPurpose, now time.Time) (ids.ID, error) {
 	userID, err := r.queries().ConsumeEmailToken(ctx, identitydb.ConsumeEmailTokenParams{TokenHash: hash, Purpose: string(purpose), Now: &now})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ids.Nil(), identity.ErrInvalidToken
+		return ids.Nil(), domain.ErrInvalidToken
 	}
 	if err != nil {
 		return ids.Nil(), fmt.Errorf("consume email token: %w", err)
@@ -65,7 +65,7 @@ func (r *Repository) ConsumeEmailToken(ctx context.Context, hash []byte, purpose
 }
 
 // CreateInvite stores a single-use signup invitation bound to an address.
-func (r *Repository) CreateInvite(ctx context.Context, email identity.Email, hash []byte, expires, now time.Time) error {
+func (r *Repository) CreateInvite(ctx context.Context, email domain.Email, hash []byte, expires, now time.Time) error {
 	if err := r.queries().CreateInvite(ctx, identitydb.CreateInviteParams{
 		CodeHash: hash, Email: email.String(), ExpiresAt: expires, CreatedAt: now,
 	}); err != nil {
@@ -79,10 +79,10 @@ func (r *Repository) CreateInvite(ctx context.Context, email identity.Email, has
 // user (use Atomically), so a failed signup does not burn the invitation. Call it
 // before creating the user: its outcome must not depend on whether the account
 // exists. Record who redeemed it afterwards with LinkInviteUser.
-func (r *Repository) ConsumeInvite(ctx context.Context, hash []byte, email identity.Email, now time.Time) error {
+func (r *Repository) ConsumeInvite(ctx context.Context, hash []byte, email domain.Email, now time.Time) error {
 	_, err := r.queries().ConsumeInvite(ctx, identitydb.ConsumeInviteParams{CodeHash: hash, Email: email.String(), Now: &now})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return identity.ErrInvalidInvite
+		return domain.ErrInvalidInvite
 	}
 	if err != nil {
 		return fmt.Errorf("consume invite: %w", err)

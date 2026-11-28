@@ -77,12 +77,12 @@ flowchart LR
 | I want to... | Write it in |
 | --- | --- |
 | change the API contract | `api/*.yaml`, then `make gen` |
-| add a business rule | the entity: a method in `internal/<m>/<entity>.go` |
-| add a use case (a sequence of steps) | `internal/<m>/<usecase>.go` (one file each) |
+| add a business rule | the entity: a method in `internal/<m>/domain/<entity>.go` |
+| add a use case (a sequence of steps) | `internal/<m>/service/<usecase>.go` (one file each) |
 | change SQL or how things are saved | `internal/<m>/postgres/` and its `.sql` file |
 | map JSON and HTTP to a use case | `internal/<m>/httpapi/` |
 | run work from a job or an event | the use case in `<m>`, registered in `<m>/worker` |
-| call a third party | a port in `<m>/ports.go`, an adapter in `internal/integrations/<p>` |
+| call a third party | a port in `<m>/service/ports.go`, an adapter in `internal/integrations/<p>` |
 
 New here? Read [`docs/README.md`](docs/README.md) for a reading order, then [`docs/request-walkthrough.md`](docs/request-walkthrough.md), which follows one request through the code, file by file.
 

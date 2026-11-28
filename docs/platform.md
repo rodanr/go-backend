@@ -11,7 +11,7 @@
 | Runtime | `config`, `logging`, `lifecycle`, `health`, `clock` | Environment config, slog setup, ordered shutdown, `/livez` and `/readyz`, the injectable clock |
 | Errors | `errs` | Error kinds and stable codes shared by every layer |
 
-Features reach third parties through ports (small interfaces in `<m>/ports.go`) and adapters in `internal/integrations/<provider>`, never through platform packages directly.
+Features reach third parties through ports (small interfaces in `<m>/service/ports.go`) and adapters in `internal/integrations/<provider>`, never through platform packages directly.
 
 ## Behaviour worth knowing
 

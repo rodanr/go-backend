@@ -1,0 +1,20 @@
+// Package service holds the @@plural@@ use cases: it orchestrates the entity and the
+// domain.Repository and decides nothing about business meaning (that belongs to
+// the entity in @@plural@@/domain). It never imports net/http, SQL or generated code.
+package service
+
+import (
+	"example.com/go-backend/internal/@@plural@@/domain"
+	"example.com/go-backend/internal/platform/clock"
+)
+
+// Service holds the @@plural@@ use cases.
+type Service struct {
+	repo  domain.Repository
+	clock clock.Clock
+}
+
+// NewService returns a Service.
+func NewService(repo domain.Repository, clk clock.Clock) *Service {
+	return &Service{repo: repo, clock: clk}
+}

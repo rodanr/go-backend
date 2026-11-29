@@ -18,6 +18,7 @@ Behaviour:
 - **Event payloads and job rows carry ids, never personal data** (no email address, no note title). This closes the "exception" of ADR 0009 for events; queued mail keeps its documented, bounded exception, and retries are limited to the lifetime of the token inside.
 - **Sessions have an absolute lifetime** (90 days). Rotating refresh tokens no longer extend a session forever.
 - **The audit log is append-only for the runtime role** in the strong sense (no `DELETE`): retention is a `SECURITY DEFINER` function with a fixed cutoff.
+- **Emails are queued in the same transaction as the token they carry** (`Repository.QueueMail`): the mail port is gone from the identity service, and a token can no longer exist without its email.
 - **Webhook signatures are framed with newlines**, not dots, and control characters in the event identity are refused.
 - **Anonymous work is throttled before it costs anything:** a per-IP limit on all of `/v1/`, a fail-fast hashing queue, per-address limits on signup, a bounded number of webhook bodies in memory.
 - **A worker-only process serves `/livez` and `/readyz`**, so every role can be probed and the image health check works for all of them. Shutdown stops HTTP first and gives each service its own share of the grace period.
@@ -38,11 +39,10 @@ Practices (so the same classes of defect do not return):
 - `UserRegisteredV1` and `NoteCreatedV1` lost fields (`email`, `title`) that nothing consumed.
 - New migrations 00006 (audit function, `rate_limits` tuning, invite email length) and 00007 (partial index for the default notes list).
 - New configuration: `APP_ENV` required, `TRUSTED_PROXY_HOPS`, `API_RATE_LIMIT`, `PUBLIC_URL`. `MIGRATE_DATABASE_URL` is required for `app migrate` and no longer part of the runtime configuration.
-- Metrics and tracing stay recipes (ADR 0008); the job failure line and the readiness endpoints are the built-in signals.
+- Metrics became a built-in foundation ([0020](0020-built-in-metrics.md)); tracing stays a recipe (ADR 0008).
 
 ## Declined, with reasons
 
 - **A grace window for refresh-token reuse:** it weakens theft detection; the recipe in `extending.md` stays an opt-in.
 - **Logging which account locked out, equalising login timing with dummy writes:** the remaining difference is milliseconds against tens of milliseconds of hashing, bounded by the per-address budget, and documented as a known limit.
-- **Transactional enqueue of signup mail:** it needs the job client inside the identity service's transaction; the reset path (where a lost mail is unrecoverable for the user) now retries, the signup path is best effort and a repeat signup resends.
 - **SBOM and image signing:** this repository publishes no image; the release recipe in `extending.md` covers it.

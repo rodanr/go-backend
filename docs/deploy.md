@@ -33,6 +33,7 @@ Environment variables, documented in `.env.example`. Secrets can be mounted as f
 - Email: `SMTP_ADDR`, `SMTP_FROM` (a plain address), `SMTP_REQUIRE_TLS`: required in production for every process that runs workers. `PUBLIC_URL` (https in production) makes emails contain links to your client app (`<PUBLIC_URL>/verify-email?token=...`, `/reset-password?token=...`); without it they contain the bare token.
 - Behind proxies: `TRUSTED_PROXY_HEADER` and `TRUSTED_PROXY_HOPS` (how many proxies append to it; a CDN in front of a load balancer is 2). Set them only if your edge overwrites that header and the app port is reachable only through it.
 - Limits: `AUTH_RATE_LIMIT` (per IP per minute on `/v1/auth/`), `API_RATE_LIMIT` (per IP per minute on all of `/v1/`, default 600: size it above what a real client or a NAT of clients sends), `REQUEST_TIMEOUT` (at most 55s), `DB_MAX_CONNS`, `JOB_WORKERS`.
+- `METRICS_ADDR` (optional): where `/metrics` is served, on a listener of its own.
 - Process: `APP_ROLE`, `HTTP_ADDR` (a worker-only process serves only `/livez` and `/readyz` there), `SHUTDOWN_GRACE`, `DRAIN_DELAY`, `LOG_LEVEL`, `SIGNUP_MODE`.
 - HSTS is sent in production. The app speaks plain HTTP: terminate TLS in front of it.
 - Keep the clocks of all instances in sync (NTP). Rate-limit windows, token expiry and lockouts use the instance clock; a skew of seconds is harmless, minutes is not.
@@ -40,14 +41,15 @@ Environment variables, documented in `.env.example`. Secrets can be mounted as f
 ## First account
 
 With invite-only signup (default) nobody can register until an operator acts. On the server:
-`app admin create-user you@example.com` (password on stdin) or `app admin invite friend@example.com` (prints a single-use code). `app admin revoke-sessions <email>` signs an account out everywhere.
+`app admin create-user you@example.com` (password on stdin) or `app admin invite friend@example.com` (prints a single-use code). `app admin revoke-sessions <email>` signs an account out everywhere, `app admin delete-account <email>` erases one.
 
 ## Rollout
 
 1. Run `app migrate` as a separate step with `MIGRATE_DATABASE_URL` (release command, one-off job, or pre-start), **before** the new version starts. Migrations are forward-only; keep each deploy compatible with the previous schema (expand/contract).
 2. Start instances. `/readyz` stays unready until the database is reachable and migrations are current.
 3. Probes: liveness `/livez`, readiness `/readyz`, on `HTTP_ADDR`, for every role (a worker-only process serves just these two); the image `HEALTHCHECK` uses `/livez`. On SIGTERM the instance turns unready, keeps serving for `DRAIN_DELAY`, then stops HTTP first and the job workers last, sharing `SHUTDOWN_GRACE` between them. Set the platform's termination grace period above `SHUTDOWN_GRACE`.
-4. Watch the logs for `job failed` (one line per failed attempt: `kind`, `attempt`, `will_retry`; no arguments) and alert on `will_retry=false`: that is an email or event that will not be delivered. Without a metrics endpoint (a recipe in [extending.md](extending.md)) these lines, the access log (`status`, `route`, `duration`) and `/readyz` are the signals.
+4. Metrics: set `METRICS_ADDR` (for example `127.0.0.1:9090` or an internal interface) and scrape `/metrics`; it is a listener of its own and the public port never serves it. What it exposes: `http_requests_total` and `http_request_duration_seconds` (per route pattern), `db_pool_*`, `jobs{state}`, `jobs_oldest_age_seconds{state}`, `jobs_discarded_last_hour`, `jobs_collector_up`, `process_uptime_seconds`. Suggested alerts: the 5xx share of `http_requests_total` above 1% for 5 minutes; `histogram_quantile(0.99, ...)` of the duration above your target; `jobs_oldest_age_seconds{state="available"}` above 120 (workers are not keeping up or are down); `jobs_discarded_last_hour` above 0 (an email or event will not be delivered); `jobs_collector_up` 0; `db_pool_empty_acquires_total` growing (the pool is too small); `/readyz` failing. ADR 0020.
+5. Watch the logs for `job failed` (one line per failed attempt: `kind`, `attempt`, `will_retry`; no arguments) and alert on `will_retry=false`: that is an email or event that will not be delivered. Without a metrics endpoint (a recipe in [extending.md](extending.md)) these lines, the access log (`status`, `route`, `duration`) and `/readyz` are the signals.
 
 ## Runbooks
 
@@ -57,7 +59,7 @@ With invite-only signup (default) nobody can register until an operator acts. On
 
 **Rotate a database password.** Create the new secret, update `DATABASE_URL` (or its `_FILE`) and `DATABASE_DIRECT_URL` for the runtime role, then restart the instances one at a time (URLs are read once at start; connections last at most an hour). Change the role's password in the database only after every instance runs with the new one, or keep both working by rotating through a second role. Do the same for `MIGRATE_DATABASE_URL` and the schema owner.
 
-**Remove a user's data.** There is no deletion endpoint (see "Account deletion" in [extending.md](extending.md)): `notes.owner_id` has no cascade on purpose, so deleting a user fails until their notes are gone.
+**Remove a user's data.** The user calls `POST /v1/me/delete` (password required). An operator does the same with `app admin delete-account <email>` (no password; the same erasure and the same event). Watch `jobs_discarded_last_hour` afterwards: a failed erasure subscriber shows up there. See "Account deletion" in [extending.md](extending.md).
 
 ## Notes per platform
 

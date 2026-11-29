@@ -18,15 +18,16 @@ It is also built for working with AI coding agents. The rules are written down, 
 
 ## What you get
 
-- **Sign-in that works out of the box.** Sign up (invite-only by default), sign in, rotating refresh tokens, password recovery and an audit log.
+- **Sign-in that works out of the box.** Sign up (invite-only by default), sign in, rotating refresh tokens, a list of your sessions you can end one by one, password recovery, account deletion that erases personal data, and an audit log.
 - **A contract you can trust.** Describe your API in OpenAPI first; the server code and the SQL layer are generated from it, and requests are checked against it.
 - **Background work that cannot get lost.** Jobs and events run on Postgres, so a change and its follow-up work are saved together or not at all.
 - **Email and webhooks.** Queued email (SMTP, with a fake for tests and Mailpit for local dev) and a generic webhook receiver.
-- **Guard rails.** Architecture tests that stop wrong imports, plus lint, vulnerability scanning, CI and Git hooks.
+- **Guard rails.** Architecture tests that stop wrong imports, plus lint, fuzzing of the input parsers, vulnerability scanning (weekly too), CI and Git hooks.
+- **Something to watch in production.** Prometheus metrics on a listener of their own: request rate, errors and latency per route, the database pool, and the job queue (how much is waiting, how old, how much failed for good).
 - **Tooling for growth.** A scaffolder for new features, a rename tool, a small Docker image and ready-made Claude Code skills and review agents.
 - **A worked example.** The `notes` feature shows every convention in one small place.
 
-Only Postgres is required to run it. Anything not every project needs (tracing, metrics, OAuth, multi-tenancy and so on) is a step-by-step recipe in [`docs/extending.md`](docs/extending.md), not code you have to carry.
+Only Postgres is required to run it. Anything not every project needs (tracing, OAuth, multi-tenancy and so on) is a step-by-step recipe in [`docs/extending.md`](docs/extending.md), not code you have to carry.
 
 > Before real users arrive, have the sign-in code reviewed by someone outside the project. See [`docs/security.md`](docs/security.md).
 
@@ -97,6 +98,7 @@ New here? Read [`docs/README.md`](docs/README.md) for a reading order, then [`do
 | `make feature name=projects singular=project` | Scaffold a new feature (a preview; add `apply=1` to write it) |
 | `make migration name=add_x` | Create a new database migration |
 | `make db-check` | Prove migrations and queries on a fresh Postgres 18 |
+| `make fuzz` | Fuzz the parsers of untrusted input (gentle by default: `FUZZTIME`, `FUZZ_CPUS`) |
 | `make build` / `make image` | Build the binary / a small container image (about 23 MB, non-root) |
 
 ## What is where

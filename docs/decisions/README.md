@@ -23,3 +23,5 @@ Architecture Decision Records in a short [MADR](https://adr.github.io/madr/) for
 | [0017](0017-domain-and-service-packages.md) | A feature has separate `domain/` and `service/` packages | accepted |
 | [0018](0018-squash-migrations-to-a-baseline.md) | The migrations are squashed once into a clean five-file baseline | accepted |
 | [0019](0019-hardening-from-two-independent-reviews.md) | Hardening decisions from two independent reviews, and the habits that keep the defects out | accepted |
+| [0020](0020-built-in-metrics.md) | Metrics are built in, with the standard library only | accepted (amends 0008) |
+| [0021](0021-account-deletion-and-session-management.md) | Account deletion is a tombstone and an event; sessions can be listed and ended | accepted |

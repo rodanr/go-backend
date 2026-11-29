@@ -25,11 +25,11 @@ If the thing you need has no recipe, add one here as part of the change.
 | Multi-factor authentication | TOTP secrets and recovery codes in `identity` (new tables, use cases, spec paths), enforced in `Login` before issuing a session | Recipe below |
 | Login hardening (lockout abuse, credential stuffing) | Per-(account, client IP) throttling, step-up checks, breached-password screening in `identity` | Recipe below; each option trades one risk for another |
 | Refresh-token retry window | A short reuse grace in `identity/postgres` `RotateRefresh` | Recipe below; weakens theft detection slightly |
-| Metrics | Prometheus handler or OTel metrics | Recipe below |
+| Metrics | `internal/platform/metrics` (built): Prometheus text on `METRICS_ADDR` | Recipe below to add your own, or move to OTel |
 | Front end API client | The spec published with each release; the front end repo generates its own typed client | Recipe below; nothing front end specific lands in this repo |
 | Release / deploy workflow | `.github/workflows/release.yml` building and pushing the image with provenance | Recipe below |
 | Scheduled security scan | `.github/workflows/scheduled.yml` (built): weekly govulncheck, secret scan and fuzzing | Add an image scan and SBOM/provenance when you publish images (release recipe) |
-| Account deletion / erasure | A `DELETE /v1/me` use case in `identity`, an event for the other features to react to | Recipe below; decide the policy before storing real users' data |
+| Account deletion / erasure | `POST /v1/me/delete` in `identity` (built), `identity.account_deleted` for the other features | Recipe below for a new feature's data; decide retention and grace periods for your project |
 | Schema docs | tbls generating `docs/schema/` | |
 | Claude GitHub workflows | `anthropics/claude-code-action` for PR review | Needs a paid API key, so not included |
 
@@ -81,13 +81,9 @@ Adds traces for HTTP, Postgres and River. Off unless `OTEL_EXPORTER_OTLP_ENDPOIN
 
 ### Metrics
 
-Prefer OpenTelemetry metrics (same SDK as tracing) over a second library.
+Built in since ADR 0020: `internal/platform/metrics`, served on `METRICS_ADDR` (request rate, errors and latency per route, the database pool, the job queue, runtime). To add a metric of your own, write a `metrics.Collector` (a `Collect(ctx, w)` that writes gauges, counters or histograms; see `metrics.HTTP` for a counter and a histogram) and register it in `bootstrap.New`. Keep label cardinality low: route patterns and status codes, never paths, ids or users. Test it by scraping the registry handler and asserting the names.
 
-1. Add the OTel metric SDK and either the Prometheus exporter (`go.opentelemetry.io/otel/exporters/prometheus`) or the OTLP metric exporter, chosen per hosting environment. Extend the `telemetry` package from the tracing recipe (or create it, with its ADR) to install a meter provider.
-2. RED metrics (rate, errors, duration) come from the same `otelhttp` middleware. Keep label cardinality low: use the route pattern (`r.Pattern`), never the raw path, and never user or object ids as labels.
-3. Pool metrics: read `pool.Stat()` in an observable gauge callback registered where the pool is created (`internal/platform/pg`). River queue depth: an observable gauge that counts available jobs by queue with a read-only query, or use River's own metrics middleware if the project already adopted `otelriver`.
-4. Prometheus only: serve `/metrics` on a separate internal listener and port (a new config value, for example `METRICS_ADDR`, empty means off), started as a second `lifecycle.Service` in `Run`. Never mount it on the public mux or under `/v1`.
-5. Test: scrape the handler in a unit test and assert the expected metric names; assert the public handler returns 404 for `/metrics`.
+To move to OpenTelemetry metrics instead (same SDK as tracing, OTLP export): add the SDK and exporter in the `telemetry` package from the tracing recipe, keep the metric names above so dashboards and alerts survive, and drop `METRICS_ADDR`.
 
 ### CORS
 
@@ -172,15 +168,13 @@ The template follows the OAuth 2.0 Security BCP: refresh tokens are single use, 
 4. The trade-off: inside the window a thief holding the same token also gets a valid pair, and the earlier pair stays valid until its own expiry. Log every grace-window use (session id only) so it is visible, and record an ADR that amends the single-use rule.
 5. Test: a retry inside the window succeeds and the new pair works; a replay after the window revokes the session; expired and revoked sessions stay invalid; two concurrent retries do not create two live chains.
 
-### Account deletion
+### Account deletion (built) and erasing a new feature's data
 
-The template has no way to delete an account, on purpose, because the right behaviour is a policy decision: what must go, what must stay (audit, invoices), and how fast. `notes.owner_id` is a plain foreign key (no cascade) so deleting a user fails loudly until each feature has dealt with its rows. A recipe that keeps features independent:
+`POST /v1/me/delete` erases the personal data of the caller's account (ADR 0021): after the password is proven, the user row becomes a tombstone (id kept, email replaced by an unreachable placeholder, password hash cleared, `deleted_at` set), every session and pending email link ends, and `identity.account_deleted` is published. The row stays so foreign keys and the audit log (ids only) remain valid.
 
-1. In `identity`, add `DeleteAccount(ctx, userID, in DeleteAccountInput)`: re-verify the password, revoke every session, then in one `Repository.Update`/transaction mark the user deleted (or delete the row) and return a new public event `identity.account_deleted` (id only, in `identity/events`).
-2. Every feature that stores user data subscribes to that event in its `worker/` package and deletes or anonymises its rows (idempotently: the event is delivered at least once). The `notes` subscriber deletes the user's notes.
-3. Only after all subscribers ran can the `users` row go: either delete it from a final subscriber step, or keep the row with the email replaced by a tombstone (`deleted-<id>@invalid`) so audit rows keep their user id.
-4. The audit log keeps ids only (no personal data), so it can be kept for its retention period; decide whether that is acceptable for your regulator and document it.
-5. Test the whole path with the real subscribers (`e2e_test.go`), including a user who still has notes.
+Every feature that stores data about a user must erase it when that event arrives. `make feature` generates the subscriber (`<m>/worker`, calling `Service.EraseOwner`), and `wire_<m>.go` registers it; a feature whose rows are not owned by one user writes its own rule instead (delete, anonymise, or keep with a reason). Rules for a subscriber: idempotent (delivery is at least once), batched, no calls into identity. Test it with the real subscribers: see `TestDeletingAnAccountErasesItsNotesThroughTheEvent`.
+
+What the template does not decide for you: a grace period before deletion, an export before deletion, retention of data you must keep (invoices, legal holds), and removing the tombstone rows later.
 
 ### Front end API client (React, separate repo)
 

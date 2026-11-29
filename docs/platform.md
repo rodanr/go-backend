@@ -8,7 +8,7 @@
 | Data | `pg`, `page`, `ids` | Transactions with deadlock retry, keyset pagination cursors, UUIDv7 ids |
 | Async | `events`, `jobs`, `mail`, `webhook` | Transactional outbox, River job runner, queued email, generic webhook receiver |
 | Security | `password`, `token`, `ratelimit` | argon2id hashing, opaque tokens, the Postgres-backed rate limiter |
-| Runtime | `config`, `logging`, `lifecycle`, `health`, `clock` | Environment config, slog setup, ordered shutdown, `/livez` and `/readyz`, the injectable clock |
+| Runtime | `config`, `logging`, `lifecycle`, `health`, `metrics`, `clock` | Environment config, slog setup, ordered shutdown, `/livez` and `/readyz`, Prometheus metrics on their own listener, the injectable clock |
 | Errors | `errs` | Error kinds and stable codes shared by every layer |
 
 Features reach third parties through ports (small interfaces in `<m>/service/ports.go`) and adapters in `internal/integrations/<provider>`, never through platform packages directly.

@@ -17,7 +17,7 @@ Go through this before the first real deploy of a project.
 **Runtime**
 - [ ] `/livez` and `/readyz` wired to the platform; termination grace period above `SHUTDOWN_GRACE`
 - [ ] Logs ship somewhere searchable; alert on 5xx rate, readiness failures, and `job failed` lines with `will_retry=false` (a mail or event that will not be delivered); clocks synchronised (NTP)
-- [ ] Metrics and tracing: not in the binary (recipes in [extending.md](extending.md)); decide before launch whether the logs are enough
+- [ ] `METRICS_ADDR` set on an interface only monitoring can reach, scraped, with alerts on 5xx share, p99 latency, `jobs_oldest_age_seconds`, `jobs_discarded_last_hour` and pool waits (suggestions in [deploy.md](deploy.md)); tracing is a recipe in [extending.md](extending.md)
 - [ ] Image pinned by digest; build runs `make check` in CI; Renovate (or equivalent) enabled
 - [ ] TLS at the edge; request size and timeout limits reviewed for the project's endpoints
 

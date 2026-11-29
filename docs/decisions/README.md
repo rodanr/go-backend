@@ -7,7 +7,7 @@ Architecture Decision Records in a short [MADR](https://adr.github.io/madr/) for
 | [0001](0001-modular-monolith-and-module-shape.md) | Modular monolith with one fixed module shape | accepted (shape superseded by 0010, then 0011) |
 | [0002](0002-contract-first-openapi-and-sqlc.md) | Contract-first OpenAPI and sqlc | accepted |
 | [0003](0003-postgres-18-and-app-generated-uuidv7.md) | Postgres 18 only, UUIDv7 generated in Go | accepted |
-| [0004](0004-goose-migrations-forward-only.md) | goose, forward-only migrations (Atlas rejected) | accepted |
+| [0004](0004-goose-migrations-forward-only.md) | goose, forward-only migrations (Atlas rejected) | accepted (one baseline squash, see 0018) |
 | [0005](0005-store-update-and-transactional-outbox.md) | `Store.Update` write path and transactional outbox | accepted (amended by 0010) |
 | [0006](0006-stdlib-servemux-and-slog.md) | Standard-library ServeMux and slog | accepted |
 | [0007](0007-first-party-auth.md) | First-party opaque-token auth | accepted (built, review pending) |
@@ -21,3 +21,4 @@ Architecture Decision Records in a short [MADR](https://adr.github.io/madr/) for
 | [0015](0015-business-code-at-feature-root.md) | Business code at the feature root; plumbing in `postgres/` and `httpapi/` | accepted (amended by 0017) |
 | [0016](0016-practical-ddd-patterns.md) | Practical DDD: a few tactical patterns, no extra layers | accepted (amended by 0017) |
 | [0017](0017-domain-and-service-packages.md) | A feature has separate `domain/` and `service/` packages | accepted |
+| [0018](0018-squash-migrations-to-a-baseline.md) | The migrations are squashed once into a clean five-file baseline | accepted |

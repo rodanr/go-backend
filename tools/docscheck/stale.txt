@@ -45,3 +45,6 @@ at its root	say service/ or domain/ (ADR 0017)
 <m>/readmodel\.go	write <m>/service/readmodel.go
 domain/ (and|\+) app/	the packages are domain/ and service/ (ADR 0017)
 -> app\b	the use-case package is service (ADR 0017)
+
+# --- the ten migrations were squashed into five once (ADR 0018) ---
+(00002_notes|00003_identity|00004_notes_owner_fkey|00005_river|00006_auth_audit_log|00007_webhook_events|00008_sessions_cleanup_indexes|00009_auth_audit_log_append_only|00010_rate_limits)	that migration file no longer exists: see db/migrations (ADR 0018)

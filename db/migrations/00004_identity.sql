@@ -19,7 +19,7 @@ CREATE TABLE users (
     CONSTRAINT users_failed_logins_check CHECK (failed_logins >= 0),
     CONSTRAINT users_version_check CHECK (version >= 1)
 );
-COMMENT ON TABLE users IS 'Accounts. Referenced by other modules'' tables as the only cross-module foreign key target.';
+COMMENT ON TABLE users IS 'Accounts. Referenced by other features'' tables as the only cross-feature foreign key target.';
 
 -- A session is one sign-in: the family of rotating refresh tokens plus the
 -- access tokens issued from them. Revoking the session ends all of them.
@@ -32,6 +32,12 @@ CREATE TABLE sessions (
     CONSTRAINT sessions_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
 );
 CREATE INDEX sessions_user_id_idx ON sessions (user_id);
+-- Serve the hourly cleanup (delete revoked sessions, delete idle sessions) without
+-- scanning the whole table. The table is created in this migration, so plain
+-- CREATE INDEX is safe here; on a table that already holds data, use a separate
+-- migration without a transaction and CREATE INDEX CONCURRENTLY.
+CREATE INDEX sessions_revoked_at_idx ON sessions (revoked_at) WHERE revoked_at IS NOT NULL;
+CREATE INDEX sessions_created_at_idx ON sessions (created_at);
 COMMENT ON TABLE sessions IS 'Sign-in sessions (refresh token families); revoked_at ends the session.';
 
 -- Token tables store only the SHA-256 of the token, never the token.
@@ -93,10 +99,34 @@ CREATE TABLE invites (
 CREATE INDEX invites_used_by_idx ON invites (used_by);
 CREATE INDEX invites_expires_at_idx ON invites (expires_at);
 COMMENT ON TABLE invites IS 'Single-use signup invitations bound to an email address (SHA-256 hashes only).';
+
+-- Security-relevant account events, written by a subscriber of the identity
+-- feature's published events (never inline in the request).
+CREATE TABLE auth_audit_log (
+    id          uuid        NOT NULL,
+    -- The event id makes the subscriber idempotent: redelivery inserts nothing.
+    event_id    uuid        NOT NULL,
+    user_id     uuid,
+    event_type  text        NOT NULL,
+    occurred_at timestamptz NOT NULL,
+    recorded_at timestamptz NOT NULL DEFAULT now(),
+    details     jsonb       NOT NULL DEFAULT '{}'::jsonb,
+    CONSTRAINT auth_audit_log_pkey PRIMARY KEY (id),
+    CONSTRAINT auth_audit_log_event_id_key UNIQUE (event_id),
+    CONSTRAINT auth_audit_log_user_id_fkey FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
+);
+CREATE INDEX auth_audit_log_user_id_occurred_at_idx ON auth_audit_log (user_id, occurred_at DESC);
+CREATE INDEX auth_audit_log_occurred_at_idx ON auth_audit_log (occurred_at);
+COMMENT ON TABLE auth_audit_log IS 'Append-only log of account security events (sign-ins, failures, password changes).';
+
+-- The audit log is append-only for the runtime role: it may insert, read and (for
+-- retention cleanup) delete, but never rewrite history. Default privileges granted
+-- UPDATE when the table was created; take it back.
+REVOKE UPDATE ON TABLE auth_audit_log FROM app;
 -- +goose StatementEnd
 
 -- +goose Down
 -- Forward-only: production never rolls back. This section exists so the schema
 -- can be proven buildable.
 -- squawk-ignore ban-drop-table
-DROP TABLE invites, email_tokens, refresh_tokens, access_tokens, sessions, users;
+DROP TABLE auth_audit_log, invites, email_tokens, refresh_tokens, access_tokens, sessions, users;

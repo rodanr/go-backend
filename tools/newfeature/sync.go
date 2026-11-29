@@ -15,7 +15,7 @@ var referenceFiles = []string{
 	"internal/notes",        // the whole feature directory
 	"api/paths/notes.yaml",  // contract paths
 	"api/schemas/note.yaml", // contract schemas
-	"db/migrations/00002_notes.sql",
+	"db/migrations/00005_notes.sql",
 }
 
 var toSentinels = strings.NewReplacer(

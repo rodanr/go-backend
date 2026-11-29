@@ -100,7 +100,7 @@ type Invite struct {
 	CreatedAt time.Time
 }
 
-// Reference module: personal notes owned by one user.
+// Reference feature: personal notes owned by one user.
 type Note struct {
 	ID         uuid.UUID
 	OwnerID    uuid.UUID
@@ -185,7 +185,7 @@ type Session struct {
 	RevokedAt *time.Time
 }
 
-// Accounts. Referenced by other modules' tables as the only cross-module foreign key target.
+// Accounts. Referenced by other features' tables as the only cross-feature foreign key target.
 type User struct {
 	ID              uuid.UUID
 	Email           string

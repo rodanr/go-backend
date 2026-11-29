@@ -203,7 +203,7 @@ CREATE TABLE app.notes (
 -- Name: TABLE notes; Type: COMMENT; Schema: app; Owner: -
 --
 
-COMMENT ON TABLE app.notes IS 'Reference module: personal notes owned by one user.';
+COMMENT ON TABLE app.notes IS 'Reference feature: personal notes owned by one user.';
 
 
 --
@@ -412,7 +412,7 @@ CREATE TABLE app.users (
 -- Name: TABLE users; Type: COMMENT; Schema: app; Owner: -
 --
 
-COMMENT ON TABLE app.users IS 'Accounts. Referenced by other modules'' tables as the only cross-module foreign key target.';
+COMMENT ON TABLE app.users IS 'Accounts. Referenced by other features'' tables as the only cross-feature foreign key target.';
 
 
 --

@@ -1,6 +1,6 @@
 # 0004 goose, forward-only migrations (Atlas rejected)
 
-- Status: accepted
+- Status: accepted (one-time baseline squash on 2026-11-29: [0018](0018-squash-migrations-to-a-baseline.md))
 - Date: 2026-11-18
 
 ## Context

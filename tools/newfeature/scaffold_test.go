@@ -129,7 +129,7 @@ func TestRenderUsesTheNamesEverywhere(t *testing.T) {
 	}
 }
 
-func TestMigrationGetsTheOwnerForeignKey(t *testing.T) {
+func TestMigrationHasTheOwnerForeignKey(t *testing.T) {
 	t.Parallel()
 	files, _ := Render(Names{"projects", "project"}, 9)
 	for _, f := range files {
@@ -140,7 +140,7 @@ func TestMigrationGetsTheOwnerForeignKey(t *testing.T) {
 		if !strings.Contains(s, "projects_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES users (id)") {
 			t.Fatalf("no foreign key to users:\n%s", s)
 		}
-		if strings.Index(s, "VALIDATE CONSTRAINT") > strings.Index(s, "-- +goose Down") {
+		if strings.Index(s, "FOREIGN KEY") > strings.Index(s, "-- +goose Down") {
 			t.Fatal("the foreign key must be in the Up section")
 		}
 		return

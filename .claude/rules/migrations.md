@@ -6,7 +6,7 @@ paths:
 
 # Migration rules
 
-- Forward-only and immutable: once merged, never edit a migration; add a new one. A hook blocks edits to committed migrations.
+- Forward-only and immutable: once merged, never edit a migration; add a new one. (The template's baseline was squashed once, on 2026-11-29, before its first use: ADR 0018. That exception is spent.) A hook blocks edits to committed migrations.
 - Create with `make migration name=<feature>_<change>` (sequential numbering; the feature in the name lets you find a feature's schema history, for example `00012_notes_add_tags`).
 - Start every file with `SET lock_timeout = '5s';` (a blocked DDL fails fast instead of queueing and stalling traffic) and `SET statement_timeout = '30s';` (raise it deliberately for a known slow step; squawk requires one).
 - Safe changes only on live tables: add nullable columns; backfill in batches; add `CHECK … NOT VALID` then `VALIDATE CONSTRAINT`; `CREATE INDEX CONCURRENTLY` in a file marked `-- +goose NO TRANSACTION`. Never add a volatile `DEFAULT` to an existing large table.

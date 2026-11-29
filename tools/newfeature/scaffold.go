@@ -98,11 +98,7 @@ func Render(n Names, migrationNumber int) ([]File, error) {
 		if strings.HasPrefix(path.Base(out), "MIGRATION_") {
 			out = path.Join("db", "migrations", fmt.Sprintf("%05d_%s.sql", migrationNumber, n.Plural))
 		}
-		content := rep.Replace(string(raw))
-		if strings.HasPrefix(out, "db/migrations/") {
-			content = withOwnerForeignKey(content, n.Plural)
-		}
-		files = append(files, File{Path: out, Content: []byte(content)})
+		files = append(files, File{Path: out, Content: []byte(rep.Replace(string(raw)))})
 		return nil
 	})
 	if err != nil {
@@ -110,22 +106,6 @@ func Render(n Names, migrationNumber int) ([]File, error) {
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].Path < files[j].Path })
 	return files, nil
-}
-
-// withOwnerForeignKey appends the users foreign key that the reference feature
-// keeps in a separate migration: a new feature ships one migration, and its table
-// is empty when the constraint is added, so one transaction is safe.
-func withOwnerForeignKey(sql, table string) string {
-	fk := fmt.Sprintf(`
--- Rows belong to users. NOT VALID then VALIDATE; safe in one transaction because
--- the table was created a few lines above and is empty.
-ALTER TABLE %[1]s
-    ADD CONSTRAINT %[1]s_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES users (id) NOT VALID;
--- squawk-ignore constraint-missing-not-valid
-ALTER TABLE %[1]s VALIDATE CONSTRAINT %[1]s_owner_id_fkey;
-`, table)
-	marker := "-- +goose StatementEnd\n\n-- +goose Down"
-	return strings.Replace(sql, marker, fk+marker, 1)
 }
 
 // NextMigrationNumber returns the number after the highest existing migration.

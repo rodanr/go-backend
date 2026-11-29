@@ -355,3 +355,91 @@ func TestTheWholeAPIIsThrottledPerClient(t *testing.T) {
 		t.Fatalf("statuses = %v, want 4 refused tokens then 4 throttled", statuses)
 	}
 }
+
+func TestSessionsAreListedAndCanBeEndedOneByOne(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := context.Background()
+	// alice's first session is the one signIn made; add a second sign-in.
+	second, err := e.as("").LoginWithResponse(ctx, loginBody("alice@example.com", testPassword))
+	if err != nil || second.JSON200 == nil {
+		t.Fatalf("second login: %v %s", err, second.Body)
+	}
+	e.tokens["alice-2"] = second.JSON200.AccessToken
+
+	list, err := e.as("alice-2").ListSessionsWithResponse(ctx)
+	if err != nil || list.JSON200 == nil || len(list.JSON200.Items) != 2 {
+		t.Fatalf("list: %v %s", err, list.Body)
+	}
+	var current, other apiclient.SessionInfo
+	for _, s := range list.JSON200.Items {
+		if s.Current {
+			current = s
+		} else {
+			other = s
+		}
+	}
+	if current.Id == other.Id || other.Id.String() == "" {
+		t.Fatalf("one current and one other session expected: %+v", list.JSON200.Items)
+	}
+
+	if res, _ := e.as("alice-2").RevokeSessionWithResponse(ctx, other.Id); res.StatusCode() != http.StatusNoContent {
+		t.Fatalf("ending the other session: %d %s", res.StatusCode(), res.Body)
+	}
+	if res, _ := e.as("alice-token").GetMeWithResponse(ctx); res.StatusCode() != http.StatusUnauthorized {
+		t.Fatalf("the ended session must stop working: %d", res.StatusCode())
+	}
+	if res, _ := e.as("alice-2").GetMeWithResponse(ctx); res.StatusCode() != http.StatusOK {
+		t.Fatalf("the current session must keep working: %d", res.StatusCode())
+	}
+	if res, _ := e.as("alice-2").RevokeSessionWithResponse(ctx, other.Id); res.StatusCode() != http.StatusNotFound {
+		t.Fatalf("ending it again: %d", res.StatusCode())
+	}
+
+	// bob cannot end alice's session: it looks like it does not exist.
+	if res, _ := e.as("bob-token").RevokeSessionWithResponse(ctx, current.Id); res.StatusCode() != http.StatusNotFound {
+		t.Fatalf("a stranger ending a session: %d", res.StatusCode())
+	}
+	if res, _ := e.as("alice-2").GetMeWithResponse(ctx); res.StatusCode() != http.StatusOK {
+		t.Fatal("a stranger's attempt must not end the session")
+	}
+}
+
+// The whole path: the account is erased, every session ends, and the notes (another
+// feature's data) are deleted by the event, not by identity reaching into notes.
+func TestDeletingAnAccountErasesItsNotesThroughTheEvent(t *testing.T) {
+	t.Parallel()
+	e := newJobsEnv(t, nil)
+	ctx := context.Background()
+	for _, title := range []string{"one", "two"} {
+		e.createNote("alice-token", title)
+	}
+	bobsNote := e.createNote("bob-token", "bob's")
+
+	wrong, _ := e.as("alice-token").DeleteAccountWithResponse(ctx, apiclient.DeleteAccountJSONRequestBody{Password: str("not the password")})
+	if wrong.StatusCode() != http.StatusUnprocessableEntity || problemCode(wrong.ApplicationproblemJSON422) != identitydomain.CodeWrongPassword {
+		t.Fatalf("wrong password: %d %s", wrong.StatusCode(), wrong.Body)
+	}
+	res, _ := e.as("alice-token").DeleteAccountWithResponse(ctx, apiclient.DeleteAccountJSONRequestBody{Password: str(testPassword)})
+	if res.StatusCode() != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", res.StatusCode(), res.Body)
+	}
+
+	if r, _ := e.as("alice-token").GetMeWithResponse(ctx); r.StatusCode() != http.StatusUnauthorized {
+		t.Fatalf("the deleted account's token must stop working: %d", r.StatusCode())
+	}
+	if r, _ := e.as("").LoginWithResponse(ctx, loginBody("alice@example.com", testPassword)); r.StatusCode() != http.StatusUnauthorized {
+		t.Fatalf("signing in to a deleted account: %d", r.StatusCode())
+	}
+	eventually(t, "alice's notes to be erased by the event", func() bool {
+		var n int
+		return e.pool.QueryRow(ctx, `SELECT count(*) FROM notes n JOIN users u ON u.id = n.owner_id WHERE u.deleted_at IS NOT NULL`).Scan(&n) == nil && n == 0
+	})
+	if r, _ := e.as("bob-token").GetNoteWithResponse(ctx, bobsNote.Id); r.StatusCode() != http.StatusOK {
+		t.Fatalf("another user's note must survive: %d", r.StatusCode())
+	}
+	var email string
+	if err := e.pool.QueryRow(ctx, `SELECT email FROM users WHERE deleted_at IS NOT NULL`).Scan(&email); err != nil || strings.Contains(email, "alice") {
+		t.Fatalf("the tombstone must not hold the address: %q %v", email, err)
+	}
+}

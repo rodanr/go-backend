@@ -40,4 +40,4 @@ Use these words the same way in the code, the API and the docs.
 
 - **Calls:** nothing in other features (it only needs the owner's id from the caller).
 - **Publishes:** `notes.note_created` and `notes.note_archived` (see `events/`).
-- **Listens to:** nothing.
+- **Listens to:** `identity.account_deleted` (see `worker/`): a deleted user's notes are deleted too, in batches, idempotently.

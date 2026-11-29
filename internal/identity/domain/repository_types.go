@@ -47,6 +47,19 @@ type AuditEntry struct {
 	Details    []byte // JSON object
 }
 
+// SessionInfo is an active session as the account owner sees it.
+type SessionInfo struct {
+	ID        ids.ID
+	CreatedAt time.Time
+}
+
+// Mail is a transactional email to queue with QueueMail: plain text, one recipient.
+type Mail struct {
+	To      Email
+	Subject string
+	Text    string
+}
+
 // CleanupResult counts what a Cleanup run deleted.
 type CleanupResult struct {
 	AccessTokens, RefreshTokens, EmailTokens, Invites, Sessions, AuditEntries int64

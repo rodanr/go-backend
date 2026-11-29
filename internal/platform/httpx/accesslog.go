@@ -28,11 +28,17 @@ func RouteFrom(mux *http.ServeMux) Middleware {
 	}
 }
 
+// Observer is told about every finished request (route pattern, method, status,
+// duration): the hook the metrics collector uses.
+type Observer interface {
+	Observe(route, method string, status int, d time.Duration)
+}
+
 // AccessLog logs one line per request: method, route pattern, status, size and
 // duration. It logs the matched route pattern (for example "GET /v1/notes/{id}")
 // and never the raw path, so identifiers and tokens in URLs stay out of logs
 // and log cardinality stays low.
-func AccessLog(log *slog.Logger) Middleware {
+func AccessLog(log *slog.Logger, observers ...Observer) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
@@ -50,6 +56,10 @@ func AccessLog(log *slog.Logger) Middleware {
 			if pattern == "" || pattern == "/" {
 				pattern = "unmatched" // nothing but the catch-all matched
 			}
+			elapsed := time.Since(start)
+			for _, o := range observers {
+				o.Observe(pattern, r.Method, rec.status, elapsed)
+			}
 			level := slog.LevelInfo
 			switch {
 			case rec.status == http.StatusServiceUnavailable:
@@ -64,7 +74,7 @@ func AccessLog(log *slog.Logger) Middleware {
 				slog.String("method", r.Method),
 				slog.Int("status", rec.status),
 				slog.Int("bytes", rec.bytes),
-				slog.Duration("duration", time.Since(start)),
+				slog.Duration("duration", elapsed),
 			)
 		})
 	}

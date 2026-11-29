@@ -20,10 +20,10 @@ func wireIdentity(d deps) (*identitysvc.Service, *identityhttp.Handler) {
 	cfg.PublicURL = d.cfg.PublicURL
 
 	svc := identitysvc.NewService(
-		identitypg.New(d.pool, d.publisher),
+		identitypg.New(d.pool, d.publisher, mail.NewQueue(d.jobClient)),
 		// At most min(4, CPUs) concurrent hashes bounds memory on small hosts.
 		password.NewHasher(password.Default(), min(4, runtime.NumCPU())),
-		identityMailer{q: mail.NewQueue(d.jobClient)}, d.limiter, d.jobClient, d.clock, d.log, cfg,
+		d.limiter, d.jobClient, d.clock, d.log, cfg,
 	)
 	identityworker.Register(d.jobReg, d.evReg, svc)
 	return svc, identityhttp.New(svc)

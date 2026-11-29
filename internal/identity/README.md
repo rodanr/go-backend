@@ -43,11 +43,12 @@ A request flows httpapi -> service -> domain rules -> `domain.Repository` (postg
 | Term | Meaning |
 | --- | --- |
 | user | An account, identified by a verified-or-not email address. |
-| session | One sign-in: an access token plus a single-use refresh token. Reusing a refresh token revokes the session. |
+| session | One sign-in: an access token plus a single-use refresh token. Reusing a refresh token revokes the session. It ends at the latest 90 days after sign-in. The owner can list their sessions and end any one. |
+| tombstone | What remains of a deleted account: the row and its id (so other features' rows and the audit log stay valid), with no email, no password and a `deleted_at`. |
 | invite | A single-use code that lets an email address sign up when signup mode is `invite`. |
 
 ## Talks to
 
-- **Calls:** the mailer (a port; bootstrap queues the email as a job) and the password hasher.
-- **Publishes:** `identity.user_registered`, `identity.email_verified`, `identity.password_changed`, `identity.login_succeeded`, `identity.login_failed` (see `events/`).
+- **Calls:** the mail queue (through `Repository.QueueMail`, in the same transaction as the token the email carries) and the password hasher.
+- **Publishes:** `identity.user_registered`, `identity.email_verified`, `identity.password_changed`, `identity.login_succeeded`, `identity.login_failed`, `identity.account_deleted` (see `events/`). Features that hold data about a user subscribe to the last one and erase it.
 - **Listens to:** its own events, to write the audit log (`worker/`).

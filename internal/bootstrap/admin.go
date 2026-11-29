@@ -29,3 +29,9 @@ func (a *Admin) CreateUser(ctx context.Context, email, plainPassword string) (id
 func (a *Admin) RevokeSessions(ctx context.Context, email string) error {
 	return a.svc.RevokeSessionsOf(ctx, email)
 }
+
+// DeleteAccount erases the account with this address (the operator's version of
+// POST /v1/me/delete: no password).
+func (a *Admin) DeleteAccount(ctx context.Context, email string) error {
+	return a.svc.DeleteAccountOf(ctx, email)
+}

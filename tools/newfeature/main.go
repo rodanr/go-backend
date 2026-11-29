@@ -133,7 +133,7 @@ func nextSteps(modulePath string, n Names) string {
 Written. Next:
 
  1. Edit the migration, the entity (internal/%[1]s/domain) and the use cases
-    (internal/%[1]s/app) so they describe your resource (the scaffold is the notes
+    (internal/%[1]s/service) so they describe your resource (the scaffold is the notes
     example renamed: title/body/archive). Keep names and shapes consistent: spec,
     SQL, entity and internal/%[1]s/httpapi must agree.
  2. make gen        # generates the API interface and typed SQL
@@ -141,14 +141,16 @@ Written. Next:
 
       func wire%[4]s(d deps) *%[1]shttp.Handler {
           svc := %[1]ssvc.NewService(%[1]spg.New(d.pool, d.publisher), d.clock)
+          %[1]sworker.Register(d.evReg, svc) // erases the user's data when an account is deleted
           return %[1]shttp.New(svc)
       }
 
     with these imports:
 
-          %[1]ssvc  "%[2]s/internal/%[1]s/app"
-          %[1]shttp "%[2]s/internal/%[1]s/httpapi"
-          %[1]spg   "%[2]s/internal/%[1]s/postgres"
+          %[1]ssvc    "%[2]s/internal/%[1]s/service"
+          %[1]shttp   "%[2]s/internal/%[1]s/httpapi"
+          %[1]spg     "%[2]s/internal/%[1]s/postgres"
+          %[1]sworker "%[2]s/internal/%[1]s/worker"
 
     then call it from internal/bootstrap/app.go:
 

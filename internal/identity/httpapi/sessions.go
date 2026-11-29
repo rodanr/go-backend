@@ -5,10 +5,13 @@ package httpapi
 import (
 	"context"
 
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
 	"example.com/go-backend/internal/gen/api"
 	"example.com/go-backend/internal/identity/service"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/errs"
+	"example.com/go-backend/internal/platform/ids"
 )
 
 // Login implements POST /v1/auth/login.
@@ -59,4 +62,33 @@ func toTokenPair(s service.Session) api.TokenPair {
 		AccessToken: s.AccessToken, AccessExpiresAt: s.AccessExpires,
 		RefreshToken: s.RefreshToken, RefreshExpiresAt: s.RefreshExpires,
 	}
+}
+
+// ListSessions implements GET /v1/auth/sessions.
+func (h *Handler) ListSessions(ctx context.Context, _ api.ListSessionsRequestObject) (api.ListSessionsResponseObject, error) {
+	p, ok := authctx.From(ctx)
+	if !ok {
+		return nil, errs.ErrUnauthenticated
+	}
+	sessions, err := h.svc.Sessions(ctx, p.UserID, p.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]api.SessionInfo, len(sessions))
+	for i, s := range sessions {
+		items[i] = api.SessionInfo{Id: openapi_types.UUID(s.ID), CreatedAt: s.CreatedAt, ExpiresAt: s.ExpiresAt, Current: s.Current}
+	}
+	return api.ListSessions200JSONResponse{Items: items}, nil
+}
+
+// RevokeSession implements DELETE /v1/auth/sessions/{id}.
+func (h *Handler) RevokeSession(ctx context.Context, req api.RevokeSessionRequestObject) (api.RevokeSessionResponseObject, error) {
+	user, err := authctx.RequireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.svc.EndSession(ctx, user, ids.ID(req.Id)); err != nil {
+		return nil, err
+	}
+	return api.RevokeSession204Response{}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"example.com/go-backend/internal/bootstrap"
@@ -84,5 +85,32 @@ func TestWorkerRoleServesOnlyTheProbes(t *testing.T) {
 	}
 	if rec := do(h, http.MethodGet, "/v1/me"); rec.Code != http.StatusNotFound {
 		t.Fatalf("the API must not be served by a worker: %d", rec.Code)
+	}
+}
+
+// What an operator watches: requests by route, the pool, the job queue. And it is
+// never reachable on the public handler.
+func TestMetricsCoverRequestsPoolAndQueueButAreNotPublic(t *testing.T) {
+	t.Parallel()
+	app := newApp(t)
+	_ = do(app.Handler(), http.MethodGet, "/livez")
+	_ = do(app.Handler(), http.MethodGet, "/v1/me") // 401: still a request
+
+	out := do(app.Metrics(), http.MethodGet, "/metrics").Body.String()
+
+	for _, want := range []string{
+		`http_requests_total{route="GET /livez",method="GET",status="200"} 1`,
+		`http_requests_total{route="GET /v1/me",method="GET",status="401"} 1`,
+		"db_pool_max_connections ",
+		`jobs{state="available"} `,
+		"jobs_discarded_last_hour ",
+		"process_uptime_seconds ",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if rec := do(app.Handler(), http.MethodGet, "/metrics"); rec.Code != http.StatusNotFound {
+		t.Fatalf("/metrics on the public handler = %d, want 404", rec.Code)
 	}
 }

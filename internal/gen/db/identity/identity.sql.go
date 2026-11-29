@@ -316,7 +316,7 @@ func (q *Queries) GetRefreshTokenState(ctx context.Context, tokenHash []byte) (G
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, email_verified_at, failed_logins, locked_until, created_at, updated_at, version FROM users WHERE email = $1
+SELECT id, email, password_hash, email_verified_at, failed_logins, locked_until, created_at, updated_at, version, deleted_at FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -332,13 +332,14 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Version,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
 
-SELECT id, email, password_hash, email_verified_at, failed_logins, locked_until, created_at, updated_at, version FROM users WHERE id = $1
+SELECT id, email, password_hash, email_verified_at, failed_logins, locked_until, created_at, updated_at, version, deleted_at FROM users WHERE id = $1
 `
 
 // ---------------------------------------------------------------- users
@@ -355,12 +356,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Version,
+		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const getUserForUpdate = `-- name: GetUserForUpdate :one
-SELECT id, email, password_hash, email_verified_at, failed_logins, locked_until, created_at, updated_at, version FROM users WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, email, password_hash, email_verified_at, failed_logins, locked_until, created_at, updated_at, version, deleted_at FROM users WHERE id = $1 FOR NO KEY UPDATE
 `
 
 func (q *Queries) GetUserForUpdate(ctx context.Context, id uuid.UUID) (User, error) {
@@ -376,6 +378,7 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id uuid.UUID) (User, err
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Version,
+		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -426,6 +429,15 @@ func (q *Queries) InvalidateEmailTokens(ctx context.Context, arg InvalidateEmail
 	return err
 }
 
+const invalidateUserEmailTokens = `-- name: InvalidateUserEmailTokens :exec
+UPDATE email_tokens SET used_at = $1 WHERE user_id = $2 AND used_at IS NULL
+`
+
+func (q *Queries) InvalidateUserEmailTokens(ctx context.Context, now *time.Time, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, invalidateUserEmailTokens, now, userID)
+	return err
+}
+
 const linkInviteUser = `-- name: LinkInviteUser :exec
 UPDATE invites SET used_by = $1 WHERE code_hash = $2
 `
@@ -433,6 +445,55 @@ UPDATE invites SET used_by = $1 WHERE code_hash = $2
 func (q *Queries) LinkInviteUser(ctx context.Context, usedBy *uuid.UUID, codeHash []byte) error {
 	_, err := q.db.Exec(ctx, linkInviteUser, usedBy, codeHash)
 	return err
+}
+
+const listUserSessions = `-- name: ListUserSessions :many
+SELECT s.id, s.created_at FROM sessions s
+WHERE s.user_id = $1
+  AND s.revoked_at IS NULL
+  AND s.created_at > $2
+  AND EXISTS (SELECT 1 FROM refresh_tokens r WHERE r.session_id = s.id AND r.used_at IS NULL AND r.expires_at > $3)
+ORDER BY s.created_at DESC, s.id DESC
+LIMIT $4
+`
+
+type ListUserSessionsParams struct {
+	UserID        uuid.UUID
+	OldestSession time.Time
+	Now           time.Time
+	RowLimit      int32
+}
+
+type ListUserSessionsRow struct {
+	ID        uuid.UUID
+	CreatedAt time.Time
+}
+
+// The user's sessions that can still be refreshed (a live, unused refresh token)
+// and are younger than the maximum session age.
+func (q *Queries) ListUserSessions(ctx context.Context, arg ListUserSessionsParams) ([]ListUserSessionsRow, error) {
+	rows, err := q.db.Query(ctx, listUserSessions,
+		arg.UserID,
+		arg.OldestSession,
+		arg.Now,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUserSessionsRow{}
+	for rows.Next() {
+		var i ListUserSessionsRow
+		if err := rows.Scan(&i.ID, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const peekEmailToken = `-- name: PeekEmailToken :one
@@ -478,6 +539,24 @@ func (q *Queries) RevokeSession(ctx context.Context, now *time.Time, iD uuid.UUI
 	return err
 }
 
+const revokeUserSession = `-- name: RevokeUserSession :execrows
+UPDATE sessions SET revoked_at = $1 WHERE id = $2 AND user_id = $3 AND revoked_at IS NULL
+`
+
+type RevokeUserSessionParams struct {
+	Now    *time.Time
+	ID     uuid.UUID
+	UserID uuid.UUID
+}
+
+func (q *Queries) RevokeUserSession(ctx context.Context, arg RevokeUserSessionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeUserSession, arg.Now, arg.ID, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const revokeUserSessions = `-- name: RevokeUserSessions :exec
 UPDATE sessions SET revoked_at = $1 WHERE user_id = $2 AND revoked_at IS NULL
 `
@@ -489,31 +568,37 @@ func (q *Queries) RevokeUserSessions(ctx context.Context, now *time.Time, userID
 
 const updateUser = `-- name: UpdateUser :one
 UPDATE users
-SET password_hash = $1,
-    email_verified_at = $2,
-    failed_logins = $3,
-    locked_until = $4,
-    updated_at = $5,
+SET email = $1,
+    password_hash = $2,
+    email_verified_at = $3,
+    failed_logins = $4,
+    locked_until = $5,
+    deleted_at = $6,
+    updated_at = $7,
     version = version + 1
-WHERE id = $6
-RETURNING id, email, password_hash, email_verified_at, failed_logins, locked_until, created_at, updated_at, version
+WHERE id = $8
+RETURNING id, email, password_hash, email_verified_at, failed_logins, locked_until, created_at, updated_at, version, deleted_at
 `
 
 type UpdateUserParams struct {
+	Email           string
 	PasswordHash    string
 	EmailVerifiedAt *time.Time
 	FailedLogins    int64
 	LockedUntil     *time.Time
+	DeletedAt       *time.Time
 	UpdatedAt       time.Time
 	ID              uuid.UUID
 }
 
 func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error) {
 	row := q.db.QueryRow(ctx, updateUser,
+		arg.Email,
 		arg.PasswordHash,
 		arg.EmailVerifiedAt,
 		arg.FailedLogins,
 		arg.LockedUntil,
+		arg.DeletedAt,
 		arg.UpdatedAt,
 		arg.ID,
 	)
@@ -528,6 +613,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Version,
+		&i.DeletedAt,
 	)
 	return i, err
 }

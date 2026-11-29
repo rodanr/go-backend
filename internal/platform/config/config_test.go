@@ -313,3 +313,14 @@ func TestRequestTimeout(t *testing.T) {
 		}
 	}
 }
+
+func TestMetricsAddress(t *testing.T) {
+	t.Parallel()
+
+	for addr, ok := range map[string]bool{"": true, "127.0.0.1:9090": true, ":9090": true, "nonsense": false, ":8080": false} {
+		_, err := config.LoadFrom(map[string]string{"APP_ENV": "development", "DATABASE_URL": dbURL, "METRICS_ADDR": addr})
+		if (err == nil) != ok {
+			t.Errorf("METRICS_ADDR=%q: err = %v, want ok=%v", addr, err, ok)
+		}
+	}
+}

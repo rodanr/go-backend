@@ -39,3 +39,7 @@ SET title = @title,
     version = version + 1
 WHERE id = @id
 RETURNING *;
+
+-- name: Delete@@Plural@@OfOwner :execrows
+-- Erasing a user's data: a batch of their @@plural@@. Called until nothing is left.
+DELETE FROM @@plural@@ WHERE id IN (SELECT n.id FROM @@plural@@ n WHERE n.owner_id = @owner_id LIMIT @batch);

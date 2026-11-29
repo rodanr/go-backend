@@ -22,6 +22,7 @@ import (
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/events"
 	"example.com/go-backend/internal/platform/ids"
+	"example.com/go-backend/internal/platform/mail"
 	"example.com/go-backend/internal/platform/pg"
 )
 
@@ -36,18 +37,20 @@ type Repository struct {
 	q      pg.Querier
 	run    pg.Runner
 	events events.Publisher
+	mail   *mail.Queue
 }
 
 var _ domain.Repository = (*Repository)(nil)
 
-// New returns a Repository over the pool.
-func New(db DB, publisher events.Publisher) *Repository {
-	return &Repository{q: db, run: pg.NewRunner(db), events: publisher}
+// New returns a Repository over the pool. mailer is where QueueMail puts emails
+// (nil is allowed for code that never queues any, such as storage tests).
+func New(db DB, publisher events.Publisher, mailer *mail.Queue) *Repository {
+	return &Repository{q: db, run: pg.NewRunner(db), events: publisher, mail: mailer}
 }
 
 // WithTx returns a Repository that joins the caller's transaction.
 func (r *Repository) WithTx(tx pgx.Tx) *Repository {
-	return &Repository{q: tx, run: r.run.WithTx(tx), events: r.events}
+	return &Repository{q: tx, run: r.run.WithTx(tx), events: r.events, mail: r.mail}
 }
 
 func (r *Repository) queries() *identitydb.Queries { return identitydb.New(r.q) }
@@ -135,4 +138,17 @@ func (r *Repository) FindByID(ctx context.Context, id ids.ID) (*domain.User, err
 		return nil, fmt.Errorf("find user %s: %w", id, err)
 	}
 	return userFromRow(row), nil
+}
+
+// QueueMail queues an email as a background job in the Repository's transaction.
+func (r *Repository) QueueMail(ctx context.Context, m domain.Mail) error {
+	if r.mail == nil {
+		return errors.New("identity: no mail queue configured")
+	}
+	return r.inTx(ctx, func(tx pgx.Tx) error {
+		if err := r.mail.SendTx(ctx, tx, mail.Message{To: m.To.String(), Subject: m.Subject, Text: m.Text}); err != nil {
+			return fmt.Errorf("queue %q email: %w", m.Subject, err)
+		}
+		return nil
+	})
 }

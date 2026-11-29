@@ -46,3 +46,15 @@ func (h *Handler) GetMe(ctx context.Context, _ api.GetMeRequestObject) (api.GetM
 		Id: openapi_types.UUID(acct.ID), Email: acct.Email, EmailVerified: acct.EmailVerified, CreatedAt: acct.CreatedAt,
 	}, nil
 }
+
+// DeleteAccount implements POST /v1/me/delete.
+func (h *Handler) DeleteAccount(ctx context.Context, req api.DeleteAccountRequestObject) (api.DeleteAccountResponseObject, error) {
+	user, err := authctx.RequireUser(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.svc.DeleteAccount(ctx, user, service.DeleteAccountInput{Password: deref(req.Body.Password)}); err != nil {
+		return nil, err
+	}
+	return api.DeleteAccount204Response{}, nil
+}

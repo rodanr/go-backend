@@ -141,3 +141,12 @@ func (r *Repository) List(ctx context.Context, p domain.ListParams) ([]*domain.@
 	}
 	return out, nil
 }
+
+// DeleteByOwner deletes up to limit @@plural@@ of owner.
+func (r *Repository) DeleteByOwner(ctx context.Context, owner ids.ID, limit int) (int, error) {
+	n, err := @@plural@@db.New(r.q).Delete@@Plural@@OfOwner(ctx, owner, int32(limit)) //nolint:gosec // limit is a small constant from the service
+	if err != nil {
+		return 0, fmt.Errorf("delete @@plural@@ of owner: %w", err)
+	}
+	return int(n), nil
+}

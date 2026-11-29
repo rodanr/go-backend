@@ -42,6 +42,8 @@ func toEnvelope(e idevents.Event) (events.Envelope, error) {
 		return events.New(idevents.TypePasswordChanged, 1, ev.UserID, ev.At, ev)
 	case idevents.LoginSucceededV1:
 		return events.New(idevents.TypeLoginSucceeded, 1, ev.UserID, ev.At, ev)
+	case idevents.AccountDeletedV1:
+		return events.New(idevents.TypeAccountDeleted, 1, ev.UserID, ev.At, ev)
 	case idevents.LoginFailedV1:
 		return events.New(idevents.TypeLoginFailed, 1, ev.UserID, ev.At, ev)
 	default:

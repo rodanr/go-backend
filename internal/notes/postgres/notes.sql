@@ -39,3 +39,7 @@ SET title = @title,
     version = version + 1
 WHERE id = @id
 RETURNING *;
+
+-- name: DeleteNotesOfOwner :execrows
+-- Erasing a user's data: a batch of their notes. Called until nothing is left.
+DELETE FROM notes WHERE id IN (SELECT n.id FROM notes n WHERE n.owner_id = @owner_id LIMIT @batch);

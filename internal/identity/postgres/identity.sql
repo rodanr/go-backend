@@ -15,10 +15,12 @@ VALUES (@id, @email, @password_hash, @email_verified_at, @failed_logins, @locked
 
 -- name: UpdateUser :one
 UPDATE users
-SET password_hash = @password_hash,
+SET email = @email,
+    password_hash = @password_hash,
     email_verified_at = @email_verified_at,
     failed_logins = @failed_logins,
     locked_until = @locked_until,
+    deleted_at = @deleted_at,
     updated_at = @updated_at,
     version = version + 1
 WHERE id = @id
@@ -31,6 +33,23 @@ INSERT INTO sessions (id, user_id, created_at) VALUES (@id, @user_id, @created_a
 
 -- name: RevokeSession :exec
 UPDATE sessions SET revoked_at = @now WHERE id = @id AND revoked_at IS NULL;
+
+-- name: ListUserSessions :many
+-- The user's sessions that can still be refreshed (a live, unused refresh token)
+-- and are younger than the maximum session age.
+SELECT s.id, s.created_at FROM sessions s
+WHERE s.user_id = @user_id
+  AND s.revoked_at IS NULL
+  AND s.created_at > @oldest_session
+  AND EXISTS (SELECT 1 FROM refresh_tokens r WHERE r.session_id = s.id AND r.used_at IS NULL AND r.expires_at > @now)
+ORDER BY s.created_at DESC, s.id DESC
+LIMIT @row_limit;
+
+-- name: RevokeUserSession :execrows
+UPDATE sessions SET revoked_at = @now WHERE id = @id AND user_id = @user_id AND revoked_at IS NULL;
+
+-- name: InvalidateUserEmailTokens :exec
+UPDATE email_tokens SET used_at = @now WHERE user_id = @user_id AND used_at IS NULL;
 
 -- name: RevokeUserSessions :exec
 UPDATE sessions SET revoked_at = @now WHERE user_id = @user_id AND revoked_at IS NULL;

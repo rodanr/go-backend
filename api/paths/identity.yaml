@@ -168,3 +168,62 @@ me:
       '401': { $ref: ../responses.yaml#/Problem }
       '429': { $ref: ../responses.yaml#/Problem }
       default: { $ref: ../responses.yaml#/Problem }
+sessions:
+  get:
+    operationId: ListSessions
+    tags: [auth]
+    summary: The caller's active sessions, newest first
+    description: |
+      One entry per sign-in that can still be refreshed, with the one making this
+      request marked `current`. Use it to find a session you do not recognise and
+      end it with `DELETE /v1/auth/sessions/{id}`.
+    responses:
+      '200':
+        description: The active sessions
+        content:
+          application/json:
+            schema: { $ref: ../schemas/identity.yaml#/SessionList }
+      '401': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
+session:
+  parameters:
+    - name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  delete:
+    operationId: RevokeSession
+    tags: [auth]
+    summary: End one of the caller's sessions
+    description: Ends the session and every token issued under it. Ending the current session is the same as logging out. Someone else's session, an unknown one and one already ended all answer 404.
+    responses:
+      '204': { description: Session ended }
+      '400': { $ref: ../responses.yaml#/Problem }
+      '401': { $ref: ../responses.yaml#/Problem }
+      '404': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
+deleteAccount:
+  post:
+    operationId: DeleteAccount
+    tags: [account]
+    summary: Delete the caller's account
+    description: |
+      Erases the personal data of the account: the email address and password are
+      removed, every session ends, and other features delete what they hold for the
+      user (notes). The account cannot be recovered and the address can be used to
+      sign up again. The password is required, and wrong guesses count toward the
+      same lockout as signing in.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: { $ref: ../schemas/identity.yaml#/DeleteAccountInput }
+    responses:
+      '204': { description: Account deleted }
+      '400': { $ref: ../responses.yaml#/Problem }
+      '401': { $ref: ../responses.yaml#/Problem }
+      '422': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }

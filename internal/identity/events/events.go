@@ -21,6 +21,7 @@ const (
 	TypePasswordChanged = "identity.password_changed"
 	TypeLoginSucceeded  = "identity.login_succeeded"
 	TypeLoginFailed     = "identity.login_failed"
+	TypeAccountDeleted  = "identity.account_deleted"
 )
 
 // UserRegisteredV1 is published when an account is created. Like every event it
@@ -56,6 +57,15 @@ type LoginFailedV1 struct {
 	At       time.Time `json:"at"`
 }
 
+// AccountDeletedV1 is published when an account is deleted. Features that hold
+// data about the user subscribe and erase it (idempotently: delivery is at least
+// once).
+type AccountDeletedV1 struct {
+	UserID ids.ID    `json:"user_id"`
+	At     time.Time `json:"at"`
+}
+
+func (AccountDeletedV1) isEvent()  {}
 func (UserRegisteredV1) isEvent()  {}
 func (EmailVerifiedV1) isEvent()   {}
 func (PasswordChangedV1) isEvent() {}

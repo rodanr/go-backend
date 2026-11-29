@@ -40,6 +40,14 @@ type Repository interface {
 	Authenticate(ctx context.Context, accessHash []byte, now time.Time) (userID, sessionID ids.ID, err error)
 	RevokeSession(ctx context.Context, sessionID ids.ID, now time.Time) error
 	RevokeAllSessions(ctx context.Context, userID ids.ID, now time.Time) error
+	// ListSessions returns the user's sessions that can still be refreshed and were
+	// started after oldestSession, newest first, at most limit.
+	ListSessions(ctx context.Context, userID ids.ID, now, oldestSession time.Time, limit int) ([]SessionInfo, error)
+	// RevokeUserSession ends one session of this user. A session that is not theirs,
+	// does not exist or is already ended is errs.ErrNotFound: callers cannot tell which.
+	RevokeUserSession(ctx context.Context, userID, sessionID ids.ID, now time.Time) error
+	// InvalidateEmailTokens uses up every outstanding email token of the user.
+	InvalidateEmailTokens(ctx context.Context, userID ids.ID, now time.Time) error
 
 	CreateEmailToken(ctx context.Context, userID ids.ID, purpose EmailPurpose, hash []byte, expires, now time.Time) error
 	PeekEmailToken(ctx context.Context, hash []byte, purpose EmailPurpose, now time.Time) (ids.ID, error)
@@ -47,6 +55,12 @@ type Repository interface {
 	CreateInvite(ctx context.Context, email Email, hash []byte, expires, now time.Time) error
 	ConsumeInvite(ctx context.Context, hash []byte, email Email, now time.Time) error
 	LinkInviteUser(ctx context.Context, hash []byte, userID ids.ID) error
+
+	// QueueMail queues an email for delivery in the same transaction as the other
+	// operations of this Repository: inside InTx it commits or rolls back with them,
+	// so a token and the email that carries it cannot come apart. Delivery happens
+	// later, in a background job.
+	QueueMail(ctx context.Context, m Mail) error
 
 	RecordAudit(ctx context.Context, e AuditEntry) error
 	Cleanup(ctx context.Context, c CleanupCutoffs) (CleanupResult, error)

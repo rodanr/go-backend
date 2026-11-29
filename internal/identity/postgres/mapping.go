@@ -11,7 +11,7 @@ import (
 func userFromRow(r identitydb.User) *domain.User {
 	return &domain.User{
 		ID: r.ID, Email: domain.Email(r.Email), PasswordHash: r.PasswordHash, EmailVerifiedAt: r.EmailVerifiedAt,
-		FailedLogins: int(r.FailedLogins), LockedUntil: r.LockedUntil, CreatedAt: r.CreatedAt,
+		FailedLogins: int(r.FailedLogins), LockedUntil: r.LockedUntil, DeletedAt: r.DeletedAt, CreatedAt: r.CreatedAt,
 		UpdatedAt: r.UpdatedAt, Version: int(r.Version),
 	}
 }
@@ -26,7 +26,7 @@ func createUserParams(u *domain.User) identitydb.CreateUserParams {
 
 func updateUserParams(u *domain.User) identitydb.UpdateUserParams {
 	return identitydb.UpdateUserParams{
-		ID: u.ID, PasswordHash: u.PasswordHash, EmailVerifiedAt: u.EmailVerifiedAt,
-		FailedLogins: int64(u.FailedLogins), LockedUntil: u.LockedUntil, UpdatedAt: u.UpdatedAt,
+		ID: u.ID, Email: u.Email.String(), PasswordHash: u.PasswordHash, EmailVerifiedAt: u.EmailVerifiedAt,
+		FailedLogins: int64(u.FailedLogins), LockedUntil: u.LockedUntil, DeletedAt: u.DeletedAt, UpdatedAt: u.UpdatedAt,
 	}
 }

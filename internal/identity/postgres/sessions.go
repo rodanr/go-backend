@@ -115,3 +115,30 @@ func (r *Repository) RevokeAllSessions(ctx context.Context, userID ids.ID, now t
 	}
 	return nil
 }
+
+// ListSessions returns the user's sessions that can still be refreshed.
+func (r *Repository) ListSessions(ctx context.Context, userID ids.ID, now, oldestSession time.Time, limit int) ([]domain.SessionInfo, error) {
+	rows, err := r.queries().ListUserSessions(ctx, identitydb.ListUserSessionsParams{
+		UserID: userID, OldestSession: oldestSession, Now: now, RowLimit: int32(limit), //nolint:gosec // callers pass a small constant
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list sessions: %w", err)
+	}
+	out := make([]domain.SessionInfo, len(rows))
+	for i, row := range rows {
+		out[i] = domain.SessionInfo{ID: row.ID, CreatedAt: row.CreatedAt}
+	}
+	return out, nil
+}
+
+// RevokeUserSession ends one session of this user, or reports errs.ErrNotFound.
+func (r *Repository) RevokeUserSession(ctx context.Context, userID, sessionID ids.ID, now time.Time) error {
+	n, err := r.queries().RevokeUserSession(ctx, identitydb.RevokeUserSessionParams{Now: &now, ID: sessionID, UserID: userID})
+	if err != nil {
+		return fmt.Errorf("revoke session: %w", err)
+	}
+	if n == 0 {
+		return errs.ErrNotFound
+	}
+	return nil
+}

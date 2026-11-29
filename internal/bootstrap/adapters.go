@@ -3,19 +3,9 @@
 // mapping. When a feature needs something from outside, it declares the
 // interface it wants and the adapter lives here, so features never import each
 // other and platform stays free of feature knowledge.
+//
+// There are none at the moment: identity queues its emails through the mail
+// queue it is given as a storage dependency (identity/postgres), and the notes
+// feature needs nothing from outside.
 
 package bootstrap
-
-import (
-	"context"
-
-	identitysvc "example.com/go-backend/internal/identity/service"
-	"example.com/go-backend/internal/platform/mail"
-)
-
-// identityMailer adapts the mail queue to the port the identity feature declares.
-type identityMailer struct{ q *mail.Queue }
-
-func (m identityMailer) Send(ctx context.Context, msg identitysvc.Message) error {
-	return m.q.Send(ctx, mail.Message{To: msg.To, Subject: msg.Subject, Text: msg.Text})
-}

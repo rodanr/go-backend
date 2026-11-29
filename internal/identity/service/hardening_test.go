@@ -2,7 +2,6 @@ package service_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -10,6 +9,7 @@ import (
 
 	"example.com/go-backend/internal/identity/domain"
 	"example.com/go-backend/internal/identity/service"
+	"example.com/go-backend/internal/testutil"
 )
 
 // Event payloads are copied into job rows and kept for a while: ids only, no
@@ -36,25 +36,30 @@ func TestEventsCarryNoPersonalData(t *testing.T) {
 	}
 }
 
-// The reset job is retried by River only if it fails: swallowing a mail error
-// would mark it done and lose the reset email.
-func TestAFailedResetEmailMakesTheJobFailSoItIsRetried(t *testing.T) {
+// The reset token and its email are one transaction, and a failure fails the
+// job so River retries it: when the email cannot be queued there is no token, and
+// the retry produces exactly one email.
+func TestAResetThatCannotQueueItsEmailFailsAndLeavesNoTokenBehind(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, false)
 	ctx := context.Background()
 	e.register(t, "nina@example.com")
-	e.mail.fail = errors.New("queue unavailable")
+	testutil.OwnerExec(t, e.pool, `ALTER TABLE river_job RENAME TO river_job_gone`)
 
 	if err := e.svc.HandlePasswordReset(ctx, "nina@example.com"); err == nil {
-		t.Fatal("the job must return the delivery error so it is retried")
+		t.Fatal("the job must return the error so it is retried")
 	}
 
-	e.mail.fail = nil
+	testutil.OwnerExec(t, e.pool, `ALTER TABLE river_job_gone RENAME TO river_job`)
+	var tokens int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM email_tokens WHERE purpose = 'reset_password'`).Scan(&tokens); err != nil || tokens != 0 {
+		t.Fatalf("%d reset tokens exist for an email that was never queued (err %v)", tokens, err)
+	}
 	if err := e.svc.HandlePasswordReset(ctx, "nina@example.com"); err != nil {
 		t.Fatalf("the retry must succeed: %v", err)
 	}
 	if len(e.mail.all()) != 1 {
-		t.Fatalf("the retry must deliver exactly one email: %+v", e.mail.all())
+		t.Fatalf("the retry must queue exactly one email: %+v", e.mail.all())
 	}
 }
 

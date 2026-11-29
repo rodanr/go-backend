@@ -134,12 +134,15 @@ func (s *Service) HandlePasswordReset(ctx context.Context, rawEmail string) erro
 		return err
 	}
 	now := s.clock.Now()
-	if err := s.repo.CreateEmailToken(ctx, user.ID, domain.PurposeResetPassword, hash, now.Add(s.cfg.ResetTTL), now); err != nil {
-		return err
-	}
-	// An error here fails the job, so River retries it (and a retry issues a new
-	// token, superseding this one) instead of losing the email.
-	return s.sendPasswordReset(ctx, email, plain)
+	// The token and its email are one transaction: either both exist or neither
+	// does. An error fails the job, so River retries it (a retry issues a new
+	// token, superseding any earlier one) instead of losing the email.
+	return s.repo.InTx(ctx, func(tx domain.Repository) error {
+		if err := tx.CreateEmailToken(ctx, user.ID, domain.PurposeResetPassword, hash, now.Add(s.cfg.ResetTTL), now); err != nil {
+			return err
+		}
+		return tx.QueueMail(ctx, s.passwordResetMail(email, plain))
+	})
 }
 
 // ConfirmPasswordResetInput completes a password reset.

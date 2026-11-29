@@ -53,6 +53,11 @@ type ChangePasswordInput struct {
 	NewPassword     *string `json:"new_password,omitempty"`
 }
 
+// DeleteAccountInput defines model for DeleteAccountInput.
+type DeleteAccountInput struct {
+	Password *string `json:"password,omitempty"`
+}
+
 // LoginInput defines model for LoginInput.
 type LoginInput struct {
 	Email    string  `json:"email"`
@@ -106,6 +111,24 @@ type PasswordResetRequest struct {
 // RefreshInput defines model for RefreshInput.
 type RefreshInput struct {
 	RefreshToken string `json:"refresh_token"`
+}
+
+// SessionInfo defines model for SessionInfo.
+type SessionInfo struct {
+	// CreatedAt When the sign-in happened.
+	CreatedAt time.Time `json:"created_at"`
+
+	// Current Whether this is the session making the request.
+	Current bool `json:"current"`
+
+	// ExpiresAt When the session ends at the latest, however often it is refreshed.
+	ExpiresAt time.Time          `json:"expires_at"`
+	Id        openapi_types.UUID `json:"id"`
+}
+
+// SessionList defines model for SessionList.
+type SessionList struct {
+	Items []SessionInfo `json:"items"`
 }
 
 // SignupInput defines model for SignupInput.
@@ -198,6 +221,9 @@ type SignupJSONRequestBody = SignupInput
 // VerifyEmailJSONRequestBody defines body for VerifyEmail for application/json ContentType.
 type VerifyEmailJSONRequestBody = VerifyEmailInput
 
+// DeleteAccountJSONRequestBody defines body for DeleteAccount for application/json ContentType.
+type DeleteAccountJSONRequestBody = DeleteAccountInput
+
 // CreateNoteJSONRequestBody defines body for CreateNote for application/json ContentType.
 type CreateNoteJSONRequestBody = NoteInput
 
@@ -227,6 +253,12 @@ type ServerInterface interface {
 	// RefreshSession Exchange a refresh token for a new token pair
 	// (POST /v1/auth/refresh)
 	RefreshSession(w http.ResponseWriter, r *http.Request)
+	// ListSessions The caller's active sessions, newest first
+	// (GET /v1/auth/sessions)
+	ListSessions(w http.ResponseWriter, r *http.Request)
+	// RevokeSession End one of the caller's sessions
+	// (DELETE /v1/auth/sessions/{id})
+	RevokeSession(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// Signup Create an account
 	// (POST /v1/auth/signup)
 	Signup(w http.ResponseWriter, r *http.Request)
@@ -236,6 +268,9 @@ type ServerInterface interface {
 	// GetMe The authenticated account
 	// (GET /v1/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
+	// DeleteAccount Delete the caller's account
+	// (POST /v1/me/delete)
+	DeleteAccount(w http.ResponseWriter, r *http.Request)
 	// ListNotes List the caller's notes, newest first
 	// (GET /v1/notes)
 	ListNotes(w http.ResponseWriter, r *http.Request, params ListNotesParams)
@@ -360,6 +395,46 @@ func (siw *ServerInterfaceWrapper) RefreshSession(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// ListSessions operation middleware
+func (siw *ServerInterfaceWrapper) ListSessions(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSessions(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeSession operation middleware
+func (siw *ServerInterfaceWrapper) RevokeSession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeSession(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Signup operation middleware
 func (siw *ServerInterfaceWrapper) Signup(w http.ResponseWriter, r *http.Request) {
 
@@ -393,6 +468,20 @@ func (siw *ServerInterfaceWrapper) GetMe(w http.ResponseWriter, r *http.Request)
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetMe(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAccount operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAccount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAccount(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -702,11 +791,14 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/auth/refresh", wrapper.RefreshSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/auth/logout", wrapper.Logout)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/auth/logout-all", wrapper.LogoutAll)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/auth/sessions", wrapper.ListSessions)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/v1/auth/sessions/{id}", wrapper.RevokeSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/auth/password", wrapper.ChangePassword)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/auth/password-reset", wrapper.RequestPasswordReset)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/auth/password-reset/confirm", wrapper.ConfirmPasswordReset)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/auth/verify-email", wrapper.VerifyEmail)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/me", wrapper.GetMe)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/me/delete", wrapper.DeleteAccount)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/notes", wrapper.ListNotes)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/v1/notes", wrapper.CreateNote)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/v1/notes/{id}", wrapper.GetNote)
@@ -1671,6 +1763,287 @@ func (response RefreshSessiondefaultApplicationProblemPlusJSONResponse) VisitRef
 	return err
 }
 
+type ListSessionsRequestObject struct {
+}
+
+type ListSessionsResponseObject interface {
+	VisitListSessionsResponse(w http.ResponseWriter) error
+}
+
+type ListSessions200JSONResponse SessionList
+
+func (response ListSessions200JSONResponse) VisitListSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSessions401ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response ListSessions401ApplicationProblemPlusJSONResponse) VisitListSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.Allow != nil {
+		w.Header().Set("Allow", fmt.Sprint(*response.Headers.Allow))
+	}
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSessions429ResponseHeaders struct {
+	Allow           *string
+	RetryAfter      *int
+	WWWAuthenticate *string
+}
+
+type ListSessions429ApplicationProblemPlusJSONResponse struct {
+	Body    Problem
+	Headers ListSessions429ResponseHeaders
+}
+
+func (response ListSessions429ApplicationProblemPlusJSONResponse) VisitListSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.Allow != nil {
+		w.Header().Set("Allow", fmt.Sprint(*response.Headers.Allow))
+	}
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSessionsdefaultResponseHeaders struct {
+	Allow           *string
+	RetryAfter      *int
+	WWWAuthenticate *string
+}
+
+type ListSessionsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	Headers    ListSessionsdefaultResponseHeaders
+	StatusCode int
+}
+
+func (response ListSessionsdefaultApplicationProblemPlusJSONResponse) VisitListSessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.Allow != nil {
+		w.Header().Set("Allow", fmt.Sprint(*response.Headers.Allow))
+	}
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeSessionRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type RevokeSessionResponseObject interface {
+	VisitRevokeSessionResponse(w http.ResponseWriter) error
+}
+
+type RevokeSession204Response struct {
+}
+
+func (response RevokeSession204Response) VisitRevokeSessionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RevokeSession400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response RevokeSession400ApplicationProblemPlusJSONResponse) VisitRevokeSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.Allow != nil {
+		w.Header().Set("Allow", fmt.Sprint(*response.Headers.Allow))
+	}
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeSession401ResponseHeaders struct {
+	Allow           *string
+	RetryAfter      *int
+	WWWAuthenticate *string
+}
+
+type RevokeSession401ApplicationProblemPlusJSONResponse struct {
+	Body    Problem
+	Headers RevokeSession401ResponseHeaders
+}
+
+func (response RevokeSession401ApplicationProblemPlusJSONResponse) VisitRevokeSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.Allow != nil {
+		w.Header().Set("Allow", fmt.Sprint(*response.Headers.Allow))
+	}
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeSession404ResponseHeaders struct {
+	Allow           *string
+	RetryAfter      *int
+	WWWAuthenticate *string
+}
+
+type RevokeSession404ApplicationProblemPlusJSONResponse struct {
+	Body    Problem
+	Headers RevokeSession404ResponseHeaders
+}
+
+func (response RevokeSession404ApplicationProblemPlusJSONResponse) VisitRevokeSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.Allow != nil {
+		w.Header().Set("Allow", fmt.Sprint(*response.Headers.Allow))
+	}
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeSession429ResponseHeaders struct {
+	Allow           *string
+	RetryAfter      *int
+	WWWAuthenticate *string
+}
+
+type RevokeSession429ApplicationProblemPlusJSONResponse struct {
+	Body    Problem
+	Headers RevokeSession429ResponseHeaders
+}
+
+func (response RevokeSession429ApplicationProblemPlusJSONResponse) VisitRevokeSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.Allow != nil {
+		w.Header().Set("Allow", fmt.Sprint(*response.Headers.Allow))
+	}
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeSessiondefaultResponseHeaders struct {
+	Allow           *string
+	RetryAfter      *int
+	WWWAuthenticate *string
+}
+
+type RevokeSessiondefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	Headers    RevokeSessiondefaultResponseHeaders
+	StatusCode int
+}
+
+func (response RevokeSessiondefaultApplicationProblemPlusJSONResponse) VisitRevokeSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.Allow != nil {
+		w.Header().Set("Allow", fmt.Sprint(*response.Headers.Allow))
+	}
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SignupRequestObject struct {
 	Body *SignupJSONRequestBody
 }
@@ -2070,6 +2443,176 @@ type GetMedefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetMedefaultApplicationProblemPlusJSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.Allow != nil {
+		w.Header().Set("Allow", fmt.Sprint(*response.Headers.Allow))
+	}
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAccountRequestObject struct {
+	Body *DeleteAccountJSONRequestBody
+}
+
+type DeleteAccountResponseObject interface {
+	VisitDeleteAccountResponse(w http.ResponseWriter) error
+}
+
+type DeleteAccount204Response struct {
+}
+
+func (response DeleteAccount204Response) VisitDeleteAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteAccount400ApplicationProblemPlusJSONResponse struct {
+	ProblemApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteAccount400ApplicationProblemPlusJSONResponse) VisitDeleteAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.Allow != nil {
+		w.Header().Set("Allow", fmt.Sprint(*response.Headers.Allow))
+	}
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAccount401ResponseHeaders struct {
+	Allow           *string
+	RetryAfter      *int
+	WWWAuthenticate *string
+}
+
+type DeleteAccount401ApplicationProblemPlusJSONResponse struct {
+	Body    Problem
+	Headers DeleteAccount401ResponseHeaders
+}
+
+func (response DeleteAccount401ApplicationProblemPlusJSONResponse) VisitDeleteAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.Allow != nil {
+		w.Header().Set("Allow", fmt.Sprint(*response.Headers.Allow))
+	}
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAccount422ResponseHeaders struct {
+	Allow           *string
+	RetryAfter      *int
+	WWWAuthenticate *string
+}
+
+type DeleteAccount422ApplicationProblemPlusJSONResponse struct {
+	Body    Problem
+	Headers DeleteAccount422ResponseHeaders
+}
+
+func (response DeleteAccount422ApplicationProblemPlusJSONResponse) VisitDeleteAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.Allow != nil {
+		w.Header().Set("Allow", fmt.Sprint(*response.Headers.Allow))
+	}
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAccount429ResponseHeaders struct {
+	Allow           *string
+	RetryAfter      *int
+	WWWAuthenticate *string
+}
+
+type DeleteAccount429ApplicationProblemPlusJSONResponse struct {
+	Body    Problem
+	Headers DeleteAccount429ResponseHeaders
+}
+
+func (response DeleteAccount429ApplicationProblemPlusJSONResponse) VisitDeleteAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.Allow != nil {
+		w.Header().Set("Allow", fmt.Sprint(*response.Headers.Allow))
+	}
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAccountdefaultResponseHeaders struct {
+	Allow           *string
+	RetryAfter      *int
+	WWWAuthenticate *string
+}
+
+type DeleteAccountdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	Headers    DeleteAccountdefaultResponseHeaders
+	StatusCode int
+}
+
+func (response DeleteAccountdefaultApplicationProblemPlusJSONResponse) VisitDeleteAccountResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -3183,6 +3726,12 @@ type StrictServerInterface interface {
 	// RefreshSession Exchange a refresh token for a new token pair
 	// (POST /v1/auth/refresh)
 	RefreshSession(ctx context.Context, request RefreshSessionRequestObject) (RefreshSessionResponseObject, error)
+	// ListSessions The caller's active sessions, newest first
+	// (GET /v1/auth/sessions)
+	ListSessions(ctx context.Context, request ListSessionsRequestObject) (ListSessionsResponseObject, error)
+	// RevokeSession End one of the caller's sessions
+	// (DELETE /v1/auth/sessions/{id})
+	RevokeSession(ctx context.Context, request RevokeSessionRequestObject) (RevokeSessionResponseObject, error)
 	// Signup Create an account
 	// (POST /v1/auth/signup)
 	Signup(ctx context.Context, request SignupRequestObject) (SignupResponseObject, error)
@@ -3192,6 +3741,9 @@ type StrictServerInterface interface {
 	// GetMe The authenticated account
 	// (GET /v1/me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
+	// DeleteAccount Delete the caller's account
+	// (POST /v1/me/delete)
+	DeleteAccount(ctx context.Context, request DeleteAccountRequestObject) (DeleteAccountResponseObject, error)
 	// ListNotes List the caller's notes, newest first
 	// (GET /v1/notes)
 	ListNotes(ctx context.Context, request ListNotesRequestObject) (ListNotesResponseObject, error)
@@ -3451,6 +4003,56 @@ func (sh *strictHandler) RefreshSession(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
+// ListSessions operation middleware
+func (sh *strictHandler) ListSessions(w http.ResponseWriter, r *http.Request) {
+	var request ListSessionsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListSessions(ctx, request.(ListSessionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSessions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSessionsResponseObject); ok {
+		if err := validResponse.VisitListSessionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeSession operation middleware
+func (sh *strictHandler) RevokeSession(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RevokeSessionRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RevokeSession(ctx, request.(RevokeSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevokeSessionResponseObject); ok {
+		if err := validResponse.VisitRevokeSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Signup operation middleware
 func (sh *strictHandler) Signup(w http.ResponseWriter, r *http.Request) {
 	var request SignupRequestObject
@@ -3530,6 +4132,37 @@ func (sh *strictHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMeResponseObject); ok {
 		if err := validResponse.VisitGetMeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteAccount operation middleware
+func (sh *strictHandler) DeleteAccount(w http.ResponseWriter, r *http.Request) {
+	var request DeleteAccountRequestObject
+
+	var body DeleteAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteAccount(ctx, request.(DeleteAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteAccountResponseObject); ok {
+		if err := validResponse.VisitDeleteAccountResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -3685,57 +4318,66 @@ func (sh *strictHandler) ArchiveNote(w http.ResponseWriter, r *http.Request, id 
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
-	"Lm7+OwA=",
+	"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",
+	"id/F3X8GAA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

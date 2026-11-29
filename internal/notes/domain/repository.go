@@ -22,6 +22,10 @@ type Repository interface {
 	// publishes the events fn returns, all in one transaction. fn must be pure
 	// (no I/O, no clock): it can run again after a deadlock retry.
 	Update(ctx context.Context, id ids.ID, fn func(*Note) ([]events.Event, error)) (*Note, error)
+	// DeleteByOwner deletes up to limit notes of owner and returns how many it
+	// deleted. It exists for erasing a user's data (a bulk operation, not a rule on
+	// a note), and is called until it returns 0.
+	DeleteByOwner(ctx context.Context, owner ids.ID, limit int) (int, error)
 }
 
 // ListParams selects a page of an owner's notes, newest first.

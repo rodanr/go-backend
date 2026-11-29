@@ -29,6 +29,7 @@ import (
 	"example.com/go-backend/internal/platform/jobs"
 	"example.com/go-backend/internal/platform/lifecycle"
 	"example.com/go-backend/internal/platform/mail"
+	"example.com/go-backend/internal/platform/metrics"
 	"example.com/go-backend/internal/platform/pg"
 	"example.com/go-backend/internal/platform/ratelimit"
 	"example.com/go-backend/internal/platform/webhook"
@@ -48,8 +49,10 @@ type App struct {
 	// probes serves only /livez and /readyz: what a worker-only process listens
 	// on, so the image health check and orchestrators can probe every role.
 	probes http.Handler
-	admin  *Admin
-	runner *jobs.Runner
+	// metrics serves /metrics on its own listener (METRICS_ADDR), if configured.
+	metrics http.Handler
+	admin   *Admin
+	runner  *jobs.Runner
 }
 
 // Option customises New. Production wiring uses the defaults; tests and
@@ -130,6 +133,15 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	for _, opt := range opts {
 		opt(&o)
 	}
+
+	// Metrics: what the operator watches. The handler is served on its own listener
+	// (see Run), never on the public mux.
+	httpMetrics := metrics.NewHTTP()
+	registry := metrics.NewRegistry()
+	registry.Register(httpMetrics)
+	registry.Register(metrics.NewRuntime(o.clock.Now()))
+	registry.Register(metrics.NewPool(pool))
+	registry.Register(metrics.NewJobs(pool))
 
 	hh := health.New(log, readyzTimeout)
 	hh.Add("database", func(ctx context.Context) error { return pool.Ping(ctx) })
@@ -235,7 +247,7 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 
 	handler := httpx.Chain(mux,
 		httpx.RequestIDMiddleware(),
-		httpx.AccessLog(log),
+		httpx.AccessLog(log, httpMetrics),
 		httpx.Recover(log, resp),
 		httpx.SecurityHeaders(cfg.IsProduction()),
 		httpx.MaxBody(maxBodyBytes),
@@ -246,12 +258,12 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	probeMux.HandleFunc("/", resp.NotFound)
 	probes := httpx.Chain(probeMux,
 		httpx.RequestIDMiddleware(),
-		httpx.AccessLog(log),
+		httpx.AccessLog(log, httpMetrics),
 		httpx.Recover(log, resp),
 		httpx.SecurityHeaders(cfg.IsProduction()),
 	)
 
-	return &App{cfg: cfg, log: log, health: hh, handler: handler, probes: probes, admin: &Admin{svc: identitySvc}, runner: runner}, nil
+	return &App{cfg: cfg, log: log, health: hh, handler: handler, probes: probes, metrics: registry.Handler(), admin: &Admin{svc: identitySvc}, runner: runner}, nil
 }
 
 // Jobs returns the background job runner as a lifecycle service, for tests that
@@ -265,6 +277,10 @@ func (a *App) Admin() *Admin { return a.admin }
 // Handler returns the root HTTP handler (used by end-to-end tests).
 func (a *App) Handler() http.Handler { return a.handler }
 
+// Metrics returns the handler that serves /metrics (used by tests; Run serves it
+// on METRICS_ADDR).
+func (a *App) Metrics() http.Handler { return a.metrics }
+
 // Probes returns the handler a worker-only process serves: the health probes and
 // nothing else.
 func (a *App) Probes() http.Handler { return a.probes }
@@ -276,6 +292,12 @@ func (a *App) Run(ctx context.Context) error {
 	// shutdown the HTTP server drains first, while workers can still finish the
 	// jobs those requests enqueued, and the workers stop last.
 	var services []lifecycle.Service
+	if a.cfg.MetricsAddr != "" {
+		// Started first, so it stops last: the metrics of a draining instance stay visible.
+		mux := http.NewServeMux()
+		mux.Handle("GET /metrics", a.metrics)
+		services = append(services, lifecycle.HTTPServer("metrics", httpx.NewServer(a.cfg.MetricsAddr, mux, a.log)))
+	}
 	if a.cfg.RunsWorkers() {
 		services = append(services, a.runner.Service())
 	}

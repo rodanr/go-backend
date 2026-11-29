@@ -18,6 +18,8 @@ import (
 	"net/mail"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
+
 	"example.com/go-backend/internal/platform/jobs"
 )
 
@@ -77,13 +79,24 @@ type Queue struct {
 // NewQueue returns a Queue using client (which may not be bound yet).
 func NewQueue(client *jobs.Client) *Queue { return &Queue{client: client} }
 
-// Send validates and enqueues the message. It returns as soon as the job is
-// stored; delivery failures are retried by the worker, not reported here.
+// Send validates and enqueues the message in a transaction of its own. It
+// returns as soon as the job is stored; delivery failures are retried by the
+// worker, not reported here.
 func (q *Queue) Send(ctx context.Context, m Message) error {
 	if err := Validate(m); err != nil {
 		return err
 	}
 	return q.client.Insert(ctx, SendArgs{Message: m}, &jobs.InsertOpts{MaxAttempts: sendAttempts})
+}
+
+// SendTx validates and enqueues the message inside tx: the job exists if and only
+// if tx commits. Use it when the email is the consequence of a change (a token
+// that was just created), so the change and the email cannot come apart.
+func (q *Queue) SendTx(ctx context.Context, tx pgx.Tx, m Message) error {
+	if err := Validate(m); err != nil {
+		return err
+	}
+	return q.client.InsertTx(ctx, tx, SendArgs{Message: m}, &jobs.InsertOpts{MaxAttempts: sendAttempts})
 }
 
 type worker struct{ sender Sender }

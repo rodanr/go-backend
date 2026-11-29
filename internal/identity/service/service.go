@@ -49,7 +49,6 @@ func DefaultConfig() Config {
 type Service struct {
 	repo   domain.Repository
 	hasher PasswordHasher
-	mailer Mailer
 	limits ratelimit.Limiter
 	jobs   *jobs.Client
 	clock  clock.Clock
@@ -58,6 +57,6 @@ type Service struct {
 }
 
 // NewService returns a Service.
-func NewService(repo domain.Repository, hasher PasswordHasher, mailer Mailer, limits ratelimit.Limiter, jobClient *jobs.Client, clk clock.Clock, log *slog.Logger, cfg Config) *Service {
-	return &Service{repo: repo, hasher: hasher, mailer: mailer, limits: limits, jobs: jobClient, clock: clk, log: log, cfg: cfg}
+func NewService(repo domain.Repository, hasher PasswordHasher, limits ratelimit.Limiter, jobClient *jobs.Client, clk clock.Clock, log *slog.Logger, cfg Config) *Service {
+	return &Service{repo: repo, hasher: hasher, limits: limits, jobs: jobClient, clock: clk, log: log, cfg: cfg}
 }

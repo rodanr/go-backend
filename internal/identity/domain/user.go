@@ -49,6 +49,7 @@ type User struct {
 	EmailVerifiedAt *time.Time
 	FailedLogins    int
 	LockedUntil     *time.Time
+	DeletedAt       *time.Time
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	Version         int
@@ -118,6 +119,25 @@ func (u *User) VerifyEmail(now time.Time) (changed bool) {
 // ChangePassword replaces the password hash and clears throttling state.
 func (u *User) ChangePassword(newHash string, now time.Time) {
 	u.PasswordHash, u.FailedLogins, u.LockedUntil, u.UpdatedAt = newHash, 0, nil, now
+}
+
+// Deleted reports whether the account has been deleted (it is only a tombstone).
+func (u *User) Deleted() bool { return u.DeletedAt != nil }
+
+// Delete erases the personal data of the account: the email address becomes an
+// unreachable tombstone, the password hash goes, and every throttling and
+// verification trace with them. The row and its id stay so what refers to them
+// (other features' rows, the audit log) remains valid. It reports whether
+// anything changed (deleting twice does nothing).
+func (u *User) Delete(now time.Time) (changed bool) {
+	if u.Deleted() {
+		return false
+	}
+	u.DeletedAt = &now
+	u.Email = Email("deleted-" + u.ID.String() + "@invalid") // not a parseable address: no one can sign in or reset it
+	u.PasswordHash = ""
+	u.EmailVerifiedAt, u.FailedLogins, u.LockedUntil, u.UpdatedAt = nil, 0, nil, now
+	return true
 }
 
 // UpgradeHash replaces the hash with one of stronger parameters. It changes

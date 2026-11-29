@@ -619,3 +619,26 @@ func TestUnavailableTellsClientsToRetry(t *testing.T) {
 		t.Fatalf("status %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
 	}
 }
+
+type recordingObserver struct {
+	route, method string
+	status        int
+}
+
+func (r *recordingObserver) Observe(route, method string, status int, _ time.Duration) {
+	r.route, r.method, r.status = route, method, status
+}
+
+func TestAccessLogTellsObserversTheRouteAndStatus(t *testing.T) {
+	t.Parallel()
+
+	obs := &recordingObserver{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/notes/{id}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	httpx.AccessLog(discardLogger(), obs)(mux).ServeHTTP(httptest.NewRecorder(),
+		httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/notes/abc", nil))
+
+	if obs.route != "GET /v1/notes/{id}" || obs.method != http.MethodGet || obs.status != http.StatusTeapot {
+		t.Fatalf("observed %+v: the route must be the pattern, never the raw path", obs)
+	}
+}

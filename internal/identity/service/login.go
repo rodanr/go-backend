@@ -65,7 +65,7 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Session, error) {
 	}
 
 	now := s.clock.Now()
-	if !user.CanAttemptLogin(now) {
+	if user.Deleted() || !user.CanAttemptLogin(now) {
 		// Inside a backoff window: spend the time, change nothing, say nothing new.
 		s.hasher.DummyVerify(ctx, in.Password)
 		return Session{}, domain.ErrInvalidCredentials

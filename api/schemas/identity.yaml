@@ -73,3 +73,33 @@ Account:
     email: { type: string }
     email_verified: { type: boolean }
     created_at: { type: string, format: date-time }
+SessionInfo:
+  type: object
+  required: [id, created_at, expires_at, current]
+  properties:
+    id: { type: string, format: uuid }
+    created_at:
+      type: string
+      format: date-time
+      description: When the sign-in happened.
+    expires_at:
+      type: string
+      format: date-time
+      description: When the session ends at the latest, however often it is refreshed.
+    current:
+      type: boolean
+      description: Whether this is the session making the request.
+SessionList:
+  type: object
+  required: [items]
+  properties:
+    items:
+      type: array
+      items:
+        $ref: '#/SessionInfo'
+DeleteAccountInput:
+  type: object
+  additionalProperties: false
+  required: [password]
+  properties:
+    password: { type: string, format: password, writeOnly: true, maxLength: 1024 }

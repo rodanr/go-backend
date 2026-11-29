@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -182,5 +183,35 @@ func TestEventsCarryNoUserContent(t *testing.T) {
 		if strings.Contains(payload, "private") {
 			t.Fatalf("the event payload carries note content: %s", payload)
 		}
+	}
+}
+
+func TestEraseOwnerDeletesOnlyThatUsersNotesAndCanRunAgain(t *testing.T) {
+	t.Parallel()
+	svc, _, pool := newService(t)
+	ctx := context.Background()
+	gone := testutil.InsertUser(t, pool)
+	kept := testutil.InsertUser(t, pool)
+	for i := range 3 {
+		if _, err := svc.Create(ctx, gone, service.CreateInput{Title: "doomed " + strconv.Itoa(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	survivor, err := svc.Create(ctx, kept, service.CreateInput{Title: "survivor"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for range 2 { // events are delivered at least once: running it again is harmless
+		if err := svc.EraseOwner(ctx, gone); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if page, _ := svc.List(ctx, gone, service.ListInput{IncludeArchived: true}); len(page.Items) != 0 {
+		t.Fatalf("%d notes left for the deleted user", len(page.Items))
+	}
+	if _, err := svc.Get(ctx, kept, survivor.ID); err != nil {
+		t.Fatalf("another user's note must survive: %v", err)
 	}
 }

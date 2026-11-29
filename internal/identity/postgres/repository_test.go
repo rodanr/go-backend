@@ -14,6 +14,8 @@ import (
 	"example.com/go-backend/internal/identity/postgres"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
+	"example.com/go-backend/internal/platform/jobs"
+	"example.com/go-backend/internal/platform/mail"
 	"example.com/go-backend/internal/platform/token"
 	"example.com/go-backend/internal/testutil"
 )
@@ -22,7 +24,7 @@ var now = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
 
 func newStore(t *testing.T) *postgres.Repository {
 	t.Helper()
-	return postgres.New(testutil.NewDB(t), &testutil.EventRecorder{})
+	return postgres.New(testutil.NewDB(t), &testutil.EventRecorder{}, nil)
 }
 
 func mustUser(t *testing.T, s *postgres.Repository, email string, verified bool) *domain.User {
@@ -505,7 +507,7 @@ func TestCleanupRemovesIdleSessionsButKeepsLiveOnes(t *testing.T) {
 func TestConcurrentTokenRequestsLeaveExactlyOneWorkingLink(t *testing.T) {
 	t.Parallel()
 	pool := testutil.NewDB(t)
-	s := postgres.New(pool, &testutil.EventRecorder{})
+	s := postgres.New(pool, &testutil.EventRecorder{}, nil)
 	ctx := context.Background()
 	u := mustUser(t, s, "alice@example.com", true)
 
@@ -542,7 +544,7 @@ func auditRows(t *testing.T, pool *pgxpool.Pool) int {
 func TestAuditLogIsAppendOnlyForTheRuntimeRole(t *testing.T) {
 	t.Parallel()
 	pool := testutil.NewDB(t)
-	s := postgres.New(pool, &testutil.EventRecorder{})
+	s := postgres.New(pool, &testutil.EventRecorder{}, nil)
 	ctx := context.Background()
 	u := mustUser(t, s, "alice@example.com", true)
 	uid := u.ID
@@ -579,7 +581,7 @@ func TestAuditLogIsAppendOnlyForTheRuntimeRole(t *testing.T) {
 func TestAuditRetentionDeletesOnlyEntriesOlderThanAYear(t *testing.T) {
 	t.Parallel()
 	pool := testutil.NewDB(t)
-	s := postgres.New(pool, &testutil.EventRecorder{})
+	s := postgres.New(pool, &testutil.EventRecorder{}, nil)
 	ctx := context.Background()
 	u := mustUser(t, s, "alice@example.com", true)
 	uid := u.ID
@@ -621,5 +623,47 @@ func TestASessionOlderThanTheLimitCannotBeRefreshed(t *testing.T) {
 
 	if err != nil || res.Outcome != domain.Invalid {
 		t.Fatalf("outcome = %v, err = %v: a session started before the limit must not be refreshed", res.Outcome, err)
+	}
+}
+
+// QueueMail joins the Repository's transaction: an email queued in a transaction
+// that rolls back never exists.
+func TestQueuedMailCommitsAndRollsBackWithItsTransaction(t *testing.T) {
+	t.Parallel()
+	pool := testutil.NewDB(t)
+	client := jobs.NewClient()
+	if _, err := jobs.New(pool, client, jobs.NewRegistry(), jobs.Config{}); err != nil {
+		t.Fatal(err)
+	}
+	s := postgres.New(pool, &testutil.EventRecorder{}, mail.NewQueue(client))
+	ctx := context.Background()
+	to, _ := domain.ParseEmail("alice@example.com")
+	queued := func() int {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE kind = 'mail.send'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	errRollback := errors.New("force rollback")
+	err := s.InTx(ctx, func(tx domain.Repository) error {
+		if err := tx.QueueMail(ctx, domain.Mail{To: to, Subject: "s", Text: "t"}); err != nil {
+			return err
+		}
+		return errRollback
+	})
+	if !errors.Is(err, errRollback) || queued() != 0 {
+		t.Fatalf("err = %v, queued = %d: a rolled-back transaction must queue nothing", err, queued())
+	}
+
+	if err := s.InTx(ctx, func(tx domain.Repository) error {
+		return tx.QueueMail(ctx, domain.Mail{To: to, Subject: "s", Text: "t"})
+	}); err != nil || queued() != 1 {
+		t.Fatalf("err = %v, queued = %d: a committed transaction must queue the email", err, queued())
+	}
+
+	if err := postgres.New(pool, &testutil.EventRecorder{}, nil).QueueMail(ctx, domain.Mail{To: to, Subject: "s", Text: "t"}); err == nil {
+		t.Fatal("a repository without a mail queue must refuse, not drop the email")
 	}
 }

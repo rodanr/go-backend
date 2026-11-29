@@ -32,6 +32,10 @@ func registerSubscribers(reg *events.Registry, svc *service.Service) {
 		func(ctx context.Context, env events.Envelope, p idevents.LoginSucceededV1) error {
 			return svc.RecordAudit(ctx, env, p.UserID, nil)
 		})
+	events.Subscribe(reg, auditSubscriber, idevents.TypeAccountDeleted, 1,
+		func(ctx context.Context, env events.Envelope, p idevents.AccountDeletedV1) error {
+			return svc.RecordAudit(ctx, env, p.UserID, nil)
+		})
 	events.Subscribe(reg, auditSubscriber, idevents.TypeLoginFailed, 1,
 		func(ctx context.Context, env events.Envelope, p idevents.LoginFailedV1) error {
 			return svc.RecordAudit(ctx, env, p.UserID, map[string]any{"failures": p.Failures})

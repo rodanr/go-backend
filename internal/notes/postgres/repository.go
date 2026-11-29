@@ -141,3 +141,12 @@ func (r *Repository) List(ctx context.Context, p domain.ListParams) ([]*domain.N
 	}
 	return out, nil
 }
+
+// DeleteByOwner deletes up to limit notes of owner.
+func (r *Repository) DeleteByOwner(ctx context.Context, owner ids.ID, limit int) (int, error) {
+	n, err := notesdb.New(r.q).DeleteNotesOfOwner(ctx, owner, int32(limit)) //nolint:gosec // limit is a small constant from the service
+	if err != nil {
+		return 0, fmt.Errorf("delete notes of owner: %w", err)
+	}
+	return int(n), nil
+}

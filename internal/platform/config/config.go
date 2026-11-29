@@ -96,6 +96,11 @@ type Config struct {
 	// size it well above what a real client (or a NAT of them) sends.
 	APIRateLimit int `env:"API_RATE_LIMIT" envDefault:"600"`
 
+	// MetricsAddr, when set, serves /metrics (Prometheus text format) on a listener
+	// of its own, never on HTTP_ADDR. Bind it to an interface only your monitoring
+	// can reach. Empty means no metrics endpoint.
+	MetricsAddr string `env:"METRICS_ADDR"`
+
 	// JobWorkers is how many background jobs this process runs at once (worker
 	// and all roles).
 	JobWorkers int `env:"JOB_WORKERS" envDefault:"5"`
@@ -203,6 +208,13 @@ func (c Config) Validate() error {
 	if c.AuthRateLimit < 1 {
 		errs = append(errs, errors.New("AUTH_RATE_LIMIT must be at least 1"))
 	}
+	if c.MetricsAddr != "" {
+		if _, _, err := net.SplitHostPort(c.MetricsAddr); err != nil {
+			errs = append(errs, errors.New("METRICS_ADDR must be host:port (or empty for no metrics endpoint)"))
+		} else if c.MetricsAddr == c.HTTPAddr {
+			errs = append(errs, errors.New("METRICS_ADDR must differ from HTTP_ADDR: metrics are never served on the public listener"))
+		}
+	}
 	if c.APIRateLimit < 1 {
 		errs = append(errs, errors.New("API_RATE_LIMIT must be at least 1"))
 	}
@@ -260,6 +272,7 @@ func (c Config) LogValue() slog.Value {
 		slog.String("signup_mode", c.SignupMode),
 		slog.Int("auth_rate_limit", c.AuthRateLimit),
 		slog.Int("api_rate_limit", c.APIRateLimit),
+		slog.String("metrics_addr", c.MetricsAddr),
 		slog.Int("db_max_conns", c.DBMaxConns),
 		slog.Int("job_workers", c.JobWorkers),
 		slog.String("smtp_addr", c.SMTPAddr),

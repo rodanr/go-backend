@@ -69,7 +69,6 @@ func (s *Service) Signup(ctx context.Context, in SignupInput) error {
 	user := domain.NewUser(ids.New(), email, hash, !s.cfg.OpenSignup, now)
 	registered := events.UserRegisteredV1{UserID: user.ID, At: now}
 
-	var verifyToken string
 	err = s.repo.InTx(ctx, func(tx domain.Repository) error {
 		if inviteHash != nil {
 			// Redeem the invitation BEFORE creating the account. Its validity depends
@@ -99,8 +98,11 @@ func (s *Service) Signup(ctx context.Context, in SignupInput) error {
 		if err != nil {
 			return err
 		}
-		verifyToken = plain
-		return tx.CreateEmailToken(ctx, user.ID, domain.PurposeVerifyEmail, hash, now.Add(s.cfg.VerifyEmailTTL), now)
+		if err := tx.CreateEmailToken(ctx, user.ID, domain.PurposeVerifyEmail, hash, now.Add(s.cfg.VerifyEmailTTL), now); err != nil {
+			return err
+		}
+		// Queued in the same transaction as the account and its token.
+		return tx.QueueMail(ctx, s.verificationMail(email, plain))
 	})
 	switch {
 	case errors.Is(err, domain.ErrEmailTaken):
@@ -109,17 +111,11 @@ func (s *Service) Signup(ctx context.Context, in SignupInput) error {
 		// password and send a fresh link, so a lost email cannot strand the address
 		// and an earlier squatter's password does not survive.
 		if s.cfg.OpenSignup {
-			if tok := s.refreshPendingSignup(ctx, email, hash, now); tok != "" {
-				s.sendVerification(ctx, email, tok)
-			}
+			s.refreshPendingSignup(ctx, email, hash, now)
 		}
 		return nil
 	case err != nil:
 		return err
-	}
-
-	if verifyToken != "" {
-		s.sendVerification(ctx, email, verifyToken)
 	}
 	return nil
 }
@@ -127,22 +123,22 @@ func (s *Service) Signup(ctx context.Context, in SignupInput) error {
 var errAlreadyVerified = errors.New("account is already verified")
 
 // refreshPendingSignup handles a repeat signup for an unverified address: it
-// replaces the pending password hash and issues a new verification token. It
-// returns the token to email, or "" when there is nothing to do. Failures are
-// logged, never returned: the signup response must not depend on them.
-func (s *Service) refreshPendingSignup(ctx context.Context, email domain.Email, hash string, now time.Time) string {
+// replaces the pending password hash and issues a new verification token, and
+// queues the email in the same transaction. Failures are logged, never returned:
+// the signup response must not depend on them.
+func (s *Service) refreshPendingSignup(ctx context.Context, email domain.Email, hash string, now time.Time) {
 	existing, err := s.repo.FindByEmail(ctx, email)
 	if err != nil {
 		s.log.WarnContext(ctx, "repeat signup: lookup failed", "error", err)
-		return ""
+		return
 	}
 	if existing.Verified() {
-		return "" // a real, verified account: a repeat signup changes nothing
+		return // a real, verified account: a repeat signup changes nothing
 	}
 	plain, tokenHash, err := token.New(domain.TokenPrefixEmail)
 	if err != nil {
 		s.log.WarnContext(ctx, "repeat signup: token generation failed", "error", err)
-		return ""
+		return
 	}
 	err = s.repo.InTx(ctx, func(tx domain.Repository) error {
 		if _, err := tx.Update(ctx, existing.ID, func(u *domain.User) ([]events.Event, error) {
@@ -155,16 +151,14 @@ func (s *Service) refreshPendingSignup(ctx context.Context, email domain.Email, 
 		}); err != nil {
 			return err
 		}
-		return tx.CreateEmailToken(ctx, existing.ID, domain.PurposeVerifyEmail, tokenHash, now.Add(s.cfg.VerifyEmailTTL), now)
+		if err := tx.CreateEmailToken(ctx, existing.ID, domain.PurposeVerifyEmail, tokenHash, now.Add(s.cfg.VerifyEmailTTL), now); err != nil {
+			return err
+		}
+		return tx.QueueMail(ctx, s.verificationMail(email, plain))
 	})
-	switch {
-	case errors.Is(err, errAlreadyVerified):
-		return ""
-	case err != nil:
+	if err != nil && !errors.Is(err, errAlreadyVerified) {
 		s.log.WarnContext(ctx, "repeat signup: refresh failed", "error", err)
-		return ""
 	}
-	return plain
 }
 
 // completePendingAccount finishes an account that open signup left unverified,

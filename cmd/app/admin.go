@@ -16,7 +16,8 @@ import (
 const adminUsage = `usage:
   app admin invite <email>              print a single-use signup invitation code
   app admin create-user <email>         create a verified account; password is read from stdin
-  app admin revoke-sessions <email>     sign the account out everywhere`
+  app admin revoke-sessions <email>     sign the account out everywhere
+  app admin delete-account <email>      erase the account (no password; the same as the owner deleting it)`
 
 // admin runs operator commands. Passwords come from stdin, never from arguments
 // (arguments are visible in process listings and shell history).
@@ -69,6 +70,12 @@ func admin(ctx context.Context, args []string, stdin io.Reader, stdout, stderr i
 			return err
 		}
 		_, err = fmt.Fprintf(stdout, "revoked all sessions of %s\n", email)
+		return err
+	case "delete-account":
+		if err := a.DeleteAccount(ctx, email); err != nil {
+			return err
+		}
+		_, err = fmt.Fprintf(stdout, "deleted the account of %s\n", email)
 		return err
 	default:
 		return errors.New(adminUsage)

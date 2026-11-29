@@ -15,6 +15,7 @@ import (
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/jobs"
+	"example.com/go-backend/internal/platform/mail"
 	"example.com/go-backend/internal/platform/password"
 	"example.com/go-backend/internal/platform/ratelimit"
 	"example.com/go-backend/internal/testutil"
@@ -58,27 +59,38 @@ func (c *countingHasher) DummyVerify(ctx context.Context, p string) {
 	c.Hasher.DummyVerify(ctx, p)
 }
 
-// mailbox is a fake Mailer: email is a third-party boundary.
+// message is an email the service queued.
+type message struct{ To, Subject, Text string }
+
+// mailbox reads the emails the service queued. They are real mail.send jobs in
+// river_job, written in the same transaction as the token they carry, so the
+// tests see exactly what a worker would deliver; nothing is faked.
 type mailbox struct {
-	mu   sync.Mutex
-	sent []service.Message
-	fail error
+	t    *testing.T
+	pool *pgxpool.Pool
 }
 
-func (m *mailbox) Send(_ context.Context, msg service.Message) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.fail != nil {
-		return m.fail
+func (m *mailbox) all() []message {
+	m.t.Helper()
+	rows, err := m.pool.Query(context.Background(), `
+		SELECT args->'message'->>'to', args->'message'->>'subject', args->'message'->>'text'
+		FROM river_job WHERE kind = 'mail.send' ORDER BY id`)
+	if err != nil {
+		m.t.Fatalf("read queued mail: %v", err)
 	}
-	m.sent = append(m.sent, msg)
-	return nil
-}
-
-func (m *mailbox) all() []service.Message {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return append([]service.Message(nil), m.sent...)
+	defer rows.Close()
+	var out []message
+	for rows.Next() {
+		var msg message
+		if err := rows.Scan(&msg.To, &msg.Subject, &msg.Text); err != nil {
+			m.t.Fatalf("read queued mail: %v", err)
+		}
+		out = append(out, msg)
+	}
+	if err := rows.Err(); err != nil {
+		m.t.Fatalf("read queued mail: %v", err)
+	}
+	return out
 }
 
 var tokenInText = regexp.MustCompile(`et_[A-Za-z0-9_-]{43}`)
@@ -113,18 +125,17 @@ func newEnv(t *testing.T, open bool) *env {
 	t.Helper()
 	pool := testutil.NewDB(t)
 	rec := &testutil.EventRecorder{}
-	repo := postgres.New(pool, rec)
+	jobClient := jobs.NewClient()
+	repo := postgres.New(pool, rec, mail.NewQueue(jobClient))
 	clk := clock.NewManual(start)
-	mail := &mailbox{}
 	hasher := &countingHasher{Hasher: password.NewHasher(fastParams(), 4)}
 	cfg := service.DefaultConfig()
 	cfg.OpenSignup = open
-	jobClient := jobs.NewClient()
 	if _, err := jobs.New(pool, jobClient, jobs.NewRegistry(), jobs.Config{Log: slog.New(slog.DiscardHandler)}); err != nil {
 		t.Fatal(err)
 	}
-	svc := service.NewService(repo, hasher, mail, ratelimit.NewPostgres(pool, clk), jobClient, clk, slog.New(slog.DiscardHandler), cfg)
-	return &env{pool: pool, svc: svc, repo: repo, rec: rec, clock: clk, mail: mail, hasher: hasher, jobs: jobClient}
+	svc := service.NewService(repo, hasher, ratelimit.NewPostgres(pool, clk), jobClient, clk, slog.New(slog.DiscardHandler), cfg)
+	return &env{pool: pool, svc: svc, repo: repo, rec: rec, clock: clk, mail: &mailbox{t: t, pool: pool}, hasher: hasher, jobs: jobClient}
 }
 
 // register creates a verified, ready-to-use account through the admin path.
@@ -190,5 +201,5 @@ func code(err error) string {
 func (e *env) serviceWith(mod func(*service.Config)) *service.Service {
 	cfg := service.DefaultConfig()
 	mod(&cfg)
-	return service.NewService(e.repo, e.hasher, e.mail, ratelimit.NewPostgres(e.pool, e.clock), e.jobs, e.clock, slog.New(slog.DiscardHandler), cfg)
+	return service.NewService(e.repo, e.hasher, ratelimit.NewPostgres(e.pool, e.clock), e.jobs, e.clock, slog.New(slog.DiscardHandler), cfg)
 }

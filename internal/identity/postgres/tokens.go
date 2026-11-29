@@ -103,3 +103,11 @@ func (r *Repository) LinkInviteUser(ctx context.Context, hash []byte, userID ids
 	}
 	return nil
 }
+
+// InvalidateEmailTokens uses up every outstanding email token of the user.
+func (r *Repository) InvalidateEmailTokens(ctx context.Context, userID ids.ID, now time.Time) error {
+	if err := r.queries().InvalidateUserEmailTokens(ctx, &now, userID); err != nil {
+		return fmt.Errorf("invalidate email tokens: %w", err)
+	}
+	return nil
+}

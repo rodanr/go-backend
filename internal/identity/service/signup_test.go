@@ -2,12 +2,13 @@ package service_test
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
 	"example.com/go-backend/internal/identity/domain"
 	"example.com/go-backend/internal/identity/service"
+	"example.com/go-backend/internal/platform/errs"
+	"example.com/go-backend/internal/testutil"
 )
 
 func TestInviteOnlySignupFlow(t *testing.T) {
@@ -107,13 +108,30 @@ func TestSignupValidatesInputBeforeAnythingElse(t *testing.T) {
 	}
 }
 
-func TestMailerOutageDoesNotFailSignup(t *testing.T) {
+// The account, its token and its email are one transaction: when the email cannot
+// be queued nothing is created, so a signup never leaves an account whose link
+// was never sent.
+func TestSignupAndItsVerificationEmailCommitTogether(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, true)
-	e.mail.fail = errors.New("smtp: connection refused")
+	ctx := context.Background()
+	testutil.OwnerExec(t, e.pool, `ALTER TABLE river_job RENAME TO river_job_gone`) // the queue is unavailable
 
-	if err := e.svc.Signup(context.Background(), service.SignupInput{Email: "eve@example.com", Password: goodPassword}); err != nil {
-		t.Fatalf("a mail outage must not fail signup: %v", err)
+	err := e.svc.Signup(ctx, service.SignupInput{Email: "eve@example.com", Password: goodPassword})
+
+	if err == nil {
+		t.Fatal("a signup whose email cannot be queued must fail, not half succeed")
+	}
+	testutil.OwnerExec(t, e.pool, `ALTER TABLE river_job_gone RENAME TO river_job`)
+	email, _ := domain.ParseEmail("eve@example.com")
+	if _, err := e.repo.FindByEmail(ctx, email); !errs.Is(err, errs.CodeNotFound) {
+		t.Fatalf("the account must not exist when its email was never queued: %v", err)
+	}
+	if err := e.svc.Signup(ctx, service.SignupInput{Email: "eve@example.com", Password: goodPassword}); err != nil {
+		t.Fatalf("retrying once the queue is back: %v", err)
+	}
+	if len(e.mail.all()) != 1 {
+		t.Fatalf("exactly one email after the retry: %+v", e.mail.all())
 	}
 }
 

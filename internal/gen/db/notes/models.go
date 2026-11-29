@@ -196,6 +196,8 @@ type User struct {
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 	Version         int64
+	// When the account was deleted. The row stays as an anonymous tombstone (no email, no password) so ids referenced elsewhere remain valid.
+	DeletedAt *time.Time
 }
 
 // Deduplication and processing state of received provider webhooks (no payloads).

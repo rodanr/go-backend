@@ -25,6 +25,10 @@ paths:
     $ref: paths/identity.yaml#/logout
   /v1/auth/logout-all:
     $ref: paths/identity.yaml#/logoutAll
+  /v1/auth/sessions:
+    $ref: paths/identity.yaml#/sessions
+  /v1/auth/sessions/{id}:
+    $ref: paths/identity.yaml#/session
   /v1/auth/password:
     $ref: paths/identity.yaml#/changePassword
   /v1/auth/password-reset:
@@ -35,6 +39,8 @@ paths:
     $ref: paths/identity.yaml#/verifyEmail
   /v1/me:
     $ref: paths/identity.yaml#/me
+  /v1/me/delete:
+    $ref: paths/identity.yaml#/deleteAccount
   /v1/notes:
     $ref: paths/notes.yaml#/collection
   /v1/notes/{id}:

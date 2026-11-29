@@ -42,6 +42,19 @@ func (q *Queries) CreateNote(ctx context.Context, arg CreateNoteParams) error {
 	return err
 }
 
+const deleteNotesOfOwner = `-- name: DeleteNotesOfOwner :execrows
+DELETE FROM notes WHERE id IN (SELECT n.id FROM notes n WHERE n.owner_id = $1 LIMIT $2)
+`
+
+// Erasing a user's data: a batch of their notes. Called until nothing is left.
+func (q *Queries) DeleteNotesOfOwner(ctx context.Context, ownerID uuid.UUID, batch int32) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteNotesOfOwner, ownerID, batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getNote = `-- name: GetNote :one
 SELECT id, owner_id, title, body, archived_at, created_at, updated_at, version FROM notes WHERE id = $1 AND owner_id = $2
 `

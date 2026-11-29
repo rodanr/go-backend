@@ -40,4 +40,4 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-      - run: make fuzz FUZZTIME=90s
+      - run: make fuzz FUZZTIME=90s FUZZ_CPUS=4

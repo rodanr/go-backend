@@ -124,7 +124,7 @@ test-unit: ## Fast loop, no Docker: architecture rules + all non-database tests
 test: ## Full suite with real Postgres (needs Docker); skipped DB tests fail
 	REQUIRE_DOCKER=1 $(GO) test -race -shuffle=on -count=1 ./...
 
-fuzz: ## Fuzz the parsers of untrusted input for a short time (FUZZTIME=20s per target)
+fuzz: ## Fuzz the parsers of untrusted input, gently (FUZZTIME=10s per target, FUZZ_CPUS=2)
 	@scripts/fuzz.sh
 
 vuln: ## Scan dependencies for known vulnerabilities

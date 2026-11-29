@@ -96,6 +96,15 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 						"call the constructor (domain.New<Entity>), or load from storage in postgres/mapping.go; add a constructor if none fits")
 					return true
 				}
+				// &entity.Field hands out a pointer through which the field can be changed
+				// without its rules: as good as an assignment.
+				if u, ok := n.(*ast.UnaryExpr); ok && u.Op == token.AND {
+					if sel := assignedSelector(u.X); sel != nil && writesProtectedField(p.TypesInfo, sel, protected) {
+						report(u.Pos(),
+							"do not take the address of an entity field outside the domain package: a pointer lets the field be changed without its rules",
+							"change the entity through its methods; add a method if none fits")
+					}
+				}
 				var targets []ast.Expr
 				switch st := n.(type) {
 				case *ast.AssignStmt:

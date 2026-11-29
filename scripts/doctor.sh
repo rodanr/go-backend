@@ -21,7 +21,7 @@ if docker info >/dev/null 2>&1; then pass "docker"; else fail "docker" "start Do
 if docker compose version >/dev/null 2>&1; then pass "docker compose v2"; else fail "docker compose" "install the Compose v2 plugin"; fi
 if command -v git >/dev/null; then pass "git"; else fail "git" "install git"; fi
 if command -v jq >/dev/null; then pass "jq (used by Claude Code hooks)"; else fail "jq" "install jq: brew install jq"; fi
-if command -v node >/dev/null; then pass "node (OpenAPI tooling via npx)"; else fail "node" "install Node.js >= 20"; fi
+if command -v node >/dev/null; then pass "node (OpenAPI and migration tooling, installed from tools/npm)"; else fail "node" "install Node.js >= 20"; fi
 
 for tool in golangci-lint lefthook; do
   if [ -x "bin/$tool" ]; then pass "bin/$tool"; else fail "bin/$tool" "run: make setup"; fi

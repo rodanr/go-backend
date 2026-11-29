@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
         env:
           POSTGRES_PASSWORD: postgres
           # Durability is irrelevant for throwaway test data.
@@ -106,8 +106,11 @@ jobs:
             echo "Base has no API spec yet; nothing to compare."; exit 0
           fi
           git worktree add /tmp/base "$BASE_SHA" >/dev/null
-          (cd /tmp/base && npx --yes @redocly/cli@2.80.0 bundle api/openapi.yaml -o /tmp/base-bundled.yaml >/dev/null)
-          npx --yes @redocly/cli@2.80.0 bundle api/openapi.yaml -o /tmp/head-bundled.yaml >/dev/null
+          # The bundler is the locked one from this checkout (tools/npm), also for the base spec.
+          npm ci --ignore-scripts --no-audit --no-fund --prefix tools/npm
+          REDOCLY="$PWD/tools/npm/node_modules/.bin/redocly"
+          (cd /tmp/base && "$REDOCLY" bundle api/openapi.yaml -o /tmp/base-bundled.yaml >/dev/null)
+          "$REDOCLY" bundle api/openapi.yaml -o /tmp/head-bundled.yaml >/dev/null
           if go tool -modfile=tools.mod oasdiff breaking /tmp/base-bundled.yaml /tmp/head-bundled.yaml --fail-on ERR; then
             echo "No breaking API changes."
           elif [ "$BREAKING_OK" = "true" ]; then
@@ -209,7 +212,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:18-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
         env:
           POSTGRES_PASSWORD: postgres
         ports: ["5432:5432"]

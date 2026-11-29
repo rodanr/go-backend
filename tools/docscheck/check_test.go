@@ -93,6 +93,10 @@ func TestBadCases(t *testing.T) {
 			files: map[string]string{"Makefile": makefile, ".claude/rules/r.md": "---\npaths:\n  - \"internal/*/domain/**\"\n---\n"},
 			want:  ".claude/rules/r.md:3: paths glob internal/*/domain/** matches no file",
 		},
+		"claim names a test that does not exist": {
+			files: map[string]string{"Makefile": makefile, "docs/a.md": "# A\n\nThe log cannot be erased [tests: TestGone].\n", "x/x_test.go": "package x\n\nfunc TestSomethingElse(t *testing.T) {}\n"},
+			want:  "docs/a.md:3: test TestGone named in a [tests: ...] marker does not exist",
+		},
 		"adr missing from index": {
 			files: map[string]string{"Makefile": makefile, "docs/decisions/0003-z.md": "# Z\n", "docs/decisions/README.md": "none\n"},
 			want:  "docs/decisions/README.md:1: ADR 0003-z.md is not listed",
@@ -109,6 +113,19 @@ func TestBadCases(t *testing.T) {
 				t.Fatalf("every problem needs a fix hint, got:\n%s", got)
 			}
 		})
+	}
+}
+
+func TestClaimsWithExistingTestsPass(t *testing.T) {
+	t.Parallel()
+	got := problems(t, map[string]string{
+		"Makefile":                 makefile,
+		"docs/a.md":                "# A\n\nOne [tests: TestReal, FuzzParser]. Another [test: TestOther].\n\n```\n[tests: TestInsideAFence]\n```\n",
+		"x/x_test.go":              "package x\n\nfunc TestReal(t *testing.T) {}\nfunc FuzzParser(f *testing.F) {}\nfunc TestOther(t *testing.T) {}\n",
+		"docs/decisions/README.md": "none\n",
+	})
+	if got != "" {
+		t.Fatalf("want no problems, got:\n%s", got)
 	}
 }
 

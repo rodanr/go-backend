@@ -70,6 +70,8 @@ linters:
           msg: write problem responses through httpx.Responder
         - pattern: ^fmt\.(Print|Printf|Println)$
           msg: log with log/slog; write to an explicit io.Writer
+        - pattern: ^time\.Sleep$
+          msg: do not wait by guessing; wait for a condition (testutil.Eventually, a channel, a context) so nothing depends on scheduling
         - pattern: ^time\.Now$
           msg: read time from a clock.Clock (entities take time.Time as a parameter; services read the injected clock)
     gosec:

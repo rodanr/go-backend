@@ -32,6 +32,10 @@ var (
 	makeRe   = regexp.MustCompile(`^([a-zA-Z0-9_-]+):`)
 	adrRe    = regexp.MustCompile(`^\d{4}-.*\.md$`)
 	lineNoRe = regexp.MustCompile(`(:\d+)+$`)
+	// claimRe finds the marker that ties a sentence in the docs to the tests that
+	// prove it: [tests: TestA, FuzzB].
+	claimRe  = regexp.MustCompile(`\[tests?:\s*([^\]]+)\]`)
+	testFnRe = regexp.MustCompile(`(?m)^func ((?:Test|Fuzz|Benchmark)\w*)\(`)
 )
 
 // repoPrefixes are the folders whose paths we verify when a doc mentions them.
@@ -73,6 +77,11 @@ func Run(root string) ([]Problem, error) {
 		return nil, err
 	}
 	out = append(out, stale...)
+	claims, err := claimTests(root, files)
+	if err != nil {
+		return nil, err
+	}
+	out = append(out, claims...)
 
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].File != out[j].File {
@@ -469,4 +478,87 @@ func staleWording(root string) ([]Problem, error) {
 		return nil
 	})
 	return out, err
+}
+
+// claimTests checks that every test named in a [tests: ...] marker exists. A
+// documented guarantee ("the audit log cannot be deleted from") is only as good
+// as the test behind it; the marker makes the link checkable, so renaming or
+// deleting the test breaks the docs check instead of silently leaving a claim
+// nothing verifies.
+func claimTests(root string, files []string) ([]Problem, error) {
+	var marked []string
+	for _, rel := range files {
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) //nolint:gosec // rel comes from walking root
+		if err != nil {
+			return nil, err
+		}
+		if claimRe.Match(b) {
+			marked = append(marked, rel)
+		}
+	}
+	if len(marked) == 0 {
+		return nil, nil
+	}
+	known, err := testFunctions(root)
+	if err != nil {
+		return nil, err
+	}
+	var out []Problem
+	for _, rel := range marked {
+		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))) //nolint:gosec // rel comes from walking root
+		if err != nil {
+			return nil, err
+		}
+		inFence := false
+		for i, text := range strings.Split(string(b), "\n") {
+			if t := strings.TrimSpace(text); strings.HasPrefix(t, "```") || strings.HasPrefix(t, "~~~") {
+				inFence = !inFence
+				continue
+			}
+			if inFence {
+				continue
+			}
+			for _, m := range claimRe.FindAllStringSubmatch(text, -1) {
+				for _, name := range strings.FieldsFunc(m[1], func(r rune) bool { return r == ',' || r == ' ' }) {
+					if !known[name] {
+						out = append(out, Problem{
+							File: rel, Line: i + 1, Msg: "test " + name + " named in a [tests: ...] marker does not exist",
+							Fix: "name an existing test, or write the test the claim needs; a guarantee in the docs must have one",
+						})
+					}
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// testFunctions returns the names of every Test, Fuzz and Benchmark function in
+// the repository's _test.go files.
+func testFunctions(root string) (map[string]bool, error) {
+	known := map[string]bool{}
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", "node_modules", "bin":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(p, "_test.go") {
+			return nil
+		}
+		b, err := os.ReadFile(p) //nolint:gosec // found by walking root
+		if err != nil {
+			return err
+		}
+		for _, m := range testFnRe.FindAllStringSubmatch(string(b), -1) {
+			known[m[1]] = true
+		}
+		return nil
+	})
+	return known, err
 }

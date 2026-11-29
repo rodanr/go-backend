@@ -33,6 +33,7 @@ for _ in $(seq 1 60); do
 done
 
 PORT="$(docker port "$NAME" 5432/tcp | head -n1 | sed 's/.*://')"
+export APP_ENV=development
 export MIGRATE_DATABASE_URL="postgres://app_owner:app_owner@127.0.0.1:$PORT/app?sslmode=disable"
 export DATABASE_URL="postgres://app:app@127.0.0.1:$PORT/app?sslmode=disable"
 export SQLC_DATABASE_URL="$MIGRATE_DATABASE_URL"
@@ -51,7 +52,8 @@ echo "==> sqlc vet"
 go tool -modfile=tools.mod sqlc vet
 
 echo "==> squawk (migration safety)"
-npx --yes squawk-cli@2.73.0 --config .squawk.toml db/migrations/*.sql
+npm ci --ignore-scripts --no-audit --no-fund --prefix tools/npm >/dev/null
+tools/npm/node_modules/.bin/squawk --config .squawk.toml db/migrations/*.sql
 
 echo "==> schema snapshot"
 dump="$(docker exec "$NAME" pg_dump -U postgres -d app --schema-only --no-owner --no-privileges \

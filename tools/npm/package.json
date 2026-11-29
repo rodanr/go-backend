@@ -1,0 +1,9 @@
+{
+  "name": "node-tooling",
+  "private": true,
+  "description": "Pins the Node-based tools (OpenAPI bundler/linter, migration linter) and their dependencies in package-lock.json; installed with npm ci --ignore-scripts.",
+  "devDependencies": {
+    "@redocly/cli": "2.80.0",
+    "squawk-cli": "2.73.0"
+  }
+}

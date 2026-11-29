@@ -95,7 +95,94 @@ func CheckNoRepositoryFakes(root string) ([]Violation, error) {
 			return nil, err
 		}
 	}
-	return out, nil
+	embedded, err := embeddedRepositoryFakes(internal)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, embedded...), nil
+}
+
+// embeddedRepositoryFakes finds structs that embed a feature's domain.Repository
+// interface. A fake that embeds it and overrides only what a test needs has too
+// few methods of its own for the method-set check above, yet it is still a fake.
+func embeddedRepositoryFakes(internal string) ([]Violation, error) {
+	var out []Violation
+	err := filepath.WalkDir(internal, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() {
+			return nil
+		}
+		rel, _ := filepath.Rel(internal, path)
+		if first, _, _ := strings.Cut(filepath.ToSlash(rel), "/"); first == "gen" {
+			return filepath.SkipDir
+		}
+		names, err := repositoryEmbedders(path)
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			out = append(out, Violation{
+				Package: filepath.ToSlash(rel),
+				Import:  "type " + name,
+				Rule:    "no hand-written fake of a feature's domain.Repository (embedding the interface is still a fake)",
+				Fix:     "test against the real repository: <m>/postgres.New(testutil.NewDB(t), ...). Only third-party boundaries (outbox, mail) get fakes",
+			})
+		}
+		return nil
+	})
+	return out, err
+}
+
+// repositoryEmbedders returns the struct types in the Go files directly in dir
+// that embed domain.Repository (by that import name; an aliased import is not seen).
+func repositoryEmbedders(dir string) ([]string, error) {
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, file := range files {
+		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		for _, decl := range f.Decls {
+			gd, ok := decl.(*ast.GenDecl)
+			if !ok {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				ts, ok := spec.(*ast.TypeSpec)
+				if !ok {
+					continue
+				}
+				st, ok := ts.Type.(*ast.StructType)
+				if !ok {
+					continue
+				}
+				for _, field := range st.Fields.List {
+					if len(field.Names) == 0 && isDomainRepository(field.Type) {
+						names = append(names, ts.Name.Name)
+					}
+				}
+			}
+		}
+	}
+	return names, nil
+}
+
+func isDomainRepository(e ast.Expr) bool {
+	if star, ok := e.(*ast.StarExpr); ok {
+		e = star.X
+	}
+	sel, ok := e.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Repository" {
+		return false
+	}
+	x, ok := sel.X.(*ast.Ident)
+	return ok && x.Name == "domain"
 }
 
 // repositoryMethods returns the method names of `type Repository interface` in file.

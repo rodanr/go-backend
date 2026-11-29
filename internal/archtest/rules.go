@@ -208,9 +208,20 @@ func checkImport(modulePath, pkg string, from loc, imp string, inTest bool) []Vi
 	return rules
 }
 
+// domainBannedStdlib are standard-library packages whose whole purpose is I/O or
+// escaping the type system; the pure domain has no use for them.
+var domainBannedStdlib = []string{"os", "os/exec", "os/signal", "database/sql", "database/sql/driver", "net", "syscall", "unsafe", "plugin", "io/ioutil"}
+
 func stdlibRules(pkg string, from loc, imp string) []Violation {
 	if from.kind != kindFeature {
 		return nil
+	}
+	if from.sub == "domain" && slices.Contains(domainBannedStdlib, imp) {
+		return []Violation{{
+			Package: pkg, Import: imp,
+			Rule: "a feature's domain package is pure: it must not import " + imp + " (files, processes, sockets, SQL and unsafe memory are I/O)",
+			Fix:  "do I/O in <m>/postgres, <m>/httpapi or an integration and pass plain values into the domain",
+		}}
 	}
 	if (from.sub == "domain" || from.sub == "service" || from.sub == "worker") && (imp == "net/http" || strings.HasPrefix(imp, "net/http/")) {
 		return []Violation{{

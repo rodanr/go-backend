@@ -7,8 +7,11 @@ BIN     := $(CURDIR)/bin
 TOOL    := $(GO) tool -modfile=tools.mod
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 
-# Node-based OpenAPI tooling runs through npx at a pinned version.
-REDOCLY_VERSION := 2.80.0
+# Node tools (the OpenAPI bundler/linter Redocly, the migration linter squawk) are
+# installed from tools/npm/package-lock.json with npm ci --ignore-scripts, so their
+# versions and integrity hashes are pinned like the Go tools.
+NPM_BIN := $(CURDIR)/tools/npm/node_modules/.bin
+REDOCLY := $(NPM_BIN)/redocly
 # sqlc reads this only for `sqlc vet`; `sqlc generate` is static.
 export SQLC_DATABASE_URL ?= postgres://app_owner:app_owner@localhost:5432/app?sslmode=disable
 
@@ -72,14 +75,18 @@ image: ## Build the container image
 
 ##@ Code generation
 .PHONY: gen gen-check
-gen: ## Regenerate code from api/*.yaml and feature SQL (never edit internal/gen by hand)
-	npx --yes @redocly/cli@$(REDOCLY_VERSION) bundle api/openapi.yaml --config api/redocly.yaml -o api/bundled.yaml
+$(REDOCLY): tools/npm/package.json tools/npm/package-lock.json
+	npm ci --ignore-scripts --no-audit --no-fund --prefix tools/npm
+	@touch $@
+
+gen: $(REDOCLY) ## Regenerate code from api/*.yaml and feature SQL (never edit internal/gen by hand)
+	$(REDOCLY) bundle api/openapi.yaml --config api/redocly.yaml -o api/bundled.yaml
 	$(TOOL) oapi-codegen -config api/codegen/server.yaml api/bundled.yaml
 	$(TOOL) oapi-codegen -config api/codegen/client.yaml api/bundled.yaml
 	$(TOOL) sqlc generate
 
-gen-check: ## Fail if the OpenAPI spec is invalid or generated code is stale
-	npx --yes @redocly/cli@$(REDOCLY_VERSION) lint api/openapi.yaml --config api/redocly.yaml
+gen-check: $(REDOCLY) ## Fail if the OpenAPI spec is invalid or generated code is stale
+	$(REDOCLY) lint api/openapi.yaml --config api/redocly.yaml
 	$(MAKE) gen
 	@git diff --exit-code --stat -- internal/gen || (echo "Generated code is stale: run 'make gen' and commit the result."; exit 1)
 	@test -z "$$(git ls-files --others --exclude-standard internal/gen)" || (echo "Untracked generated files: run 'make gen' and commit."; exit 1)
@@ -97,7 +104,7 @@ migration: ## Create a migration: make migration name=add_notes
 	@scripts/new-migration.sh $(name)
 
 ##@ Quality
-.PHONY: fmt fmt-check vet lint test-unit test vuln tidy-check docs-check check
+.PHONY: fmt fmt-check vet lint test-unit test fuzz vuln tidy-check docs-check check
 fmt: $(BIN)/golangci-lint ## Format code
 	$(BIN)/golangci-lint fmt ./...
 
@@ -115,7 +122,10 @@ test-unit: ## Fast loop, no Docker: architecture rules + all non-database tests
 	$(GO) test -short -count=1 ./...
 
 test: ## Full suite with real Postgres (needs Docker); skipped DB tests fail
-	REQUIRE_DOCKER=1 $(GO) test -race -count=1 ./...
+	REQUIRE_DOCKER=1 $(GO) test -race -shuffle=on -count=1 ./...
+
+fuzz: ## Fuzz the parsers of untrusted input for a short time (FUZZTIME=20s per target)
+	@scripts/fuzz.sh
 
 vuln: ## Scan dependencies for known vulnerabilities
 	$(TOOL) govulncheck ./...

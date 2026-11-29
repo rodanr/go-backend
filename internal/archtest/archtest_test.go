@@ -32,6 +32,10 @@ func TestRulesOnSyntheticPackages(t *testing.T) {
 		{"domain must not import clock", archtest.Package{ImportPath: in("notes/domain"), Imports: []string{in("platform/clock")}}, "domain package may import only"},
 		{"domain must not import jobs", archtest.Package{ImportPath: in("identity/domain"), Imports: []string{in("platform/jobs")}}, "domain package may import only"},
 		{"domain must not import its service", archtest.Package{ImportPath: in("notes/domain"), Imports: []string{in("notes/service")}}, "domain package may import only"},
+		{"domain must not import os", archtest.Package{ImportPath: in("notes/domain"), Imports: []string{"os"}}, "pure"},
+		{"domain must not import database/sql", archtest.Package{ImportPath: in("notes/domain"), Imports: []string{"database/sql"}}, "pure"},
+		{"domain must not import net", archtest.Package{ImportPath: in("notes/domain"), Imports: []string{"net"}}, "pure"},
+		{"domain may import net/mail, time, strings and log/slog", archtest.Package{ImportPath: in("notes/domain"), Imports: []string{"net/mail", "time", "strings", "log/slog", "unicode/utf8"}}, ""},
 		{"domain must not import net/http", archtest.Package{ImportPath: in("notes/domain"), Imports: []string{"net/http"}}, "net/http"},
 		{"domain must not import a third-party library", archtest.Package{ImportPath: in("notes/domain"), Imports: []string{"github.com/jackc/pgx/v5"}}, "domain package may import only"},
 		{"domain tests may import anything", archtest.Package{ImportPath: in("notes/domain"), TestImports: []string{in("platform/clock"), in("testutil")}}, ""},
@@ -200,6 +204,9 @@ func TestRepositoryFakesAreRejected(t *testing.T) {
 	write(t, root, "internal/projects/service/memrepo.go", "package service\n\ntype memRepo struct{}\n\nfunc (memRepo) Get(string) (string, error) { return \"\", nil }\nfunc (memRepo) Save(string) error { return nil }\n")
 	write(t, root, "internal/projects/service/outbox_test.go", "package app_test\n\ntype recorder struct{}\n\nfunc (recorder) Publish() error { return nil }\n")
 
+	// Embedding the interface and overriding one method is a fake too.
+	write(t, root, "internal/projects/service/embedding_test.go", "package app_test\n\nimport \"example.com/x/internal/projects/domain\"\n\ntype partialRepo struct{ domain.Repository }\n\nfunc (partialRepo) Get(string) (string, error) { return \"\", nil }\n")
+
 	got, err := archtest.CheckNoRepositoryFakes(root)
 	if err != nil {
 		t.Fatal(err)
@@ -211,8 +218,8 @@ func TestRepositoryFakesAreRejected(t *testing.T) {
 			t.Fatalf("violation without a fix: %+v", v)
 		}
 	}
-	if len(got) != 2 || !names["type fakeRepo"] || !names["type memRepo"] {
-		t.Fatalf("want the fakeRepo and memRepo violations (the real repository, the Service and the outbox recorder are fine), got %v", got)
+	if len(got) != 3 || !names["type fakeRepo"] || !names["type memRepo"] || !names["type partialRepo"] {
+		t.Fatalf("want the fakeRepo, memRepo and partialRepo violations (the real repository, the Service and the outbox recorder are fine), got %v", got)
 	}
 }
 
@@ -276,6 +283,8 @@ func TestEntityCannotBeBuiltOrOverwrittenOutsideItsPackage(t *testing.T) {
 	write(t, root, "internal/projects/service/bypass_test.go", "package service\n\nimport \"example.com/x/internal/projects/domain\"\n\nfunc fixture() *domain.Project { return &domain.Project{ID: \"t\"} }\n")
 	// httpapi may not build one either.
 	write(t, root, "internal/projects/httpapi/handler.go", "package httpapi\n\nimport \"example.com/x/internal/projects/domain\"\n\nfunc h() domain.Project { return domain.Project{ID: \"h\"} }\n")
+	// Rejected: a pointer to a field is a way to change it without its rules.
+	write(t, root, "internal/projects/service/pointer.go", "package service\n\nimport \"example.com/x/internal/projects/domain\"\n\nfunc (s *Service) Alias(p *domain.Project) *int { return &p.Version }\n")
 
 	got, err := archtest.CheckEntityFieldWrites(root)
 	if err != nil {
@@ -288,8 +297,23 @@ func TestEntityCannotBeBuiltOrOverwrittenOutsideItsPackage(t *testing.T) {
 			t.Fatalf("violation without a fix: %+v", v)
 		}
 	}
-	if len(got) != 3 || byFile["projects/service/bypass.go"] != 2 || byFile["projects/httpapi/handler.go"] != 1 {
+	if len(got) != 4 || byFile["projects/service/bypass.go"] != 2 || byFile["projects/httpapi/handler.go"] != 1 || byFile["projects/service/pointer.go"] != 1 {
 		t.Fatalf("want the literal and the overwrite in service/bypass.go and the literal in httpapi rejected (NewProject, ok.go and tests are fine), got %v", got)
+	}
+}
+
+func TestAFuzzTargetNobodyRunsIsReported(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "scripts/fuzz.sh", "targets=(\"./internal/a FuzzListed\")\n")
+	write(t, root, "internal/a/a_test.go", "package a\n\nfunc FuzzListed(f *testing.F) {}\nfunc FuzzForgotten(f *testing.F) {}\n")
+
+	got, err := archtest.CheckFuzzTargetsAreScripted(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Import != "func FuzzForgotten" || got[0].Fix == "" {
+		t.Fatalf("want only FuzzForgotten reported, got %v", got)
 	}
 }
 
@@ -359,6 +383,11 @@ func TestRepository(t *testing.T) {
 		t.Fatal(err)
 	}
 	violations = append(violations, portFakes...)
+	fuzz, err := archtest.CheckFuzzTargetsAreScripted(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	violations = append(violations, fuzz...)
 
 	for _, v := range violations {
 		t.Error("\n" + v.String())

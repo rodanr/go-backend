@@ -3,9 +3,11 @@
 Go through this before the first real deploy of a project.
 
 **Configuration and secrets**
-- [ ] `APP_ENV=production`; all secrets come from the platform's secret store (`*_FILE` or env), none in the image or repo
-- [ ] `DATABASE_URL` uses TLS; two distinct roles (`app` runtime, `app_owner` migrations)
-- [ ] `TRUSTED_PROXY_HEADER` set only if a proxy overwrites that header; otherwise empty
+- [ ] `APP_ENV=production` is set explicitly (startup fails without it); all secrets come from the platform's secret store (`*_FILE` or env), none in the image or repo
+- [ ] Every database URL says `sslmode=require` or stricter (startup refuses anything else); two distinct roles (`app` runtime, `app_owner` migrations); `app` has a `CONNECTION LIMIT`
+- [ ] `TRUSTED_PROXY_HEADER` and `TRUSTED_PROXY_HOPS` set only if your proxies overwrite/append to that header and the app port is reachable only through them; otherwise empty
+- [ ] `API_RATE_LIMIT` and `AUTH_RATE_LIMIT` sized for your real clients (including NAT); `PUBLIC_URL` set so emails contain links
+- [ ] SMTP configured for every process that runs workers (startup refuses otherwise); delivery tested
 
 **Database**
 - [ ] Role timeouts applied (`ALTER ROLE app SET …`, see deploy.md); `DB_MAX_CONNS` sized per process and the connection budget under half of `max_connections`; API and worker roles run as separate processes
@@ -14,7 +16,8 @@ Go through this before the first real deploy of a project.
 
 **Runtime**
 - [ ] `/livez` and `/readyz` wired to the platform; termination grace period above `SHUTDOWN_GRACE`
-- [ ] Logs ship somewhere searchable; alert on 5xx rate and readiness failures
+- [ ] Logs ship somewhere searchable; alert on 5xx rate, readiness failures, and `job failed` lines with `will_retry=false` (a mail or event that will not be delivered); clocks synchronised (NTP)
+- [ ] Metrics and tracing: not in the binary (recipes in [extending.md](extending.md)); decide before launch whether the logs are enough
 - [ ] Image pinned by digest; build runs `make check` in CI; Renovate (or equivalent) enabled
 - [ ] TLS at the edge; request size and timeout limits reviewed for the project's endpoints
 

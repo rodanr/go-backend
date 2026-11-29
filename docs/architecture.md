@@ -178,9 +178,9 @@ Entities and services return `*errs.Error`, which carries a kind, a stable code,
 
 `APP_ROLE=all|api|worker` chooses what a process runs.
 
-- **Readiness** (`/readyz`) checks the database and that migrations are current. It reports not ready as soon as the process receives SIGTERM.
+- **Readiness** (`/readyz`) checks the database and that every migration the binary embeds is applied, not only that the highest number matches [tests: TestMigrationsAreNotCurrentWhenAVersionInTheMiddleIsMissing]. It reports not ready as soon as the process receives SIGTERM.
 - **Liveness** (`/livez`) never touches dependencies.
-- **Shutdown order:** report not ready, wait for the drain delay, stop HTTP, stop workers, close the database pool.
+- **Shutdown order:** report not ready, wait for the drain delay (skipped when a service failed), stop HTTP, stop workers, close the database pool. Each service gets an equal share of what is left of `SHUTDOWN_GRACE`, so one that does not stop cannot take the others' time; jobs still running at their deadline are cancelled and retried by the next process. A worker-only process (`APP_ROLE=worker`) still serves `/livez` and `/readyz` on `HTTP_ADDR`, so every role can be probed. [tests: TestEachServiceGetsItsOwnSliceOfTheGracePeriod, TestFailureDoesNotWaitForTheGracePeriodOrTheDrainDelay, TestWorkerRoleServesOnlyTheProbes]
 
 ## What exists today
 

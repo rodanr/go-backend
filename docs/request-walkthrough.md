@@ -7,7 +7,7 @@ This walks one real request through the code, so you can see which file is which
 | 1 | The contract says what is accepted and returned. | `api/paths/notes.yaml`, `api/schemas/note.yaml` |
 | 2 | Middleware: request id, access log, recovery, rate limit, bearer-token authentication, request validation against the spec. | `internal/platform/httpx`, `internal/bootstrap/app.go` |
 | 3 | The generated strict server decodes the JSON and calls the handler. | `internal/gen/api` (generated, never edit) |
-| 4 | The **handler** (`httpapi`) reads the caller from the context, parses `If-Match`, turns the request into `notes.UpdateInput` and calls the service. Mapping only. | `internal/notes/httpapi/notes.go` (`UpdateNote`) |
+| 4 | The **handler** (`httpapi`) reads the caller from the context, parses `If-Match` (a missing one is refused with 428), turns the request into `notes.UpdateInput` and calls the service. Mapping only. | `internal/notes/httpapi/notes.go` (`UpdateNote`) |
 | 5 | The **use case** reads the clock, then asks the repository to `Update` the note with a small pure function. | `internal/notes/service/update.go` |
 | 6 | The **entity** decides: only the owner may edit (a stranger gets "not found"), the version must match, archived notes are read-only, the title must be valid. | `internal/notes/domain/note.go` (`Edit`) |
 | 7 | The **repository** (`postgres`) opens a transaction, locks the row (`FOR NO KEY UPDATE`), loads the entity, runs the function from step 5, saves, publishes the events it returned and commits. | `internal/notes/postgres/repository.go` (`Update`), `notes.sql` |

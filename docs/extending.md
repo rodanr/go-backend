@@ -28,7 +28,8 @@ If the thing you need has no recipe, add one here as part of the change.
 | Metrics | Prometheus handler or OTel metrics | Recipe below |
 | Front end API client | The spec published with each release; the front end repo generates its own typed client | Recipe below; nothing front end specific lands in this repo |
 | Release / deploy workflow | `.github/workflows/release.yml` building and pushing the image with provenance | Recipe below |
-| Scheduled security scan | Weekly workflow: govulncheck, image scan | |
+| Scheduled security scan | `.github/workflows/scheduled.yml` (built): weekly govulncheck, secret scan and fuzzing | Add an image scan and SBOM/provenance when you publish images (release recipe) |
+| Account deletion / erasure | A `DELETE /v1/me` use case in `identity`, an event for the other features to react to | Recipe below; decide the policy before storing real users' data |
 | Schema docs | tbls generating `docs/schema/` | |
 | Claude GitHub workflows | `anthropics/claude-code-action` for PR review | Needs a paid API key, so not included |
 
@@ -171,11 +172,21 @@ The template follows the OAuth 2.0 Security BCP: refresh tokens are single use, 
 4. The trade-off: inside the window a thief holding the same token also gets a valid pair, and the earlier pair stays valid until its own expiry. Log every grace-window use (session id only) so it is visible, and record an ADR that amends the single-use rule.
 5. Test: a retry inside the window succeeds and the new pair works; a replay after the window revokes the session; expired and revoked sessions stay invalid; two concurrent retries do not create two live chains.
 
+### Account deletion
+
+The template has no way to delete an account, on purpose, because the right behaviour is a policy decision: what must go, what must stay (audit, invoices), and how fast. `notes.owner_id` is a plain foreign key (no cascade) so deleting a user fails loudly until each feature has dealt with its rows. A recipe that keeps features independent:
+
+1. In `identity`, add `DeleteAccount(ctx, userID, in DeleteAccountInput)`: re-verify the password, revoke every session, then in one `Repository.Update`/transaction mark the user deleted (or delete the row) and return a new public event `identity.account_deleted` (id only, in `identity/events`).
+2. Every feature that stores user data subscribes to that event in its `worker/` package and deletes or anonymises its rows (idempotently: the event is delivered at least once). The `notes` subscriber deletes the user's notes.
+3. Only after all subscribers ran can the `users` row go: either delete it from a final subscriber step, or keep the row with the email replaced by a tombstone (`deleted-<id>@invalid`) so audit rows keep their user id.
+4. The audit log keeps ids only (no personal data), so it can be kept for its retention period; decide whether that is acceptable for your regulator and document it.
+5. Test the whole path with the real subscribers (`e2e_test.go`), including a user who still has notes.
+
 ### Front end API client (React, separate repo)
 
 This repo stays backend only. The contract is the OpenAPI spec; the front end repo generates its own typed client from it, so no front end code or tooling lands here.
 
-1. **Publish the spec with each release.** `api/bundled.yaml` is generated and not committed, so build it in the release workflow (see "Release workflow"): `npx --yes @redocly/cli@<version> bundle api/openapi.yaml --config api/redocly.yaml -o bundled.yaml`, then attach `bundled.yaml` to the GitHub release for the tag (`gh release upload` or `softprops/action-gh-release`, pinned like `ci.yml`). The `oasdiff` check already in `ci.yml` is what keeps a released spec from breaking clients; keep the `breaking-api` label and ADR rule.
+1. **Publish the spec with each release.** `api/bundled.yaml` is generated and not committed, so build it in the release workflow (see "Release workflow"): `npm ci --ignore-scripts --prefix tools/npm`, then `tools/npm/node_modules/.bin/redocly bundle api/openapi.yaml --config api/redocly.yaml -o bundled.yaml`, then attach `bundled.yaml` to the GitHub release for the tag (`gh release upload` or `softprops/action-gh-release`, pinned like `ci.yml`). The `oasdiff` check already in `ci.yml` is what keeps a released spec from breaking clients; keep the `breaking-api` label and ADR rule.
 2. **Get the spec in the front end repo.** While the repo is private the release asset needs a token: locally `gh release download v1.4.0 -R <owner>/<repo> -p bundled.yaml -D api/`, and in front end CI a fine-grained read-only token stored as a secret. To try unreleased API changes, point the generator at a sibling checkout (`../go-backend/api/bundled.yaml` after `make gen`).
 3. **Generate with Orval** (default: hooks for TanStack Query from one config). In the front end repo: `npm i -D -E orval` (exact version, because 8.x minors have changed behaviour, for example the Zod v4 default and the `$ref` allow-list; read the release notes before upgrading), an `orval.config.ts` whose `input` is the downloaded spec and whose `output` writes under `src/api/`, and an `"api:gen": "orval"` script.
 4. **Commit the generated output** for a small team so API changes show up in review, and never edit it by hand: change the spec here and regenerate. If you prefer not to commit it, run `api:gen` in `postinstall` and in CI.

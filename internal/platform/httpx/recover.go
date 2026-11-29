@@ -16,15 +16,16 @@ import (
 func Recover(log *slog.Logger, resp *Responder) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			defer recoverPanic(log, resp, w, r)
-			next.ServeHTTP(w, r)
+			rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+			defer recoverPanic(log, resp, rec, r)
+			next.ServeHTTP(rec, r)
 		})
 	}
 }
 
 // recoverPanic must be the deferred function itself: recover only works when
 // called directly by a deferred call.
-func recoverPanic(log *slog.Logger, resp *Responder, w http.ResponseWriter, r *http.Request) {
+func recoverPanic(log *slog.Logger, resp *Responder, w *statusRecorder, r *http.Request) {
 	rec := recover()
 	if rec == nil {
 		return
@@ -34,5 +35,10 @@ func recoverPanic(log *slog.Logger, resp *Responder, w http.ResponseWriter, r *h
 	}
 	log.ErrorContext(r.Context(), "panic in handler",
 		"panic", fmt.Sprint(rec), "stack", string(debug.Stack()))
+	if w.wrote {
+		// Status and part of the body are already on the wire: a second body would
+		// only corrupt it. The log above is the record.
+		return
+	}
 	resp.Error(w, r, errs.Wrap(errs.ErrInternal, errors.New("panic")))
 }

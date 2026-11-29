@@ -78,7 +78,7 @@ rules:
   - name: update-needs-where
     message: "UPDATE must have a WHERE clause"
     rule: |
-      query.sql.matches("(?is)^\\s*(--[^\\n]*\\n\\s*)*UPDATE\\b") && !query.sql.matches("(?is)\\bWHERE\\b")
+      query.sql.matches("(?is)\\bUPDATE\\s+[\\w.\"]+\\s+((AS\\s+)?\\w+\\s+)?SET\\b") && !query.sql.matches("(?is)\\bWHERE\\b")
   - name: delete-needs-where
     message: "DELETE must have a WHERE clause"
     rule: |
@@ -90,4 +90,4 @@ rules:
   - name: many-needs-limit
     message: ":many queries need a LIMIT (or a name ending in All) so a table scan cannot return unbounded rows"
     rule: |
-      query.cmd == "many" && !query.name.endsWith("All") && !query.sql.matches("(?is)\\bLIMIT\\b")
+      query.cmd == "many" && !query.name.endsWith("All") && (!query.sql.matches("(?is)\\bLIMIT\\b") || query.sql.matches("(?is)\\bLIMIT\\s+ALL\\b"))

@@ -55,7 +55,8 @@ WHERE t.token_hash = @token_hash
 
 -- name: UseRefreshToken :one
 -- Atomic single-use: only the first caller to present a valid, unused token on a
--- live session gets a row back.
+-- live session gets a row back. A session started before @oldest_session is too
+-- old: refreshing never extends a session past its maximum age.
 UPDATE refresh_tokens r
 SET used_at = @now
 FROM sessions s
@@ -64,6 +65,7 @@ WHERE r.token_hash = @token_hash
   AND r.expires_at > @now
   AND s.id = r.session_id
   AND s.revoked_at IS NULL
+  AND s.created_at > @oldest_session
 RETURNING r.session_id, s.user_id;
 
 -- name: GetRefreshTokenState :one
@@ -122,9 +124,6 @@ INSERT INTO auth_audit_log (id, event_id, user_id, event_type, occurred_at, deta
 VALUES (@id, @event_id, @user_id, @event_type, @occurred_at, @details)
 ON CONFLICT (event_id) DO NOTHING;
 
--- name: ListAuditEntries :many
-SELECT * FROM auth_audit_log WHERE user_id = @user_id ORDER BY occurred_at DESC, id DESC LIMIT @row_limit;
-
 -- ---------------------------------------------------------------- cleanup
 
 -- name: DeleteExpiredAccessTokens :execrows
@@ -153,6 +152,8 @@ DELETE FROM sessions WHERE id IN (
            AND NOT EXISTS (SELECT 1 FROM refresh_tokens r WHERE r.session_id = x.id))
     LIMIT @batch);
 
--- name: DeleteOldAuditEntries :execrows
-DELETE FROM auth_audit_log WHERE id IN (
-    SELECT x.id FROM auth_audit_log x WHERE x.occurred_at < @cutoff LIMIT @batch);
+-- name: PurgeAuditLog :one
+-- Retention of the audit log. The runtime role cannot DELETE from the table (it is
+-- append-only for it); this function, owned by the schema owner, deletes up to
+-- @batch rows older than its built-in one-year cutoff and returns how many.
+SELECT purge_audit_log(@batch::integer)::bigint AS removed;

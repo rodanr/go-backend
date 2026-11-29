@@ -29,11 +29,7 @@ func (s *Service) ChangePassword(ctx context.Context, userID ids.ID, in ChangePa
 	if err != nil {
 		return err
 	}
-	email, err := domain.ParseEmail(user.Email.String())
-	if err != nil {
-		return err
-	}
-	if err := domain.ValidatePassword(in.NewPassword, email); err != nil {
+	if err := domain.ValidatePassword(in.NewPassword, user.Email); err != nil {
 		return err
 	}
 
@@ -141,8 +137,9 @@ func (s *Service) HandlePasswordReset(ctx context.Context, rawEmail string) erro
 	if err := s.repo.CreateEmailToken(ctx, user.ID, domain.PurposeResetPassword, hash, now.Add(s.cfg.ResetTTL), now); err != nil {
 		return err
 	}
-	s.sendPasswordReset(ctx, email, plain)
-	return nil
+	// An error here fails the job, so River retries it (and a retry issues a new
+	// token, superseding this one) instead of losing the email.
+	return s.sendPasswordReset(ctx, email, plain)
 }
 
 // ConfirmPasswordResetInput completes a password reset.
@@ -166,25 +163,21 @@ func (s *Service) ConfirmPasswordReset(ctx context.Context, in ConfirmPasswordRe
 	}
 
 	now := s.clock.Now()
+	resetHash := token.Hash(in.Token)
+	// Learn whose link it is first, so the user row can be locked before the token
+	// row everywhere (confirming, verifying, repeating a signup): one lock order,
+	// no deadlocks.
+	userID, err := s.repo.PeekEmailToken(ctx, resetHash, domain.PurposeResetPassword, now)
+	if err != nil {
+		return err
+	}
 	return s.repo.InTx(ctx, func(tx domain.Repository) error {
-		userID, err := tx.ConsumeEmailToken(ctx, token.Hash(in.Token), domain.PurposeResetPassword, now)
-		if err != nil {
-			return err
-		}
-		// Now the address is known: apply the policy rule that depends on it. A
-		// failure rolls the whole transaction back, so the link is not burned.
-		user, err := tx.FindByID(ctx, userID)
-		if err != nil {
-			return err
-		}
-		email, err := domain.ParseEmail(user.Email.String())
-		if err != nil {
-			return err
-		}
-		if err := domain.ValidatePassword(in.NewPassword, email); err != nil {
-			return err
-		}
 		if _, err := tx.Update(ctx, userID, func(u *domain.User) ([]events.Event, error) {
+			// The policy rule that depends on the address; a failure rolls the whole
+			// transaction back, so the link is not burned.
+			if err := domain.ValidatePassword(in.NewPassword, u.Email); err != nil {
+				return nil, err
+			}
 			u.ChangePassword(hash, now)
 			evs := []events.Event{events.PasswordChangedV1{UserID: u.ID, At: now}}
 			if u.VerifyEmail(now) {
@@ -193,6 +186,15 @@ func (s *Service) ConfirmPasswordReset(ctx context.Context, in ConfirmPasswordRe
 			return evs, nil
 		}); err != nil {
 			return err
+		}
+		// Single use: if the link was used since we looked, this fails and the
+		// password change above rolls back with it.
+		used, err := tx.ConsumeEmailToken(ctx, resetHash, domain.PurposeResetPassword, now)
+		if err != nil {
+			return err
+		}
+		if used != userID {
+			return domain.ErrInvalidToken
 		}
 		return tx.RevokeAllSessions(ctx, userID, now)
 	})

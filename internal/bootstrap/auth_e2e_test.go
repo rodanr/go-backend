@@ -10,13 +10,12 @@ import (
 	"testing"
 	"time"
 
-	openapi_types "github.com/oapi-codegen/runtime/types"
-
 	"example.com/go-backend/internal/bootstrap"
 	"example.com/go-backend/internal/gen/apiclient"
 	identitydomain "example.com/go-backend/internal/identity/domain"
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/errs"
+	"example.com/go-backend/internal/testutil"
 )
 
 func str(s string) *string { return &s }
@@ -36,7 +35,7 @@ func TestSignupWithInviteThenFullSessionLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	signup, err := anon.SignupWithResponse(ctx, apiclient.SignupJSONRequestBody{
-		Email: openapi_types.Email("carol@example.com"), Password: str(testPassword), InviteCode: str(invite),
+		Email: "carol@example.com", Password: str(testPassword), InviteCode: str(invite),
 	})
 	if err != nil || signup.StatusCode() != http.StatusAccepted {
 		t.Fatalf("signup: %v status=%d body=%s", err, signup.StatusCode(), signup.Body)
@@ -135,7 +134,7 @@ func TestSignupWithoutAValidInviteIsRefused(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
 	res, _ := e.as("").SignupWithResponse(context.Background(), apiclient.SignupJSONRequestBody{
-		Email: openapi_types.Email("mallory@example.com"), Password: str(testPassword),
+		Email: "mallory@example.com", Password: str(testPassword),
 	})
 	if res.StatusCode() != http.StatusForbidden {
 		t.Fatalf("status = %d: invite-only is the default, open signup must be opted into", res.StatusCode())
@@ -242,17 +241,10 @@ func TestAuthEndpointsAreRateLimitedPerClient(t *testing.T) {
 
 var emailToken = regexp.MustCompile(`et_[A-Za-z0-9_-]{43}`)
 
-// eventually polls cond until it holds or the deadline passes.
+// eventually waits for something the job queue does.
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", what)
+	testutil.Eventually(t, what, cond)
 }
 
 func TestOpenSignupDeliversEmailThroughTheJobQueueAndFillsTheAuditLog(t *testing.T) {
@@ -262,7 +254,7 @@ func TestOpenSignupDeliversEmailThroughTheJobQueueAndFillsTheAuditLog(t *testing
 	anon := e.as("")
 
 	signup, err := anon.SignupWithResponse(ctx, apiclient.SignupJSONRequestBody{
-		Email: openapi_types.Email("dora@example.com"), Password: str(testPassword),
+		Email: "dora@example.com", Password: str(testPassword),
 	})
 	if err != nil || signup.StatusCode() != http.StatusAccepted {
 		t.Fatalf("signup: %v %d %s", err, signup.StatusCode(), signup.Body)
@@ -338,5 +330,28 @@ func TestPasswordResetEmailIsQueuedAndTheResetWorks(t *testing.T) {
 	}
 	if res, _ := anon.LoginWithResponse(ctx, loginBody("alice@example.com", newPassword)); res.JSON200 == nil {
 		t.Fatalf("login with the new password: %d", res.StatusCode())
+	}
+}
+
+// Random well-formed bearer tokens each cost a database lookup: anonymous
+// traffic to the API as a whole is throttled per client, not only /v1/auth/.
+func TestTheWholeAPIIsThrottledPerClient(t *testing.T) {
+	t.Parallel()
+	pinned := clock.Fixed(time.Now().UTC().Truncate(time.Minute))
+	e := newEnvWith(t, map[string]string{"API_RATE_LIMIT": "6"}, false, bootstrap.WithClock(pinned))
+	ctx := context.Background()
+	junk := "at_" + strings.Repeat("A", 43)
+
+	statuses := map[int]int{}
+	// The harness already spent 2 of the 6 on signing in alice and bob.
+	for range 8 {
+		res, err := e.as(junk).GetMeWithResponse(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		statuses[res.StatusCode()]++
+	}
+	if statuses[http.StatusUnauthorized] != 4 || statuses[http.StatusTooManyRequests] != 4 {
+		t.Fatalf("statuses = %v, want 4 refused tokens then 4 throttled", statuses)
 	}
 }

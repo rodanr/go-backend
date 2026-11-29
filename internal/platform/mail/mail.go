@@ -3,7 +3,7 @@
 //
 // Sending never happens inside a request: Queue.Send only enqueues a job, which
 // takes the same time whatever the address (so response timing reveals nothing)
-// and survives a provider outage (the job retries with backoff).
+// and survives a provider outage (the job retries with backoff, for as long as the token in the message lives).
 //
 // A queued job carries the rendered message, which for password resets and
 // email verification contains a single-use token. That is a deliberate, bounded
@@ -39,12 +39,15 @@ var ErrInvalidMessage = errors.New("mail: invalid message")
 
 // Validate rejects messages that could smuggle extra headers or recipients.
 func Validate(m Message) error {
+	if strings.ContainsAny(m.To, "\r\n\x00") {
+		return fmt.Errorf("%w: recipient contains a control character", ErrInvalidMessage)
+	}
 	addr, err := mail.ParseAddress(m.To)
 	if err != nil || addr.Address != m.To || addr.Name != "" {
 		return fmt.Errorf("%w: recipient is not a single plain address", ErrInvalidMessage)
 	}
-	if strings.ContainsAny(m.Subject, "\r\n") {
-		return fmt.Errorf("%w: subject contains a line break", ErrInvalidMessage)
+	if strings.ContainsAny(m.Subject, "\r\n\x00") {
+		return fmt.Errorf("%w: subject contains a line break or NUL", ErrInvalidMessage)
 	}
 	if strings.TrimSpace(m.Subject) == "" || strings.TrimSpace(m.Text) == "" {
 		return fmt.Errorf("%w: subject and text are required", ErrInvalidMessage)
@@ -60,6 +63,12 @@ type SendArgs struct {
 // Kind implements jobs.Args.
 func (SendArgs) Kind() string { return "mail.send" }
 
+// sendAttempts bounds retries of one email. With River's backoff (attempt^4
+// seconds) eight attempts span about an hour and a half, which is as long as the
+// single-use token in the message can still be used (a reset link lives one
+// hour): retrying for weeks would only keep the token in the job row.
+const sendAttempts = 8
+
 // Queue enqueues messages for delivery.
 type Queue struct {
 	client *jobs.Client
@@ -74,7 +83,7 @@ func (q *Queue) Send(ctx context.Context, m Message) error {
 	if err := Validate(m); err != nil {
 		return err
 	}
-	return q.client.Insert(ctx, SendArgs{Message: m}, nil)
+	return q.client.Insert(ctx, SendArgs{Message: m}, &jobs.InsertOpts{MaxAttempts: sendAttempts})
 }
 
 type worker struct{ sender Sender }

@@ -106,6 +106,7 @@ type env struct {
 	clock  *clock.Manual
 	mail   *mailbox
 	hasher *countingHasher
+	jobs   *jobs.Client
 }
 
 func newEnv(t *testing.T, open bool) *env {
@@ -123,7 +124,7 @@ func newEnv(t *testing.T, open bool) *env {
 		t.Fatal(err)
 	}
 	svc := service.NewService(repo, hasher, mail, ratelimit.NewPostgres(pool, clk), jobClient, clk, slog.New(slog.DiscardHandler), cfg)
-	return &env{pool: pool, svc: svc, repo: repo, rec: rec, clock: clk, mail: mail, hasher: hasher}
+	return &env{pool: pool, svc: svc, repo: repo, rec: rec, clock: clk, mail: mail, hasher: hasher, jobs: jobClient}
 }
 
 // register creates a verified, ready-to-use account through the admin path.
@@ -183,3 +184,11 @@ func code(err error) string {
 }
 
 // ------------------------------------------------------------------ signup
+
+// serviceWith builds a second Service over the same database and collaborators
+// with a changed configuration (a deployment whose signup mode changed, say).
+func (e *env) serviceWith(mod func(*service.Config)) *service.Service {
+	cfg := service.DefaultConfig()
+	mod(&cfg)
+	return service.NewService(e.repo, e.hasher, e.mail, ratelimit.NewPostgres(e.pool, e.clock), e.jobs, e.clock, slog.New(slog.DiscardHandler), cfg)
+}

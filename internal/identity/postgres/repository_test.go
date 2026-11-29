@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"example.com/go-backend/internal/identity/domain"
 	idevents "example.com/go-backend/internal/identity/events"
 	"example.com/go-backend/internal/identity/postgres"
@@ -57,6 +59,9 @@ func issue(t *testing.T, accessTTL, refreshTTL time.Duration) issued {
 		AccessHash: ah, AccessExpires: now.Add(accessTTL), RefreshHash: rh, RefreshExpires: now.Add(refreshTTL),
 	}}
 }
+
+// noAgeLimit lets a refresh succeed whatever the age of the session.
+var noAgeLimit = time.Time{}
 
 func TestCreateAndFind(t *testing.T) {
 	t.Parallel()
@@ -256,7 +261,7 @@ func TestRefreshRotationIssuesANewPairAndRetiresTheOldToken(t *testing.T) {
 	}
 
 	second := issue(t, 15*time.Minute, 24*time.Hour)
-	res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), second.tokens, now.Add(time.Minute))
+	res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), second.tokens, now.Add(time.Minute), noAgeLimit)
 	if err != nil || res.Outcome != domain.Rotated || res.UserID != u.ID || res.SessionID != sessionID {
 		t.Fatalf("rotate: %+v %v", res, err)
 	}
@@ -275,13 +280,13 @@ func TestReusingARefreshTokenRevokesTheWholeSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := issue(t, time.Hour, 24*time.Hour)
-	if res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), second.tokens, now); err != nil || res.Outcome != domain.Rotated {
+	if res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), second.tokens, now, noAgeLimit); err != nil || res.Outcome != domain.Rotated {
 		t.Fatalf("legitimate rotation: %+v %v", res, err)
 	}
 
 	// An attacker (or a buggy client) replays the retired refresh token.
 	third := issue(t, time.Hour, 24*time.Hour)
-	res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), third.tokens, now.Add(time.Second))
+	res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), third.tokens, now.Add(time.Second), noAgeLimit)
 	if err != nil || res.Outcome != domain.Reused {
 		t.Fatalf("reuse must be detected and reported without an error: %+v %v", res, err)
 	}
@@ -290,7 +295,7 @@ func TestReusingARefreshTokenRevokesTheWholeSession(t *testing.T) {
 	if _, _, err := s.Authenticate(ctx, token.Hash(second.access), now.Add(time.Second)); err == nil {
 		t.Fatal("after reuse detection the session's access tokens must stop working")
 	}
-	if res, _ := s.RotateRefresh(ctx, token.Hash(second.refresh), issue(t, time.Hour, time.Hour).tokens, now.Add(time.Second)); res.Outcome != domain.Invalid {
+	if res, _ := s.RotateRefresh(ctx, token.Hash(second.refresh), issue(t, time.Hour, time.Hour).tokens, now.Add(time.Second), noAgeLimit); res.Outcome != domain.Invalid {
 		t.Fatalf("the newest refresh token must be dead too, got %+v", res)
 	}
 	if _, _, err := s.Authenticate(ctx, token.Hash(third.access), now); err == nil {
@@ -313,7 +318,7 @@ func TestOnlyOneOfConcurrentRefreshesWins(t *testing.T) {
 	var wg sync.WaitGroup
 	for range racers {
 		wg.Go(func() {
-			res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), issue(t, time.Hour, time.Hour).tokens, now)
+			res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), issue(t, time.Hour, time.Hour).tokens, now, noAgeLimit)
 			if err != nil {
 				t.Errorf("rotate: %v", err)
 			}
@@ -344,11 +349,11 @@ func TestExpiredAndUnknownRefreshTokensAreInvalid(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), issue(t, time.Hour, time.Hour).tokens, now.Add(25*time.Hour))
+	res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), issue(t, time.Hour, time.Hour).tokens, now.Add(25*time.Hour), noAgeLimit)
 	if err != nil || res.Outcome != domain.Invalid {
 		t.Fatalf("expired: %+v %v", res, err)
 	}
-	res, err = s.RotateRefresh(ctx, token.Hash("rt_never-issued"), issue(t, time.Hour, time.Hour).tokens, now)
+	res, err = s.RotateRefresh(ctx, token.Hash("rt_never-issued"), issue(t, time.Hour, time.Hour).tokens, now, noAgeLimit)
 	if err != nil || res.Outcome != domain.Invalid {
 		t.Fatalf("unknown: %+v %v", res, err)
 	}
@@ -480,7 +485,7 @@ func TestCleanupRemovesIdleSessionsButKeepsLiveOnes(t *testing.T) {
 
 	// Ten days later the idle session's tokens have long expired.
 	later := now.Add(10 * 24 * time.Hour)
-	res, err := s.Cleanup(ctx, domain.CleanupCutoffs{Tokens: later.Add(-time.Hour), Session: later.Add(-time.Hour), Audit: later})
+	res, err := s.Cleanup(ctx, domain.CleanupCutoffs{Tokens: later.Add(-time.Hour), Session: later.Add(-time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -492,7 +497,7 @@ func TestCleanupRemovesIdleSessionsButKeepsLiveOnes(t *testing.T) {
 		t.Fatalf("an idle session must not live forever: %+v", res)
 	}
 	// The live session still has an unexpired refresh token and survives.
-	if res, _ := s.RotateRefresh(ctx, token.Hash(live.refresh), issue(t, time.Minute, time.Hour).tokens, later); res.Outcome != domain.Rotated {
+	if res, _ := s.RotateRefresh(ctx, token.Hash(live.refresh), issue(t, time.Minute, time.Hour).tokens, later, noAgeLimit); res.Outcome != domain.Rotated {
 		t.Fatalf("a session with a valid refresh token must survive cleanup, got %+v", res)
 	}
 }
@@ -525,6 +530,15 @@ func TestConcurrentTokenRequestsLeaveExactlyOneWorkingLink(t *testing.T) {
 	}
 }
 
+func auditRows(t *testing.T, pool *pgxpool.Pool) int {
+	t.Helper()
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM auth_audit_log`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
 func TestAuditLogIsAppendOnlyForTheRuntimeRole(t *testing.T) {
 	t.Parallel()
 	pool := testutil.NewDB(t)
@@ -540,18 +554,72 @@ func TestAuditLogIsAppendOnlyForTheRuntimeRole(t *testing.T) {
 	if err := s.RecordAudit(ctx, entry); err != nil {
 		t.Fatalf("redelivery must be idempotent: %v", err)
 	}
-	if rows, _ := s.ListAudit(ctx, uid, 10); len(rows) != 1 {
-		t.Fatalf("rows = %d, want one despite redelivery", len(rows))
+	if got := auditRows(t, pool); got != 1 {
+		t.Fatalf("rows = %d, want one despite redelivery", got)
 	}
 
 	if _, err := pool.Exec(ctx, `UPDATE auth_audit_log SET event_type = 'tampered'`); err == nil {
 		t.Fatal("the runtime role must not be able to rewrite the audit log")
 	}
-	// Retention cleanup is still allowed to delete old entries.
-	if _, err := s.Cleanup(ctx, domain.CleanupCutoffs{Tokens: now, Session: now, Audit: now.Add(time.Hour)}); err != nil {
-		t.Fatalf("cleanup must still delete old audit entries: %v", err)
+	// Nor erase it: someone who took over the application must not be able to
+	// remove the trail of what they did.
+	if _, err := pool.Exec(ctx, `DELETE FROM auth_audit_log`); err == nil {
+		t.Fatal("the runtime role must not be able to delete audit rows directly")
 	}
-	if rows, _ := s.ListAudit(ctx, uid, 10); len(rows) != 0 {
-		t.Fatalf("old audit entries must be deleted by retention cleanup, got %d", len(rows))
+	if _, err := pool.Exec(ctx, `TRUNCATE auth_audit_log`); err == nil {
+		t.Fatal("the runtime role must not be able to truncate the audit log")
+	}
+	if got := auditRows(t, pool); got != 1 {
+		t.Fatalf("rows = %d after the attempts, want the entry intact", got)
+	}
+}
+
+// Retention still has to delete, through the one door the runtime role has: a
+// function whose cutoff it cannot choose.
+func TestAuditRetentionDeletesOnlyEntriesOlderThanAYear(t *testing.T) {
+	t.Parallel()
+	pool := testutil.NewDB(t)
+	s := postgres.New(pool, &testutil.EventRecorder{})
+	ctx := context.Background()
+	u := mustUser(t, s, "alice@example.com", true)
+	uid := u.ID
+	realNow := time.Now()
+	for _, at := range []time.Time{realNow.AddDate(-2, 0, 0), realNow.AddDate(0, -13, 0), realNow.AddDate(0, -6, 0), realNow} {
+		if err := s.RecordAudit(ctx, domain.AuditEntry{EventID: ids.New(), UserID: &uid, EventType: "identity.login_succeeded", OccurredAt: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := s.Cleanup(ctx, domain.CleanupCutoffs{Tokens: now, Session: now}); err != nil {
+		t.Fatalf("cleanup must run retention: %v", err)
+	}
+
+	if got := auditRows(t, pool); got != 2 {
+		t.Fatalf("rows = %d, want the two entries younger than a year", got)
+	}
+	// The function takes a batch size only: the cutoff is not the caller's to move.
+	var removed int64
+	if err := pool.QueryRow(ctx, `SELECT purge_audit_log(10000)`).Scan(&removed); err != nil || removed != 0 {
+		t.Fatalf("removed = %d, err = %v: recent entries must survive any call", removed, err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT purge_audit_log(0)`).Scan(&removed); err == nil {
+		t.Fatal("an out-of-range batch must be refused")
+	}
+}
+
+func TestASessionOlderThanTheLimitCannotBeRefreshed(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := context.Background()
+	user := mustUser(t, s, "old@example.com", true)
+	first := issue(t, time.Hour, 24*time.Hour)
+	if err := s.StartSession(ctx, user.ID, ids.New(), first.tokens, now); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := s.RotateRefresh(ctx, token.Hash(first.refresh), issue(t, time.Hour, time.Hour).tokens, now.Add(time.Hour), now.Add(time.Minute))
+
+	if err != nil || res.Outcome != domain.Invalid {
+		t.Fatalf("outcome = %v, err = %v: a session started before the limit must not be refreshed", res.Outcome, err)
 	}
 }

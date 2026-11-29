@@ -3,6 +3,7 @@ package service_test
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,8 +19,6 @@ import (
 )
 
 var fixedNow = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
-
-func intp(v int) *int { return &v }
 
 // newService builds the real service over the real Postgres repository. The
 // outbox is the only fake, because it is a boundary.
@@ -78,12 +77,12 @@ func TestUpdateWithOptimisticVersion(t *testing.T) {
 	owner := testutil.InsertUser(t, pool)
 	n, _ := svc.Create(ctx, owner, service.CreateInput{Title: "v1"})
 
-	updated, err := svc.Update(ctx, owner, n.ID, service.UpdateInput{Title: "v2", IfVersion: intp(1)})
+	updated, err := svc.Update(ctx, owner, n.ID, service.UpdateInput{Title: "v2", IfVersion: 1})
 	if err != nil || updated.Version != 2 || updated.Title != "v2" {
 		t.Fatalf("updated = %+v err=%v", updated, err)
 	}
 
-	_, err = svc.Update(ctx, owner, n.ID, service.UpdateInput{Title: "v3", IfVersion: intp(1)})
+	_, err = svc.Update(ctx, owner, n.ID, service.UpdateInput{Title: "v3", IfVersion: 1})
 	if !errs.Is(err, errs.CodeVersionMismatch) {
 		t.Fatalf("stale If-Match: err = %v", err)
 	}
@@ -111,7 +110,7 @@ func TestArchiveThenEditConflicts(t *testing.T) {
 	if err := svc.Archive(ctx, owner, n.ID); !errs.Is(err, domain.CodeAlreadyArchived) {
 		t.Fatalf("second archive: %v", err)
 	}
-	if _, err := svc.Update(ctx, owner, n.ID, service.UpdateInput{Title: "y"}); !errs.Is(err, domain.CodeArchived) {
+	if _, err := svc.Update(ctx, owner, n.ID, service.UpdateInput{Title: "y", IfVersion: 2}); !errs.Is(err, domain.CodeArchived) {
 		t.Fatalf("editing an archived note: %v", err)
 	}
 	if err := svc.Archive(ctx, ids.New(), n.ID); !errs.Is(err, errs.CodeNotFound) {
@@ -165,5 +164,23 @@ func TestListRejectsMalformedCursor(t *testing.T) {
 	_, err := svc.List(context.Background(), ids.New(), service.ListInput{Cursor: "not-a-cursor"})
 	if !errs.Is(err, "request.invalid_cursor") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// Event payloads are copied into job rows and kept for a while: ids only, never
+// what the user wrote.
+func TestEventsCarryNoUserContent(t *testing.T) {
+	t.Parallel()
+	svc, rec, pool := newService(t)
+	owner := testutil.InsertUser(t, pool)
+
+	if _, err := svc.Create(context.Background(), owner, service.CreateInput{Title: "a private title", Body: "a private body"}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, payload := range rec.Payloads() {
+		if strings.Contains(payload, "private") {
+			t.Fatalf("the event payload carries note content: %s", payload)
+		}
 	}
 }

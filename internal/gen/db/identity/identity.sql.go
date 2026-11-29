@@ -280,19 +280,6 @@ func (q *Queries) DeleteExpiredRefreshTokens(ctx context.Context, cutoff time.Ti
 	return result.RowsAffected(), nil
 }
 
-const deleteOldAuditEntries = `-- name: DeleteOldAuditEntries :execrows
-DELETE FROM auth_audit_log WHERE id IN (
-    SELECT x.id FROM auth_audit_log x WHERE x.occurred_at < $1 LIMIT $2)
-`
-
-func (q *Queries) DeleteOldAuditEntries(ctx context.Context, cutoff time.Time, batch int32) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOldAuditEntries, cutoff, batch)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deleteRevokedSessions = `-- name: DeleteRevokedSessions :execrows
 DELETE FROM sessions WHERE id IN (
     SELECT x.id FROM sessions x
@@ -448,38 +435,6 @@ func (q *Queries) LinkInviteUser(ctx context.Context, usedBy *uuid.UUID, codeHas
 	return err
 }
 
-const listAuditEntries = `-- name: ListAuditEntries :many
-SELECT id, event_id, user_id, event_type, occurred_at, recorded_at, details FROM auth_audit_log WHERE user_id = $1 ORDER BY occurred_at DESC, id DESC LIMIT $2
-`
-
-func (q *Queries) ListAuditEntries(ctx context.Context, userID *uuid.UUID, rowLimit int32) ([]AuthAuditLog, error) {
-	rows, err := q.db.Query(ctx, listAuditEntries, userID, rowLimit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []AuthAuditLog{}
-	for rows.Next() {
-		var i AuthAuditLog
-		if err := rows.Scan(
-			&i.ID,
-			&i.EventID,
-			&i.UserID,
-			&i.EventType,
-			&i.OccurredAt,
-			&i.RecordedAt,
-			&i.Details,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const peekEmailToken = `-- name: PeekEmailToken :one
 SELECT user_id FROM email_tokens
 WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > $3
@@ -498,6 +453,20 @@ func (q *Queries) PeekEmailToken(ctx context.Context, arg PeekEmailTokenParams) 
 	var user_id uuid.UUID
 	err := row.Scan(&user_id)
 	return user_id, err
+}
+
+const purgeAuditLog = `-- name: PurgeAuditLog :one
+SELECT purge_audit_log($1::integer)::bigint AS removed
+`
+
+// Retention of the audit log. The runtime role cannot DELETE from the table (it is
+// append-only for it); this function, owned by the schema owner, deletes up to
+// @batch rows older than its built-in one-year cutoff and returns how many.
+func (q *Queries) PurgeAuditLog(ctx context.Context, batch int32) (int64, error) {
+	row := q.db.QueryRow(ctx, purgeAuditLog, batch)
+	var removed int64
+	err := row.Scan(&removed)
+	return removed, err
 }
 
 const revokeSession = `-- name: RevokeSession :exec
@@ -572,8 +541,15 @@ WHERE r.token_hash = $2
   AND r.expires_at > $1
   AND s.id = r.session_id
   AND s.revoked_at IS NULL
+  AND s.created_at > $3
 RETURNING r.session_id, s.user_id
 `
+
+type UseRefreshTokenParams struct {
+	Now           *time.Time
+	TokenHash     []byte
+	OldestSession time.Time
+}
 
 type UseRefreshTokenRow struct {
 	SessionID uuid.UUID
@@ -581,9 +557,10 @@ type UseRefreshTokenRow struct {
 }
 
 // Atomic single-use: only the first caller to present a valid, unused token on a
-// live session gets a row back.
-func (q *Queries) UseRefreshToken(ctx context.Context, now *time.Time, tokenHash []byte) (UseRefreshTokenRow, error) {
-	row := q.db.QueryRow(ctx, useRefreshToken, now, tokenHash)
+// live session gets a row back. A session started before @oldest_session is too
+// old: refreshing never extends a session past its maximum age.
+func (q *Queries) UseRefreshToken(ctx context.Context, arg UseRefreshTokenParams) (UseRefreshTokenRow, error) {
+	row := q.db.QueryRow(ctx, useRefreshToken, arg.Now, arg.TokenHash, arg.OldestSession)
 	var i UseRefreshTokenRow
 	err := row.Scan(&i.SessionID, &i.UserID)
 	return i, err

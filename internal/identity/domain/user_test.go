@@ -34,6 +34,12 @@ func TestParseEmail(t *testing.T) {
 		{"a b@example.com", "", true},
 		{"a@example.com, b@example.com", "", true},
 		{strings.Repeat("a", 250) + "@example.com", "", true},
+		// Only ASCII addresses: Unicode forms of one address (NFC/NFD) would become
+		// separate accounts, and lower-casing depends on the database locale.
+		{"müller@example.com", "", true},
+		{"alice@exämple.com", "", true},
+		{"alice@[192.0.2.1]", "", true},
+		{"al\x00ice@example.com", "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.in, func(t *testing.T) {

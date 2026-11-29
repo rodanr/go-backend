@@ -45,12 +45,12 @@ func insertTokens(ctx context.Context, q *identitydb.Queries, sessionID ids.ID, 
 // concurrent requests presenting the same token only one succeeds. If the token
 // was already used, that is reuse: the session is revoked and Reused is returned
 // with a nil error, so the revocation commits instead of rolling back.
-func (r *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, next domain.Tokens, now time.Time) (domain.RotateResult, error) {
+func (r *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, next domain.Tokens, now, oldestSession time.Time) (domain.RotateResult, error) {
 	var res domain.RotateResult
 	err := r.inTx(ctx, func(tx pgx.Tx) error {
 		q := identitydb.New(tx)
 
-		row, err := q.UseRefreshToken(ctx, &now, presentedHash)
+		row, err := q.UseRefreshToken(ctx, identitydb.UseRefreshTokenParams{Now: &now, TokenHash: presentedHash, OldestSession: oldestSession})
 		switch {
 		case err == nil:
 			if err := insertTokens(ctx, q, row.SessionID, next, now); err != nil {

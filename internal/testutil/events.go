@@ -46,3 +46,14 @@ func (r *EventRecorder) Types() []string {
 	}
 	return out
 }
+
+// Payloads returns the JSON payload of every event published so far, in order.
+func (r *EventRecorder) Payloads() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]string, len(r.got))
+	for i, e := range r.got {
+		out[i] = string(e.Payload)
+	}
+	return out
+}

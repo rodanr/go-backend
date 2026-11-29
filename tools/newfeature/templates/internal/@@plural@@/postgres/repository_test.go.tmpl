@@ -29,7 +29,7 @@ func newRepo(t *testing.T) (*postgres.Repository, *testutil.EventRecorder, *pgxp
 var now = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
 
 func created(n *domain.@@Singular@@) @@plural@@events.Event {
-	return @@plural@@events.@@Singular@@CreatedV1{@@Singular@@ID: n.ID, OwnerID: n.OwnerID, Title: n.Title, At: n.CreatedAt}
+	return @@plural@@events.@@Singular@@CreatedV1{@@Singular@@ID: n.ID, OwnerID: n.OwnerID, At: n.CreatedAt}
 }
 
 func archived(n *domain.@@Singular@@, at time.Time) []@@plural@@events.Event {
@@ -211,7 +211,7 @@ func TestConcurrentUpdatesAreSerialisedWithoutLostUpdates(t *testing.T) {
 	for range writers {
 		wg.Go(func() {
 			_, err := s.Update(context.Background(), id, func(n *domain.@@Singular@@) ([]@@plural@@events.Event, error) {
-				return nil, n.Edit(owner, "edited", "body", now.Add(time.Minute), nil)
+				return nil, n.Edit(owner, "edited", "body", now.Add(time.Minute), n.Version)
 			})
 			errCh <- err
 		})

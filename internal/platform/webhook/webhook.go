@@ -26,6 +26,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -72,15 +73,34 @@ const maxBody = 1 << 20
 type Registry struct {
 	providers map[string]Verifier
 	handlers  map[string]map[string]Handler
+	// receiving bounds how many deliveries are being read at once: a body is
+	// buffered (up to maxBody) before its signature can be checked, and anyone can
+	// send one, so unauthenticated memory use needs a ceiling.
+	receiving chan struct{}
 }
+
+// maxConcurrentDeliveries is how many request bodies may be buffered at once.
+const maxConcurrentDeliveries = 16
 
 // NewRegistry returns an empty Registry.
 func NewRegistry() *Registry {
-	return &Registry{providers: map[string]Verifier{}, handlers: map[string]map[string]Handler{}}
+	return &Registry{
+		providers: map[string]Verifier{}, handlers: map[string]map[string]Handler{},
+		receiving: make(chan struct{}, maxConcurrentDeliveries),
+	}
 }
 
-// Add accepts webhooks from provider at POST /webhooks/<provider>.
+// providerName is what a provider may be called: it becomes a URL path segment
+// and a webhook_events.provider value (at most 50 characters).
+var providerName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,49}$`)
+
+// Add accepts webhooks from provider at POST /webhooks/<provider>. It panics on
+// a name that is not a plain lowercase slug: that is a wiring mistake, and an
+// odd name would otherwise panic later inside the mux.
 func (r *Registry) Add(provider string, v Verifier) {
+	if !providerName.MatchString(provider) {
+		panic(fmt.Sprintf("webhook: provider name %q must match %s", provider, providerName))
+	}
 	r.providers[provider] = v
 }
 
@@ -108,7 +128,7 @@ func (ProcessArgs) Kind() string { return "webhook.process" }
 // routes sit outside the OpenAPI contract (they need the raw body).
 func (r *Registry) Mount(mux *http.ServeMux, db DB, client *jobs.Client, resp *httpx.Responder, log *slog.Logger) {
 	for provider, verifier := range r.providers {
-		mux.Handle("POST /webhooks/"+provider, receiver{provider: provider, verifier: verifier, db: db, client: client, resp: resp, log: log})
+		mux.Handle("POST /webhooks/"+provider, receiver{provider: provider, verifier: verifier, db: db, client: client, resp: resp, log: log, receiving: r.receiving})
 	}
 }
 
@@ -119,10 +139,19 @@ type receiver struct {
 	client   *jobs.Client
 	resp     *httpx.Responder
 	log      *slog.Logger
+	// receiving is the registry's cap on concurrently buffered bodies.
+	receiving chan struct{}
 }
 
 func (rc receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	ctx := req.Context()
+	select {
+	case rc.receiving <- struct{}{}:
+		defer func() { <-rc.receiving }()
+	default:
+		rc.resp.Error(w, req, errs.ErrUnavailable) // the sender retries, as it does after any 5xx
+		return
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, req.Body, maxBody))
 	if err != nil {
 		rc.resp.RequestDecodeError(w, req, err)
@@ -197,8 +226,11 @@ type purgeWorker struct{ db DB }
 // months, so 90 days is generous.
 const retention = 90 * 24 * time.Hour
 
+// maxPurgeBatches bounds one purge run (batches of 1000 rows); in practice it runs until nothing is left.
+const maxPurgeBatches = 100_000
+
 func (w purgeWorker) Work(ctx context.Context, _ PurgeArgs) error {
-	for range 100 {
+	for range maxPurgeBatches {
 		tag, err := w.db.Exec(ctx, `
 			DELETE FROM webhook_events WHERE (provider, event_id) IN (
 				SELECT provider, event_id FROM webhook_events WHERE received_at < now() - make_interval(secs => $1) LIMIT 1000)`,
@@ -224,9 +256,13 @@ func (r *Registry) RegisterJobs(jr *jobs.Registry, db DB, log *slog.Logger) {
 const DefaultTolerance = 5 * time.Minute
 
 // HMACVerifier authenticates deliveries signed with HMAC-SHA256 over
-// "<timestamp>.<event id>.<event type>.<raw body>", sent hex-encoded (optionally
-// prefixed "sha256=") in a header. Covering the id, the type and the timestamp
-// matters: a signature over the body alone would let anyone who saw one delivery
+// "<timestamp>\n<event id>\n<event type>\n<raw body>", sent hex-encoded
+// (optionally prefixed "sha256=") in a header. The fields are separated by a
+// newline, which cannot occur in a header value, so no two different
+// (timestamp, id, type) triples produce the same bytes: a "." separator would
+// not do, because event types such as "invoice.paid" contain it and the
+// boundary between id and type could be moved without changing the signature.
+// Covering the id, the type and the timestamp matters: a signature over the body alone would let anyone who saw one delivery
 // replay it under a new event id (bypassing deduplication) or another event type
 // (selecting a different handler). The timestamp bounds replays to a short window.
 //
@@ -285,14 +321,22 @@ func (v *HMACVerifier) Verify(r *http.Request, body []byte) (Event, error) {
 	}
 
 	event := Event{ID: r.Header.Get(v.EventIDHeader), Type: r.Header.Get(v.EventTypeHeader)}
+	if hasControl(event.ID) || hasControl(event.Type) {
+		return Event{}, ErrInvalidSignature // a field boundary must stay unambiguous
+	}
 	mac := hmac.New(sha256.New, v.Secret)
 	for _, part := range []string{strconv.FormatInt(seconds, 10), event.ID, event.Type} {
 		mac.Write([]byte(part))
-		mac.Write([]byte{'.'})
+		mac.Write([]byte{'\n'})
 	}
 	mac.Write(body)
 	if !hmac.Equal(got, mac.Sum(nil)) {
 		return Event{}, ErrInvalidSignature
 	}
 	return event, nil
+}
+
+// hasControl reports whether s contains a control character.
+func hasControl(s string) bool {
+	return strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f })
 }

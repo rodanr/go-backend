@@ -16,8 +16,8 @@ const auditSubscriber = "identity.audit_log"
 func registerSubscribers(reg *events.Registry, svc *service.Service) {
 	events.Subscribe(reg, auditSubscriber, idevents.TypeUserRegistered, 1,
 		func(ctx context.Context, env events.Envelope, p idevents.UserRegisteredV1) error {
-			// The audit log keeps the user id only: the email address stays in the
-			// account row, so deleting the account removes it everywhere.
+			// The audit log keeps the user id only (the event carries no email address
+			// either): personal data stays in the account row.
 			return svc.RecordAudit(ctx, env, p.UserID, nil)
 		})
 	events.Subscribe(reg, auditSubscriber, idevents.TypeEmailVerified, 1,

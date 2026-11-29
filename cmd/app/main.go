@@ -30,7 +30,12 @@ var version = "dev"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
+	// After the first signal, stop intercepting: a second Ctrl-C (or SIGTERM)
+	// then terminates the process even if graceful shutdown is stuck.
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
 	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
 }
 
@@ -68,7 +73,7 @@ func serve(ctx context.Context, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	log, err := newLogger(cfg, stderr)
+	log, err := newLogger(cfg.LogLevel, cfg.IsProduction(), stderr)
 	if err != nil {
 		return err
 	}
@@ -102,15 +107,15 @@ func serve(ctx context.Context, stderr io.Writer) error {
 }
 
 func migrate(ctx context.Context, stderr io.Writer) error {
-	cfg, err := config.Load()
+	cfg, err := config.LoadMigrate()
 	if err != nil {
 		return err
 	}
-	log, err := newLogger(cfg, stderr)
+	log, err := newLogger(cfg.LogLevel, cfg.IsProduction(), stderr)
 	if err != nil {
 		return err
 	}
-	return bootstrap.Migrate(ctx, cfg, log)
+	return bootstrap.Migrate(ctx, cfg.DatabaseURL, log)
 }
 
 // healthcheck needs no database settings, so it reads only HTTP_ADDR.
@@ -140,10 +145,10 @@ func healthcheck(ctx context.Context) error {
 	return nil
 }
 
-func newLogger(cfg config.Config, w io.Writer) (*slog.Logger, error) {
-	level, err := config.ParseLogLevel(cfg.LogLevel)
+func newLogger(levelName string, json bool, w io.Writer) (*slog.Logger, error) {
+	level, err := config.ParseLogLevel(levelName)
 	if err != nil {
 		return nil, err
 	}
-	return logging.New(w, logging.Options{Level: level, JSON: cfg.IsProduction()}), nil
+	return logging.New(w, logging.Options{Level: level, JSON: json}), nil
 }

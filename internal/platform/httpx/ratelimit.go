@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,18 +18,18 @@ import (
 // guards credential endpoints, and a database outage fails them anyway.
 //
 // The client IP comes from ClientIP: forwarding headers are ignored unless
-// trustedHeader names a header set by a proxy you control.
-func RateLimit(limiter ratelimit.Limiter, scope string, limit int, window time.Duration, trustedHeader string, resp *Responder) Middleware {
+// trust names a header set by proxies you control.
+func RateLimit(limiter ratelimit.Limiter, scope string, limit int, window time.Duration, trust ProxyTrust, resp *Responder) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			key := ratelimit.KeyForIP(scope, ClientIP(r, trustedHeader))
+			key := ratelimit.KeyForIP(scope, ClientIP(r, trust))
 			allowed, retryAfter, err := limiter.Allow(r.Context(), key, limit, window)
 			if err != nil {
 				resp.Error(w, r, errs.Wrap(errs.ErrUnavailable, err))
 				return
 			}
 			if !allowed {
-				w.Header().Set("Retry-After", strconv.Itoa(int(retryAfter.Seconds())))
+				w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(retryAfter.Seconds()))))
 				resp.Error(w, r, errs.ErrRateLimited)
 				return
 			}

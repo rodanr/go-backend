@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/password"
 )
 
@@ -84,23 +85,67 @@ func TestVerifyRejectsMalformedAndHostileHashes(t *testing.T) {
 
 func TestQueuedHashGivesUpWhenItsContextExpires(t *testing.T) {
 	t.Parallel()
-	// One permit, held by a deliberately slow hash.
-	h := password.NewHasher(password.Params{MemoryKiB: 64 * 1024, Time: 4, Threads: 1, KeyLen: 32, SaltLen: 16}, 1)
-	var wg sync.WaitGroup
-	wg.Go(func() { _, _ = h.Hash(context.Background(), "slow") })
-	time.Sleep(30 * time.Millisecond) // let it take the permit
+	h := password.NewHasher(fast(), 1)
+	defer h.Hold()()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
 	defer cancel()
 	if _, err := h.Hash(ctx, "queued"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a queued hash must give up when its context expires, got %v", err)
 	}
-	wg.Wait()
 }
 
-func TestDummyVerifyNeverSucceedsAndDoesNotPanic(t *testing.T) {
+// Under load a login must be refused quickly, with a "try again", rather than
+// wait out the whole request timeout behind other hashes.
+func TestAFullQueueRefusesQuicklyAsUnavailable(t *testing.T) {
+	t.Parallel()
+	h := password.NewHasher(fast(), 1, password.WithMaxWait(20*time.Millisecond))
+	defer h.Hold()()
+
+	began := time.Now()
+	_, err := h.Hash(context.Background(), "queued")
+
+	if !errs.Is(err, errs.CodeUnavailable) || errs.KindOf(err) != errs.KindUnavailable {
+		t.Fatalf("err = %v, want an unavailable error", err)
+	}
+	if !errors.Is(err, password.ErrBusy) {
+		t.Fatalf("err = %v, want it to wrap ErrBusy", err)
+	}
+	if time.Since(began) > time.Second {
+		t.Fatal("the refusal must not wait for the request timeout")
+	}
+}
+
+// DummyVerify is called for every unknown address: it must honour its context
+// (and the busy queue) like any other hash, never pile up behind a lock.
+func TestDummyVerifyNeverBlocksPastItsContext(t *testing.T) {
 	t.Parallel()
 	h := password.NewHasher(fast(), 1)
-	h.DummyVerify(context.Background(), "anything")
-	h.DummyVerify(context.Background(), "dummy-password-for-timing") // even the dummy's own password
+	defer h.Hold()()
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+			defer cancel()
+			h.DummyVerify(ctx, "x")
+		})
+	}
+	done := make(chan struct{})
+	go func() { wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("DummyVerify callers are stuck behind the busy queue")
+	}
+}
+
+func TestStoredHashesAboveTheMemoryBoundAreRefused(t *testing.T) {
+	t.Parallel()
+	h := password.NewHasher(fast(), 1)
+	// 512 MiB: a hostile or corrupt row must not make verification allocate that.
+	enc := "$argon2id$v=19$m=524288,t=1,p=1$c2FsdHNhbHQ$a2V5a2V5a2V5a2V5a2V5"
+	if _, _, err := h.Verify(context.Background(), "x", enc); !errors.Is(err, password.ErrInvalidHash) {
+		t.Fatalf("err = %v, want ErrInvalidHash", err)
+	}
 }

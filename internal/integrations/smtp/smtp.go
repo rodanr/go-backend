@@ -14,7 +14,9 @@ import (
 	"mime"
 	"mime/quotedprintable"
 	"net"
+	netmail "net/mail"
 	stdsmtp "net/smtp"
+	"regexp"
 	"strings"
 	"time"
 
@@ -57,6 +59,9 @@ func New(cfg Config, clk clock.Clock) *Sender {
 func (s *Sender) Send(ctx context.Context, m mail.Message) error {
 	if err := mail.Validate(m); err != nil {
 		return err
+	}
+	if addr, err := netmail.ParseAddress(s.cfg.From); err != nil || addr.Address != s.cfg.From || addr.Name != "" {
+		return errors.New("smtp: the sender must be a single plain address")
 	}
 	host, _, err := net.SplitHostPort(s.cfg.Addr)
 	if err != nil {
@@ -111,7 +116,8 @@ func (s *Sender) Send(ctx context.Context, m mail.Message) error {
 		return fmt.Errorf("smtp: sender rejected: %w", err)
 	}
 	if err := c.Rcpt(m.To); err != nil {
-		return fmt.Errorf("smtp: recipient rejected: %w", err)
+		// The server's reply usually repeats the address; keep it out of logs.
+		return fmt.Errorf("smtp: recipient rejected: %s", scrub(err.Error(), m.To))
 	}
 	w, err := c.Data()
 	if err != nil {
@@ -124,7 +130,15 @@ func (s *Sender) Send(ctx context.Context, m mail.Message) error {
 	if err := w.Close(); err != nil {
 		return fmt.Errorf("smtp: finish message: %w", err)
 	}
-	return c.Quit()
+	// The message is accepted. A failing QUIT must not turn that into an error:
+	// the job would retry and deliver the same email again.
+	_ = c.Quit()
+	return nil
+}
+
+// scrub replaces every occurrence of addr, in any letter case, with a placeholder.
+func scrub(text, addr string) string {
+	return regexp.MustCompile("(?i)"+regexp.QuoteMeta(addr)).ReplaceAllString(text, "<recipient>")
 }
 
 func (s *Sender) writeMessage(w io.Writer, host string, m mail.Message) error {

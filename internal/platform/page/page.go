@@ -30,8 +30,12 @@ func Decode(cursor string) (ids.ID, error) {
 		return ids.Nil(), errs.Invalid(CodeInvalidCursor, "cursor is not valid",
 			errs.FieldError{Field: "cursor", Code: "invalid", Message: "cursor is not valid"})
 	}
-	id, err := ids.Parse(strings.TrimPrefix(string(raw), cursorPrefix))
-	if err != nil {
+	payload := strings.TrimPrefix(string(raw), cursorPrefix)
+	id, err := ids.Parse(payload)
+	// Only the spelling Encode produces: the base64 decoder skips newlines and
+	// Parse takes upper case, braces and urn: forms, which would give one position
+	// many valid cursors.
+	if err != nil || id.String() != payload || Encode(id) != cursor {
 		return ids.Nil(), errs.Invalid(CodeInvalidCursor, "cursor is not valid",
 			errs.FieldError{Field: "cursor", Code: "invalid", Message: "cursor is not valid"})
 	}

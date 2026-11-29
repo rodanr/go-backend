@@ -36,6 +36,12 @@ paths:
                 name: {type: string, minLength: 1}
                 note: {type: [string, "null"]}
       responses: {"204": {description: ok}}
+  /v1/things/{id}:
+    get:
+      operationId: GetThing
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      responses: {"204": {description: ok}}
   /v1/open:
     get:
       operationId: OpenThing
@@ -78,7 +84,8 @@ func newAPI(t *testing.T, authn authctx.Authenticator, seen *authctx.Principal) 
 	}
 	mux.HandleFunc("POST /v1/things", ok)
 	mux.HandleFunc("GET /v1/open", ok)
-	return httpx.Chain(mux, authctx.Middleware(), httpx.ValidateAndAuthenticate(doc, authn, resp))
+	mux.HandleFunc("GET /v1/things/{id}", ok)
+	return httpx.Chain(mux, httpx.MaxBody(64), authctx.Middleware(), httpx.ValidateAndAuthenticate(doc, authn, resp))
 }
 
 func call(h http.Handler, method, path, token, body string) *httptest.ResponseRecorder {
@@ -167,7 +174,7 @@ func TestInvalidBodyIs400WithFieldDetails(t *testing.T) {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
 	p := problem(t, rec)
-	if p.Code != errs.CodeInvalidRequest || len(p.Errors) == 0 || p.Errors[0].Field != "body" {
+	if p.Code != errs.CodeInvalidRequest || len(p.Errors) == 0 || p.Errors[0].Field != "body.name" {
 		t.Fatalf("problem = %+v", p)
 	}
 }
@@ -205,5 +212,46 @@ func TestRoutesOutsideTheContractAre404And405NotBadRequests(t *testing.T) {
 	}
 	if rec := call(h, http.MethodDelete, "/v1/things", "good", ""); rec.Code != http.StatusMethodNotAllowed {
 		t.Errorf("wrong method: status = %d, want 405", rec.Code)
+	}
+}
+
+// The validator reads the body before any handler does, so an oversized body
+// surfaces as a validation error: it must still be a 413, not a 400.
+func TestOversizedBodyIs413EvenThoughTheValidatorReadsIt(t *testing.T) {
+	t.Parallel()
+	h := newAPI(t, fakeAuth{user: ids.New()}, nil)
+
+	rec := call(h, http.MethodPost, "/v1/things", "good", `{"name":"`+strings.Repeat("x", 200)+`"}`)
+
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413: %s", rec.Code, rec.Body.String())
+	}
+	if p := problem(t, rec); p.Code != errs.CodeBodyTooLarge {
+		t.Fatalf("code = %q", p.Code)
+	}
+}
+
+func TestMethodNotAllowedListsTheAllowedMethods(t *testing.T) {
+	t.Parallel()
+	h := newAPI(t, fakeAuth{user: ids.New()}, nil)
+
+	rec := call(h, http.MethodDelete, "/v1/things", "good", "")
+
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	if got := rec.Header().Get("Allow"); got != "POST" {
+		t.Fatalf("Allow = %q, want POST (RFC 9110 requires the header on a 405)", got)
+	}
+}
+
+func TestBodyErrorsNameTheOffendingProperty(t *testing.T) {
+	t.Parallel()
+	h := newAPI(t, fakeAuth{user: ids.New()}, nil)
+
+	p := problem(t, call(h, http.MethodPost, "/v1/things", "good", `{"name":""}`))
+
+	if len(p.Errors) != 1 || p.Errors[0].Field != "body.name" {
+		t.Fatalf("errors = %+v, want one error on body.name", p.Errors)
 	}
 }

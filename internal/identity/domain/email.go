@@ -3,6 +3,7 @@ package domain
 import (
 	"net/mail"
 	"strings"
+	"unicode/utf8"
 
 	"example.com/go-backend/internal/platform/errs"
 )
@@ -14,8 +15,9 @@ const MaxEmailLength = 254
 // not valid; obtain one with ParseEmail.
 type Email string
 
-// ParseEmail validates and normalises an address. It accepts a plain address
-// only ("a@b.co"), not display names or comments.
+// ParseEmail validates and normalises an address. It accepts a plain ASCII
+// address only ("a@b.co"): no display names, comments, address literals or
+// non-ASCII characters.
 func ParseEmail(s string) (Email, error) {
 	s = strings.ToLower(strings.TrimSpace(s))
 	invalid := func() (Email, error) {
@@ -28,6 +30,11 @@ func ParseEmail(s string) (Email, error) {
 	}
 	addr, err := mail.ParseAddress(s)
 	if err != nil || addr.Address != s || addr.Name != "" {
+		return invalid()
+	}
+	// ASCII only, no address literals: one address must have one spelling, and the
+	// database check (email = lower(email)) must agree with Go's lower-casing.
+	if strings.ContainsFunc(s, func(r rune) bool { return r >= utf8.RuneSelf || r < 0x20 || r == 0x7f }) || strings.Contains(s, "[") {
 		return invalid()
 	}
 	local, domain, ok := strings.Cut(s, "@")

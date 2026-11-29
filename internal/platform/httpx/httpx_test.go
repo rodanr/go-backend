@@ -60,6 +60,7 @@ func TestRequestID(t *testing.T) {
 		{"valid inbound id is kept", valid, true},
 		{"missing id is generated", "", false},
 		{"malicious id is replaced", "x\nforged=log line", false},
+		{"non-canonical form is replaced by the canonical one", "{" + valid + "}", false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -85,6 +86,9 @@ func TestRequestID(t *testing.T) {
 			if !tt.keep && tt.inbound != "" && seen == tt.inbound {
 				t.Fatal("untrusted id must be replaced")
 			}
+			if strings.ContainsAny(seen, "{}:") || len(seen) != 36 {
+				t.Fatalf("request id %q is not in canonical form", seen)
+			}
 			if rec.Header().Get(httpx.RequestIDHeader) != seen {
 				t.Fatal("response header must echo the request id")
 			}
@@ -105,6 +109,7 @@ func TestResponderMapsKindsToStatus(t *testing.T) {
 		{"unauthenticated", errs.ErrUnauthenticated, http.StatusUnauthorized, errs.CodeUnauthenticated},
 		{"forbidden", errs.ErrForbidden, http.StatusForbidden, errs.CodeForbidden},
 		{"version mismatch is 412", errs.ErrVersionMismatch, http.StatusPreconditionFailed, errs.CodeVersionMismatch},
+		{"missing precondition is 428", errs.ErrPreconditionRequired, http.StatusPreconditionRequired, errs.CodePreconditionRequired},
 		{"conflict", errs.ErrConflict, http.StatusConflict, errs.CodeConflict},
 		{"rate limited", errs.ErrRateLimited, http.StatusTooManyRequests, errs.CodeRateLimited},
 		{"unavailable", errs.ErrUnavailable, http.StatusServiceUnavailable, errs.CodeUnavailable},
@@ -192,6 +197,23 @@ func TestRecoverReturns500AndLogsStack(t *testing.T) {
 	}
 }
 
+func TestRecoverDoesNotAppendToAResponseThatAlreadyStarted(t *testing.T) {
+	t.Parallel()
+
+	h := httpx.Recover(discardLogger(), httpx.NewResponder(discardLogger()))(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte("partial"))
+		panic("late failure")
+	}))
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
+
+	if rec.Code != http.StatusAccepted || rec.Body.String() != "partial" {
+		t.Fatalf("status %d body %q: a second body must not be glued onto a started response", rec.Code, rec.Body.String())
+	}
+}
+
 func TestRecoverRepanicsOnAbortHandler(t *testing.T) {
 	t.Parallel()
 
@@ -265,28 +287,44 @@ func TestSecurityHeaders(t *testing.T) {
 	t.Parallel()
 
 	rec := httptest.NewRecorder()
-	httpx.SecurityHeaders()(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).
+	httpx.SecurityHeaders(false)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).
 		ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
 
 	if rec.Header().Get("X-Content-Type-Options") != "nosniff" || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("headers = %v", rec.Header())
+	}
+	if rec.Header().Get("Strict-Transport-Security") != "" {
+		t.Fatal("HSTS must be off unless asked for (development serves plain HTTP)")
+	}
+
+	hsts := httptest.NewRecorder()
+	httpx.SecurityHeaders(true)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).
+		ServeHTTP(hsts, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil))
+	if !strings.Contains(hsts.Header().Get("Strict-Transport-Security"), "max-age=") {
+		t.Fatalf("production responses need HSTS: %v", hsts.Header())
 	}
 }
 
 func TestClientIP(t *testing.T) {
 	t.Parallel()
 
+	const xff = "X-Forwarded-For"
 	tests := []struct {
-		name    string
-		header  string
-		value   string
-		trusted string
-		want    string
+		name   string
+		values []string // header lines, in the order they arrived
+		trust  httpx.ProxyTrust
+		want   string
 	}{
-		{"peer address by default", "", "", "", "192.0.2.1"},
-		{"forwarding header ignored when untrusted", "X-Forwarded-For", "203.0.113.9", "", "192.0.2.1"},
-		{"trusted header uses right-most entry", "X-Forwarded-For", "198.51.100.7, 203.0.113.9", "X-Forwarded-For", "203.0.113.9"},
-		{"garbage header falls back to peer", "X-Forwarded-For", "not-an-ip", "X-Forwarded-For", "192.0.2.1"},
+		{"peer address by default", nil, httpx.ProxyTrust{}, "192.0.2.1"},
+		{"forwarding header ignored when untrusted", []string{"203.0.113.9"}, httpx.ProxyTrust{}, "192.0.2.1"},
+		{"one proxy: right-most entry", []string{"198.51.100.7, 203.0.113.9"}, httpx.ProxyTrust{Header: xff, Hops: 1}, "203.0.113.9"},
+		{"two proxies: second from the right", []string{"198.51.100.7, 203.0.113.9"}, httpx.ProxyTrust{Header: xff, Hops: 2}, "198.51.100.7"},
+		{"fewer entries than trusted hops falls back to peer", []string{"203.0.113.9"}, httpx.ProxyTrust{Header: xff, Hops: 2}, "192.0.2.1"},
+		{"garbage header falls back to peer", []string{"not-an-ip"}, httpx.ProxyTrust{Header: xff, Hops: 1}, "192.0.2.1"},
+		// A proxy that appends its own header line instead of extending the first
+		// one must not let the client's line win: the last line is the proxy's.
+		{"several header lines: the last one counts", []string{"1.2.3.4", "203.0.113.9"}, httpx.ProxyTrust{Header: xff, Hops: 1}, "203.0.113.9"},
+		{"entries across lines count together", []string{"1.2.3.4", "198.51.100.7, 203.0.113.9"}, httpx.ProxyTrust{Header: xff, Hops: 2}, "198.51.100.7"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -294,10 +332,10 @@ func TestClientIP(t *testing.T) {
 
 			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
 			req.RemoteAddr = "192.0.2.1:5555"
-			if tt.header != "" {
-				req.Header.Set(tt.header, tt.value)
+			for _, v := range tt.values {
+				req.Header.Add(xff, v)
 			}
-			if got := httpx.ClientIP(req, tt.trusted); got != tt.want {
+			if got := httpx.ClientIP(req, tt.trust); got != tt.want {
 				t.Fatalf("ClientIP = %q, want %q", got, tt.want)
 			}
 		})
@@ -321,7 +359,8 @@ func TestETagAndIfMatch(t *testing.T) {
 		{"absent", nil, 0, true, false},
 		{"blank", str("  "), 0, true, false},
 		{"quoted", str(`"3"`), 3, false, false},
-		{"weak prefix", str(`W/"4"`), 4, false, false},
+		{"weak tag is refused (If-Match compares strongly)", str(`W/"4"`), 0, false, true},
+		{"wildcard is not supported", str("*"), 0, false, true},
 		{"bare number", str("5"), 5, false, false},
 		{"garbage", str(`"abc"`), 0, false, true},
 		{"zero", str(`"0"`), 0, false, true},
@@ -353,7 +392,7 @@ func TestRateLimitIsPerClientIPAndAnswers429WithRetryAfter(t *testing.T) {
 	t.Parallel()
 
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	h := httpx.RateLimit(ratelimit.NewMemory(clock.NewManual(rateLimitStart)), "t", 3, time.Minute, "", httpx.NewResponder(discardLogger()))(ok)
+	h := httpx.RateLimit(ratelimit.NewMemory(clock.NewManual(rateLimitStart)), "t", 3, time.Minute, httpx.ProxyTrust{}, httpx.NewResponder(discardLogger()))(ok)
 	from := func(addr string) int {
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil)
 		req.RemoteAddr = addr + ":1234"
@@ -384,7 +423,7 @@ func TestRateLimitIgnoresForgedForwardingHeadersByDefault(t *testing.T) {
 	t.Parallel()
 
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	h := httpx.RateLimit(ratelimit.NewMemory(clock.NewManual(rateLimitStart)), "t", 1, time.Minute, "", httpx.NewResponder(discardLogger()))(ok)
+	h := httpx.RateLimit(ratelimit.NewMemory(clock.NewManual(rateLimitStart)), "t", 1, time.Minute, httpx.ProxyTrust{}, httpx.NewResponder(discardLogger()))(ok)
 	do := func(forged string) int {
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil)
 		req.RemoteAddr = "198.51.100.9:1234"
@@ -404,7 +443,7 @@ func TestRateLimitTreatsAnIPv6PrefixAsOneClient(t *testing.T) {
 	t.Parallel()
 
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-	h := httpx.RateLimit(ratelimit.NewMemory(clock.NewManual(rateLimitStart)), "t", 1, time.Minute, "", httpx.NewResponder(discardLogger()))(ok)
+	h := httpx.RateLimit(ratelimit.NewMemory(clock.NewManual(rateLimitStart)), "t", 1, time.Minute, httpx.ProxyTrust{}, httpx.NewResponder(discardLogger()))(ok)
 	from := func(remote string) int {
 		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil)
 		req.RemoteAddr = remote
@@ -453,7 +492,7 @@ func TestRateLimitFailsClosedWhenTheLimiterCannotDecide(t *testing.T) {
 	t.Parallel()
 
 	reached := false
-	h := httpx.RateLimit(brokenLimiter{}, "t", 5, time.Minute, "", httpx.NewResponder(discardLogger()))(
+	h := httpx.RateLimit(brokenLimiter{}, "t", 5, time.Minute, httpx.ProxyTrust{}, httpx.NewResponder(discardLogger()))(
 		http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/", nil))
@@ -499,5 +538,84 @@ func TestTimeoutKeepsAnEarlierDeadline(t *testing.T) {
 
 	if !got.Equal(want) {
 		t.Fatalf("deadline = %v, want the caller's earlier %v", got, want)
+	}
+}
+
+// The API lives on its own mux behind a "/v1/" route of the root mux, with
+// middleware in between that copies the request. The log must still name the
+// real route, not the prefix route of the outer mux.
+func TestAccessLogNamesTheInnerRouteBehindANestedMux(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+	log := logging.New(&logs, logging.Options{Level: slog.LevelInfo, JSON: true})
+
+	inner := http.NewServeMux()
+	inner.HandleFunc("GET /v1/notes/{id}", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	root := http.NewServeMux()
+	root.Handle("/v1/", httpx.Chain(inner, httpx.RouteFrom(inner), httpx.Timeout(time.Second)))
+	h := httpx.AccessLog(log)(root)
+
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/notes/abc", nil))
+
+	var rec map[string]any
+	if err := json.Unmarshal(logs.Bytes(), &rec); err != nil {
+		t.Fatalf("log not JSON: %v: %s", err, logs.String())
+	}
+	if rec["route"] != "GET /v1/notes/{id}" {
+		t.Fatalf("route = %v, want the inner route pattern", rec["route"])
+	}
+}
+
+// A client that waits the advertised time must not be refused again for a
+// fraction of a second: Retry-After rounds up.
+func TestRetryAfterRoundsUp(t *testing.T) {
+	t.Parallel()
+
+	clk := clock.NewManual(rateLimitStart.Add(58*time.Second + 500*time.Millisecond))
+	h := httpx.RateLimit(ratelimit.NewMemory(clk), "t", 1, time.Minute, httpx.ProxyTrust{}, httpx.NewResponder(discardLogger()))(
+		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+	req := func() *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+		r.RemoteAddr = "192.0.2.1:1"
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	req()
+	limited := req()
+
+	if limited.Code != http.StatusTooManyRequests {
+		t.Fatalf("status = %d", limited.Code)
+	}
+	if got := limited.Header().Get("Retry-After"); got != "2" {
+		t.Fatalf("Retry-After = %q, want 2 (1.5 s rounded up)", got)
+	}
+}
+
+func TestACancelledRequestIsNotLoggedAsAnInternalError(t *testing.T) {
+	t.Parallel()
+
+	var logs bytes.Buffer
+	log := logging.New(&logs, logging.Options{Level: slog.LevelInfo})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	rec := httptest.NewRecorder()
+	httpx.NewResponder(log).Error(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil), context.Canceled)
+
+	if logs.Len() != 0 {
+		t.Fatalf("a client that went away is not an error worth logging: %s", logs.String())
+	}
+}
+
+func TestUnavailableTellsClientsToRetry(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	httpx.NewResponder(discardLogger()).Error(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil), errs.ErrUnavailable)
+
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("status %d, Retry-After %q", rec.Code, rec.Header().Get("Retry-After"))
 	}
 }

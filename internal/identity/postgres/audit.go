@@ -26,22 +26,9 @@ func (r *Repository) RecordAudit(ctx context.Context, e domain.AuditEntry) error
 	return nil
 }
 
-// ListAudit returns a user's most recent audit entries, newest first.
-func (r *Repository) ListAudit(ctx context.Context, userID ids.ID, limit int) ([]domain.AuditEntry, error) {
-	rows, err := r.queries().ListAuditEntries(ctx, &userID, int32(limit)) //nolint:gosec // callers pass small limits
-	if err != nil {
-		return nil, fmt.Errorf("list audit entries: %w", err)
-	}
-	out := make([]domain.AuditEntry, len(rows))
-	for i, row := range rows {
-		out[i] = domain.AuditEntry{EventID: row.EventID, UserID: row.UserID, EventType: row.EventType, OccurredAt: row.OccurredAt, Details: row.Details}
-	}
-	return out, nil
-}
-
 const (
 	cleanupBatch    = 1000
-	cleanupMaxLoops = 100
+	cleanupMaxLoops = 100_000 // batches per step per run: in practice until nothing is left
 )
 
 // Cleanup deletes expired tokens and invites, long-revoked sessions and old audit
@@ -59,7 +46,9 @@ func (r *Repository) Cleanup(ctx context.Context, c domain.CleanupCutoffs) (doma
 		{"email tokens", &res.EmailTokens, func() (int64, error) { return q.DeleteExpiredEmailTokens(ctx, c.Tokens, cleanupBatch) }},
 		{"invites", &res.Invites, func() (int64, error) { return q.DeleteExpiredInvites(ctx, c.Tokens, cleanupBatch) }},
 		{"revoked sessions", &res.Sessions, func() (int64, error) { return q.DeleteRevokedSessions(ctx, &c.Session, cleanupBatch) }},
-		{"audit entries", &res.AuditEntries, func() (int64, error) { return q.DeleteOldAuditEntries(ctx, c.Audit, cleanupBatch) }},
+		// Retention of the audit log is fixed inside the database function: the
+		// runtime role may not delete audit rows itself.
+		{"audit entries", &res.AuditEntries, func() (int64, error) { return q.PurgeAuditLog(ctx, cleanupBatch) }},
 	}
 	for _, step := range steps {
 		for range cleanupMaxLoops {

@@ -33,7 +33,7 @@ var signedAt = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
 func sign(ts time.Time, id, typ, body string) string {
 	mac := hmac.New(sha256.New, secret)
 	for _, part := range []string{strconv.FormatInt(ts.Unix(), 10), id, typ} {
-		mac.Write([]byte(part + "."))
+		mac.Write([]byte(part + "\n"))
 	}
 	mac.Write([]byte(body))
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
@@ -41,6 +41,7 @@ func sign(ts time.Time, id, typ, body string) string {
 
 type harness struct {
 	pool   *pgxpool.Pool
+	reg    *webhook.Registry
 	server http.Handler
 	mu     sync.Mutex
 	seen   []webhook.Event
@@ -65,6 +66,7 @@ func start(t *testing.T, workers bool, handler func(context.Context, webhook.Eve
 		t.Fatal(err)
 	}
 	reg := webhook.NewRegistry()
+	h.reg = reg
 	reg.Add("acme", verifier)
 	reg.Handle("acme", "invoice.paid", func(ctx context.Context, e webhook.Event) error {
 		if handler != nil {
@@ -240,14 +242,7 @@ func TestOnlyPostIsAccepted(t *testing.T) {
 
 func eventually(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for time.Now().Before(deadline) {
-		if cond() {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", what)
+	testutil.Eventually(t, what, cond)
 }
 
 func TestAcceptedEventIsProcessedByItsHandlerAndMarkedProcessed(t *testing.T) {
@@ -357,5 +352,68 @@ func TestStaleAndFutureTimestampsAreRejected(t *testing.T) {
 	ok := signedAt.Add(-4 * time.Minute)
 	if rec := h.postAt(body, sign(ok, "evt_t", "invoice.paid", body), "evt_t", "invoice.paid", ok); rec.Code != http.StatusOK {
 		t.Errorf("inside the tolerance: status %d", rec.Code)
+	}
+}
+
+// Event types contain dots ("invoice.paid"), so a "."-joined message would let
+// an attacker who captured one delivery move the id/type boundary and replay it
+// as a different event with the same signature.
+func TestMovingTheBoundaryBetweenIdAndTypeInvalidatesTheSignature(t *testing.T) {
+	t.Parallel()
+	h := start(t, false, nil)
+	body := `{}`
+	sig := sign(signedAt, "evt_1.invoice", "paid", body) // captured: id "evt_1.invoice", type "paid"
+
+	if rec := h.post(body, sig, "evt_1", "invoice.paid"); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("re-split id/type: status %d, want 401", rec.Code)
+	}
+	if n := h.count(t, `SELECT count(*) FROM webhook_events`); n != 0 {
+		t.Fatalf("%d events recorded from a re-split delivery", n)
+	}
+}
+
+func TestControlCharactersInTheEventIdentityAreRefused(t *testing.T) {
+	t.Parallel()
+	h := start(t, false, nil)
+	body := `{}`
+
+	for _, id := range []string{"evt\n1", "evt\x001", "evt\r1"} {
+		if rec := h.post(body, sign(signedAt, id, "invoice.paid", body), id, "invoice.paid"); rec.Code != http.StatusUnauthorized {
+			t.Errorf("id %q: status %d, want 401", id, rec.Code)
+		}
+	}
+}
+
+func TestProviderNamesMustBePlainSlugs(t *testing.T) {
+	t.Parallel()
+	v, _ := webhook.NewHMACVerifier(secret, "X-Signature", "X-Timestamp", "X-Event-Id", "X-Event-Type", clock.Fixed(signedAt))
+
+	for _, name := range []string{"", "Has Space", "{id}", "a/b", "UPPER", strings.Repeat("a", 51), "-lead"} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("provider %q must be refused at registration", name)
+				}
+			}()
+			webhook.NewRegistry().Add(name, v)
+		}()
+	}
+	webhook.NewRegistry().Add("stripe", v)
+	webhook.NewRegistry().Add("acme-pay_2", v)
+}
+
+// Bodies are buffered before their signature can be checked, and anyone can send
+// one: only a bounded number are read at a time.
+func TestOnlyABoundedNumberOfDeliveriesAreBufferedAtOnce(t *testing.T) {
+	t.Parallel()
+	h := start(t, false, nil)
+	release := h.reg.HoldAllReceivers()
+	defer release()
+
+	body := `{}`
+	rec := h.post(body, sign(signedAt, "evt_1", "invoice.paid", body), "evt_1", "invoice.paid")
+
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") == "" {
+		t.Fatalf("status %d, Retry-After %q: a full receiver must ask the sender to retry", rec.Code, rec.Header().Get("Retry-After"))
 	}
 }

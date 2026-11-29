@@ -11,6 +11,7 @@ import (
 	"example.com/go-backend/internal/notes/domain"
 	"example.com/go-backend/internal/notes/service"
 	"example.com/go-backend/internal/platform/authctx"
+	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/httpx"
 	"example.com/go-backend/internal/platform/ids"
 )
@@ -80,8 +81,13 @@ func (h *Handler) UpdateNote(ctx context.Context, req api.UpdateNoteRequestObjec
 	if err != nil {
 		return nil, err
 	}
+	if ifVersion == nil {
+		// A PUT replaces the whole note: without the version the caller saw it would
+		// silently overwrite whatever changed since.
+		return nil, errs.ErrPreconditionRequired
+	}
 	note, err := h.svc.Update(ctx, actor, ids.ID(req.Id), service.UpdateInput{
-		Title: req.Body.Title, Body: deref(req.Body.Body), IfVersion: ifVersion,
+		Title: req.Body.Title, Body: deref(req.Body.Body), IfVersion: *ifVersion,
 	})
 	if err != nil {
 		return nil, err

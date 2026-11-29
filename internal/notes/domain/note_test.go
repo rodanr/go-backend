@@ -26,8 +26,6 @@ func newNote(t *testing.T) *domain.Note {
 	return n
 }
 
-func intp(v int) *int { return &v }
-
 func TestCreateValidates(t *testing.T) {
 	t.Parallel()
 
@@ -44,6 +42,13 @@ func TestCreateValidates(t *testing.T) {
 		{"title at the limit", strings.Repeat("a", domain.MaxTitleLength), "", ""},
 		{"body too long", "ok", strings.Repeat("b", domain.MaxBodyLength+1), "body"},
 		{"counts runes not bytes", strings.Repeat("é", domain.MaxTitleLength), "", ""},
+		// Postgres cannot store NUL: it must be refused here, not become a 500.
+		{"NUL in the title", "a\x00b", "", "title"},
+		{"NUL in the body", "ok", "a\x00b", "body"},
+		{"other control characters in the body", "ok", "bell\x07", "body"},
+		{"line breaks and tabs in the body are fine", "ok", "line one\r\n\tline two", ""},
+		{"a line break in the title", "two\nlines", "", "title"},
+		{"invalid UTF-8 in the body", "ok", "bad \xff bytes", "body"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -80,15 +85,16 @@ func TestEdit(t *testing.T) {
 		name     string
 		prepare  func(n *domain.Note)
 		actor    ids.ID
-		ifVer    *int
+		ifVer    int
 		wantCode string
 	}{
-		{"owner edits", nil, owner, nil, ""},
-		{"owner edits with the current version", nil, owner, intp(1), ""},
-		{"stale version is rejected", nil, owner, intp(7), errs.CodeVersionMismatch},
-		{"someone else sees not found", nil, other, nil, errs.CodeNotFound},
-		{"someone else with a stale version still sees not found", nil, other, intp(7), errs.CodeNotFound},
-		{"archived notes are read-only", func(n *domain.Note) { _ = n.Archive(owner, t0) }, owner, nil, domain.CodeArchived},
+		{"owner edits", nil, owner, 1, ""},
+		{"owner edits with the current version", nil, owner, 1, ""},
+		{"stale version is rejected", nil, owner, 7, errs.CodeVersionMismatch},
+		{"a missing version (0) never matches", nil, owner, 0, errs.CodeVersionMismatch},
+		{"someone else sees not found", nil, other, 1, errs.CodeNotFound},
+		{"someone else with a stale version still sees not found", nil, other, 7, errs.CodeNotFound},
+		{"archived notes are read-only", func(n *domain.Note) { _ = n.Archive(owner, t0) }, owner, 1, domain.CodeArchived},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -122,7 +128,7 @@ func TestEdit(t *testing.T) {
 func TestEditValidatesLikeCreate(t *testing.T) {
 	t.Parallel()
 	n := newNote(t)
-	if err := n.Edit(owner, "  ", "", t1, nil); !errs.Is(err, domain.CodeInvalid) {
+	if err := n.Edit(owner, "  ", "", t1, 1); !errs.Is(err, domain.CodeInvalid) {
 		t.Fatalf("err = %v", err)
 	}
 }

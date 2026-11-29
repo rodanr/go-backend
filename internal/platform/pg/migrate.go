@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
+	"slices"
 	"strconv"
 
 	"github.com/jackc/pgx/v5/stdlib"
@@ -40,13 +41,13 @@ func Migrate(ctx context.Context, url string, fsys fs.FS) error {
 
 var migrationFile = regexp.MustCompile(`^(\d+)_.*\.sql$`)
 
-// LatestVersion returns the highest migration version embedded in fsys.
-func LatestVersion(fsys fs.FS) (int64, error) {
+// EmbeddedVersions returns every migration version embedded in fsys, ascending.
+func EmbeddedVersions(fsys fs.FS) ([]int64, error) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
-		return 0, fmt.Errorf("read migrations: %w", err)
+		return nil, fmt.Errorf("read migrations: %w", err)
 	}
-	var latest int64
+	var versions []int64
 	for _, e := range entries {
 		m := migrationFile.FindStringSubmatch(e.Name())
 		if m == nil {
@@ -54,42 +55,65 @@ func LatestVersion(fsys fs.FS) (int64, error) {
 		}
 		v, err := strconv.ParseInt(m[1], 10, 64)
 		if err != nil {
-			return 0, fmt.Errorf("parse migration version %q: %w", e.Name(), err)
+			return nil, fmt.Errorf("parse migration version %q: %w", e.Name(), err)
 		}
-		latest = max(latest, v)
+		versions = append(versions, v)
 	}
-	return latest, nil
+	slices.Sort(versions)
+	return versions, nil
 }
 
-// AppliedVersion returns the highest applied migration version, or 0 when the
+// appliedVersions returns the versions recorded as applied, or none when the
 // history table does not exist yet.
-func AppliedVersion(ctx context.Context, q Querier) (int64, error) {
-	var v sql.NullInt64
-	err := q.QueryRow(ctx,
-		`SELECT max(version_id) FROM goose_db_version WHERE is_applied`).Scan(&v)
+func appliedVersions(ctx context.Context, q Querier) (map[int64]bool, error) {
+	rows, err := q.Query(ctx, `SELECT version_id FROM goose_db_version WHERE is_applied`)
 	if err != nil {
 		if isUndefinedTable(err) {
-			return 0, nil
+			return map[int64]bool{}, nil
 		}
-		return 0, fmt.Errorf("read applied migration version: %w", err)
+		return nil, fmt.Errorf("read applied migration versions: %w", err)
 	}
-	return v.Int64, nil
+	defer rows.Close()
+	applied := map[int64]bool{}
+	for rows.Next() {
+		var v int64
+		if err := rows.Scan(&v); err != nil {
+			return nil, fmt.Errorf("read applied migration versions: %w", err)
+		}
+		applied[v] = true
+	}
+	if err := rows.Err(); err != nil {
+		if isUndefinedTable(err) {
+			return map[int64]bool{}, nil
+		}
+		return nil, fmt.Errorf("read applied migration versions: %w", err)
+	}
+	return applied, nil
 }
 
 // MigrationsCurrent returns an error unless the database has applied every
 // migration embedded in the binary. Readiness uses it so a new binary never
-// serves traffic against an old schema.
+// serves traffic against an old schema. It checks each version, not only the
+// highest: a database whose history merely reaches the same number (an old
+// history from before a squash, or a version missing from the middle) is not
+// current.
 func MigrationsCurrent(ctx context.Context, q Querier, fsys fs.FS) error {
-	latest, err := LatestVersion(fsys)
+	want, err := EmbeddedVersions(fsys)
 	if err != nil {
 		return err
 	}
-	applied, err := AppliedVersion(ctx, q)
+	applied, err := appliedVersions(ctx, q)
 	if err != nil {
 		return err
 	}
-	if applied < latest {
-		return fmt.Errorf("database at migration %d, binary expects %d: run `app migrate`", applied, latest)
+	var missing []int64
+	for _, v := range want {
+		if !applied[v] {
+			missing = append(missing, v)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("database lacks migration(s) %v of the %d the binary expects: run `app migrate`", missing, len(want))
 	}
 	return nil
 }

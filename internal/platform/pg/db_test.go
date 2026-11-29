@@ -3,6 +3,7 @@ package pg_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -18,6 +19,30 @@ func TestMigrationsAreCurrentAfterSetup(t *testing.T) {
 
 	if err := pg.MigrationsCurrent(context.Background(), db, migrations.FS); err != nil {
 		t.Fatalf("MigrationsCurrent: %v", err)
+	}
+}
+
+// Readiness compared only the highest version, so a database whose history
+// reached the same number by a different path counted as current.
+func TestMigrationsAreNotCurrentWhenAVersionInTheMiddleIsMissing(t *testing.T) {
+	t.Parallel()
+	db := testutil.NewDB(t)
+	testutil.OwnerExec(t, db, `DELETE FROM goose_db_version WHERE version_id = 3`)
+
+	err := pg.MigrationsCurrent(context.Background(), db, migrations.FS)
+
+	if err == nil || !strings.Contains(err.Error(), "[3]") {
+		t.Fatalf("err = %v, want it to name the missing version 3", err)
+	}
+}
+
+func TestMigrationsAreNotCurrentOnAnEmptyDatabase(t *testing.T) {
+	t.Parallel()
+	db := testutil.NewDB(t)
+	testutil.OwnerExec(t, db, `DELETE FROM goose_db_version WHERE version_id > 0`)
+
+	if err := pg.MigrationsCurrent(context.Background(), db, migrations.FS); err == nil {
+		t.Fatal("a database with no applied migration is not current")
 	}
 }
 

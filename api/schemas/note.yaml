@@ -7,8 +7,9 @@ Note:
     body: { type: string }
     archived: { type: boolean }
     archived_at:
-      type: [string, "null"]
+      type: string
       format: date-time
+      description: When the note was archived; absent while it is not archived.
     created_at: { type: string, format: date-time }
     updated_at: { type: string, format: date-time }
     version:
@@ -16,16 +17,18 @@ Note:
       description: Increases on every change; also returned as the ETag.
 NoteInput:
   type: object
+  additionalProperties: false
   required: [title]
   properties:
     title:
       type: string
-      minLength: 1
       maxLength: 200
+      description: Required content (422 `notes.invalid` when empty or only blanks); at most 200 characters (400 beyond).
     body:
       type: string
       maxLength: 10000
       default: ""
+      description: Replaces the whole body, so send it on every update (an omitted body becomes empty). At most 10000 characters (400 beyond).
 NoteList:
   type: object
   required: [items]
@@ -35,5 +38,5 @@ NoteList:
       items:
         $ref: '#/Note'
     next_cursor:
-      type: [string, "null"]
-      description: Pass as `cursor` to fetch the next page; null on the last page.
+      type: string
+      description: Pass as `cursor` to fetch the next page; absent on the last page.

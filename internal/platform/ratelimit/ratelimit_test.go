@@ -143,3 +143,34 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+// One run must clear a backlog of any size, not a fixed number of batches: an
+// attacker sending one-off keys can create rows faster than a capped purge deletes.
+func TestPurgeClearsABacklogLargerThanOneHundredBatches(t *testing.T) {
+	t.Parallel()
+	pool := testutil.NewDB(t)
+	clk := clock.NewManual(t0)
+	ctx := context.Background()
+
+	const stale = 105_000 // more than 100 batches of 1000
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO rate_limits (key, window_start, hits)
+		SELECT 'old:' || g, $1, 1 FROM generate_series(1, $2) g`, t0.Add(-48*time.Hour), stale); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO rate_limits (key, window_start, hits) VALUES ('live', $1, 1)`, t0); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ratelimit.Purge(ctx, pool, clk); err != nil {
+		t.Fatal(err)
+	}
+
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM rate_limits`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 1 {
+		t.Fatalf("%d rows left, want only the live window", left)
+	}
+}

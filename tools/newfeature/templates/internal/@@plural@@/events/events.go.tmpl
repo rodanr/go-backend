@@ -23,11 +23,11 @@ const (
 	Type@@Singular@@Archived = "@@plural@@.@@singular@@_archived"
 )
 
-// @@Singular@@CreatedV1 is published when a @@singular@@ is created.
+// @@Singular@@CreatedV1 is published when a @@singular@@ is created. It carries ids only: the
+// content of a @@singular@@ is user data and does not belong in event payloads or job rows.
 type @@Singular@@CreatedV1 struct {
 	@@Singular@@ID  ids.ID    `json:"@@singular@@_id"`
 	OwnerID ids.ID    `json:"owner_id"`
-	Title   string    `json:"title"`
 	At      time.Time `json:"at"`
 }
 

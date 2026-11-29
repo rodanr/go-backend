@@ -8,7 +8,6 @@ package bootstrap
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -46,8 +45,11 @@ type App struct {
 	log     *slog.Logger
 	health  *health.Handler
 	handler http.Handler
-	admin   *Admin
-	runner  *jobs.Runner
+	// probes serves only /livez and /readyz: what a worker-only process listens
+	// on, so the image health check and orchestrators can probe every role.
+	probes http.Handler
+	admin  *Admin
+	runner *jobs.Runner
 }
 
 // Option customises New. Production wiring uses the defaults; tests and
@@ -198,24 +200,36 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		api.StdHTTPServerOptions{
 			BaseRouter: apiMux,
 			ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-				resp.Status(w, r, http.StatusBadRequest, errs.CodeInvalidRequest, err.Error())
+				// The binder's text names Go types and echoes the offending value; the
+				// client gets a fixed message, the log keeps the detail.
+				log.DebugContext(r.Context(), "request parameter rejected", "error", err)
+				resp.Status(w, r, http.StatusBadRequest, errs.CodeInvalidRequest, "a path or query parameter is invalid")
 			},
 		},
 	)
 	apiMux.HandleFunc("/", resp.NotFound)
 
+	trust := httpx.ProxyTrust{Header: cfg.TrustedProxyHeader, Hops: cfg.TrustedProxyHops}
+
 	mux := http.NewServeMux()
 	hh.Register(mux)
 	mux.Handle("/v1/", httpx.Chain(apiMux,
+		httpx.RouteFrom(apiMux),           // so the access log names the real route, also for requests rejected below
 		httpx.Timeout(cfg.RequestTimeout), // outermost: bounds every step below, including the database calls
-		// Cheapest check first: throttle credential endpoints per client IP.
-		httpx.OnPrefix("/v1/auth/", httpx.RateLimit(limiter, "auth", cfg.AuthRateLimit, time.Minute, cfg.TrustedProxyHeader, resp)),
+		// Cheapest checks first: throttle per client IP before any token lookup or
+		// body parsing, tighter for the credential endpoints.
+		httpx.OnPrefix("/v1/auth/", httpx.RateLimit(limiter, "auth", cfg.AuthRateLimit, time.Minute, trust, resp)),
+		httpx.RateLimit(limiter, "api", cfg.APIRateLimit, time.Minute, trust, resp),
 		authctx.Middleware(), // installs the principal holder before validation and authentication
 		httpx.ValidateAndAuthenticate(spec, o.authn, resp), // security first, then the contract
 	))
 	if o.webhooks != nil {
 		// Outside the OpenAPI contract: signatures are verified over the raw body.
-		o.webhooks.Mount(mux, pool, jobClient, resp, log)
+		// Same request deadline as the API; unknown providers get a problem too.
+		hooks := http.NewServeMux()
+		o.webhooks.Mount(hooks, pool, jobClient, resp, log)
+		hooks.HandleFunc("/", resp.NotFound)
+		mux.Handle("/webhooks/", httpx.Chain(hooks, httpx.RouteFrom(hooks), httpx.Timeout(cfg.RequestTimeout)))
 	}
 	mux.HandleFunc("/", resp.NotFound) // lowest priority: anything unmatched
 
@@ -223,11 +237,21 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		httpx.RequestIDMiddleware(),
 		httpx.AccessLog(log),
 		httpx.Recover(log, resp),
-		httpx.SecurityHeaders(),
+		httpx.SecurityHeaders(cfg.IsProduction()),
 		httpx.MaxBody(maxBodyBytes),
 	)
 
-	return &App{cfg: cfg, log: log, health: hh, handler: handler, admin: &Admin{svc: identitySvc}, runner: runner}, nil
+	probeMux := http.NewServeMux()
+	hh.Register(probeMux)
+	probeMux.HandleFunc("/", resp.NotFound)
+	probes := httpx.Chain(probeMux,
+		httpx.RequestIDMiddleware(),
+		httpx.AccessLog(log),
+		httpx.Recover(log, resp),
+		httpx.SecurityHeaders(cfg.IsProduction()),
+	)
+
+	return &App{cfg: cfg, log: log, health: hh, handler: handler, probes: probes, admin: &Admin{svc: identitySvc}, runner: runner}, nil
 }
 
 // Jobs returns the background job runner as a lifecycle service, for tests that
@@ -241,19 +265,26 @@ func (a *App) Admin() *Admin { return a.admin }
 // Handler returns the root HTTP handler (used by end-to-end tests).
 func (a *App) Handler() http.Handler { return a.handler }
 
+// Probes returns the handler a worker-only process serves: the health probes and
+// nothing else.
+func (a *App) Probes() http.Handler { return a.probes }
+
 // Run starts the configured components and blocks until ctx is cancelled or a
 // component fails, then shuts down in order: unready, drain, stop.
 func (a *App) Run(ctx context.Context) error {
+	// Services stop in reverse order, so list the background workers first: on
+	// shutdown the HTTP server drains first, while workers can still finish the
+	// jobs those requests enqueued, and the workers stop last.
 	var services []lifecycle.Service
-	if a.cfg.RunsAPI() {
-		srv := httpx.NewServer(a.cfg.HTTPAddr, a.handler, a.log)
-		services = append(services, lifecycle.HTTPServer("http", srv))
-	}
 	if a.cfg.RunsWorkers() {
 		services = append(services, a.runner.Service())
 	}
-	if len(services) == 0 {
-		return errors.New("nothing to run for APP_ROLE=" + string(a.cfg.Role))
+	if a.cfg.RunsAPI() {
+		srv := httpx.NewServer(a.cfg.HTTPAddr, a.handler, a.log)
+		services = append(services, lifecycle.HTTPServer("http", srv))
+	} else {
+		srv := httpx.NewServer(a.cfg.HTTPAddr, a.probes, a.log)
+		services = append(services, lifecycle.HTTPServer("probes", srv))
 	}
 
 	a.log.InfoContext(ctx, "starting", "config", a.cfg)
@@ -266,9 +297,9 @@ func (a *App) Run(ctx context.Context) error {
 }
 
 // Migrate applies pending database migrations as the schema owner.
-func Migrate(ctx context.Context, cfg config.Config, log *slog.Logger) error {
+func Migrate(ctx context.Context, schemaOwnerURL string, log *slog.Logger) error {
 	log.InfoContext(ctx, "applying migrations")
-	if err := pg.Migrate(ctx, cfg.MigrateDatabaseURL, migrations.FS); err != nil {
+	if err := pg.Migrate(ctx, schemaOwnerURL, migrations.FS); err != nil {
 		return err
 	}
 	log.InfoContext(ctx, "migrations applied")

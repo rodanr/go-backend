@@ -133,19 +133,27 @@ type purgeWorker struct {
 func (w purgeWorker) Work(ctx context.Context, _ PurgeArgs) error {
 	// A window that started more than a day ago can no longer be counted against.
 	cutoff := w.clock.Now().Add(-24 * time.Hour)
-	for range 100 {
+	// Batches keep each statement and lock short. The loop runs until nothing is
+	// left (bounded only by the context and a very high ceiling) so a backlog from
+	// a burst of one-off keys cannot outgrow a fixed number of batches per run.
+	for range maxPurgeBatches {
 		tag, err := w.db.Exec(ctx, `
 			DELETE FROM rate_limits WHERE key IN (
-				SELECT x.key FROM rate_limits x WHERE x.window_start < $1 LIMIT 1000)`, cutoff)
+				SELECT x.key FROM rate_limits x WHERE x.window_start < $1 LIMIT $2)`, cutoff, purgeBatch)
 		if err != nil {
 			return fmt.Errorf("purge rate limits: %w", err)
 		}
-		if tag.RowsAffected() < 1000 {
+		if tag.RowsAffected() < purgeBatch {
 			return nil
 		}
 	}
 	return nil
 }
+
+const (
+	purgeBatch      = 1000
+	maxPurgeBatches = 100_000 // 100 million rows per run
+)
 
 // RegisterJobs registers the hourly purge of old counters.
 func RegisterJobs(jr *jobs.Registry, db pg.Querier, clk clock.Clock) {

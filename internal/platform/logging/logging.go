@@ -23,6 +23,17 @@ func With(ctx context.Context, attrs ...slog.Attr) context.Context {
 	return context.WithValue(ctx, ctxKey{}, merged)
 }
 
+// Attr returns the value of the string attribute key attached to ctx with With.
+func Attr(ctx context.Context, key string) (string, bool) {
+	attrs, _ := ctx.Value(ctxKey{}).([]slog.Attr)
+	for i := len(attrs) - 1; i >= 0; i-- {
+		if attrs[i].Key == key {
+			return attrs[i].Value.String(), true
+		}
+	}
+	return "", false
+}
+
 // Options configure New.
 type Options struct {
 	Level slog.Level

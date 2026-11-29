@@ -54,11 +54,10 @@ func TestRunStopsInReverseOrderAfterDrain(t *testing.T) {
 	var events []string
 	a, b := newRecorder("api", &events, &mu), newRecorder("jobs", &events, &mu)
 
+	// Shutdown requested from the start: Run must still start, drain and stop
+	// everything in order, whatever the scheduling.
 	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		time.Sleep(20 * time.Millisecond)
-		cancel()
-	}()
+	cancel()
 
 	err := lifecycle.Run(ctx, lifecycle.Options{
 		Log:   quiet(),
@@ -115,5 +114,79 @@ func TestRunReportsStopErrors(t *testing.T) {
 
 	if err == nil {
 		t.Fatal("stop errors must be returned")
+	}
+}
+
+// ctxService is a Service whose Start only returns when its context is cancelled
+// (like jobs.Runner.Service), and whose Stop does nothing.
+func ctxService(name string) lifecycle.Service {
+	return lifecycle.Service{
+		Name:  name,
+		Start: func(ctx context.Context) error { <-ctx.Done(); return nil },
+		Stop:  func(context.Context) error { return nil },
+	}
+}
+
+// A failed service must not leave the others blocked until the grace period
+// ends: Run cancels the context it started them with.
+func TestFailureDoesNotWaitForTheGracePeriodOrTheDrainDelay(t *testing.T) {
+	t.Parallel()
+
+	boom := errors.New("listen: address in use")
+	failing := lifecycle.Service{
+		Name:  "http",
+		Start: func(context.Context) error { return boom },
+		Stop:  func(context.Context) error { return nil },
+	}
+
+	began := time.Now()
+	err := lifecycle.Run(context.Background(), lifecycle.Options{
+		Log: quiet(), Grace: 5 * time.Second, DrainDelay: 3 * time.Second,
+	}, ctxService("jobs"), failing)
+
+	if !errors.Is(err, boom) {
+		t.Fatalf("err = %v, want the startup failure", err)
+	}
+	if err != nil && errors.Is(err, lifecycle.ErrNotStopped) {
+		t.Fatalf("a clean stop was reported as stuck: %v", err)
+	}
+	if took := time.Since(began); took > time.Second {
+		t.Fatalf("shutdown took %v after a startup failure; it must not wait for the grace period or the drain delay", took)
+	}
+}
+
+// One service that ignores its stop deadline must not use up the budget of the
+// services stopped after it.
+func TestEachServiceGetsItsOwnSliceOfTheGracePeriod(t *testing.T) {
+	t.Parallel()
+
+	stuck := lifecycle.Service{
+		Name:  "stuck",
+		Start: func(ctx context.Context) error { <-ctx.Done(); return nil },
+		Stop:  func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() },
+	}
+	var laterBudget time.Duration
+	later := lifecycle.Service{
+		Name:  "later",
+		Start: func(ctx context.Context) error { <-ctx.Done(); return nil },
+		Stop: func(ctx context.Context) error {
+			d, ok := ctx.Deadline()
+			if !ok || ctx.Err() != nil {
+				return errors.New("later service started with no usable stop deadline")
+			}
+			laterBudget = time.Until(d)
+			return nil
+		},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	// Stop order is reverse start order: stuck stops first.
+	err := lifecycle.Run(ctx, lifecycle.Options{Log: quiet(), Grace: 600 * time.Millisecond}, later, stuck)
+	if err == nil {
+		t.Fatal("the stuck service must be reported")
+	}
+	if laterBudget < 150*time.Millisecond {
+		t.Fatalf("the service stopped after a stuck one had only %v left", laterBudget)
 	}
 }

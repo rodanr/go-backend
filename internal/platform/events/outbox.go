@@ -38,10 +38,22 @@ func NewRegistry() *Registry { return &Registry{subs: map[key][]subscriber{}} }
 //
 // Handlers must be idempotent: delivery is at least once. Cross-feature reactions
 // subscribe to the producing feature's public events package.
+//
+// Subscribe panics on an empty name or one already registered for the event: both
+// are wiring mistakes that would otherwise drop a subscriber without a trace
+// (the delivery job is de-duplicated by name, and lookup returns the first).
 func Subscribe[T any](r *Registry, name, eventType string, version int, handler func(ctx context.Context, env Envelope, payload T) error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	k := key{eventType, version}
+	if name == "" {
+		panic("events: subscriber name must not be empty")
+	}
+	for _, s := range r.subs[k] {
+		if s.name == name {
+			panic(fmt.Sprintf("events: subscriber %q is already registered for %s v%d", name, eventType, version))
+		}
+	}
 	r.subs[k] = append(r.subs[k], subscriber{
 		name: name,
 		handle: func(ctx context.Context, env Envelope) error {

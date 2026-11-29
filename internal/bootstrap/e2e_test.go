@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -103,7 +104,7 @@ var withWorkers = bootstrap.WithJobPollInterval(200 * time.Millisecond)
 // every notes test exercises the real identity feature.
 func newEnvWith(t *testing.T, extra map[string]string, workers bool, opts ...bootstrap.Option) *env {
 	t.Helper()
-	vars := map[string]string{"DATABASE_URL": "postgres://app:app@localhost:5432/app?sslmode=disable"}
+	vars := map[string]string{"APP_ENV": "development", "DATABASE_URL": "postgres://app:app@localhost:5432/app?sslmode=disable"}
 	maps.Copy(vars, extra)
 	cfg, err := config.LoadFrom(vars)
 	if err != nil {
@@ -259,9 +260,25 @@ func TestValidationErrors(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 
+	// Shape and hard size limits are the contract's (400); what a value means is
+	// the domain's (422): an empty title is a rule, not a malformed request.
 	empty, _ := e.as("alice-token").CreateNoteWithResponse(ctx, apiclient.NoteInput{Title: ""})
-	if empty.StatusCode() != http.StatusBadRequest || problemCode(empty.ApplicationproblemJSON400) != errs.CodeInvalidRequest {
-		t.Fatalf("contract violation: status %d: %s", empty.StatusCode(), empty.Body)
+	if empty.StatusCode() != http.StatusUnprocessableEntity || problemCode(empty.ApplicationproblemJSON422) != "notes.invalid" {
+		t.Fatalf("empty title: status %d: %s", empty.StatusCode(), empty.Body)
+	}
+
+	tooLong, _ := e.as("alice-token").CreateNoteWithResponse(ctx, apiclient.NoteInput{Title: strings.Repeat("a", 201)})
+	if tooLong.StatusCode() != http.StatusBadRequest || problemCode(tooLong.ApplicationproblemJSON400) != errs.CodeInvalidRequest {
+		t.Fatalf("over the hard size limit: status %d: %s", tooLong.StatusCode(), tooLong.Body)
+	}
+	if errs := tooLong.ApplicationproblemJSON400.Errors; errs == nil || len(*errs) != 1 || (*errs)[0].Field != "body.title" {
+		t.Fatalf("the 400 must name the property: %+v", tooLong.ApplicationproblemJSON400)
+	}
+
+	// Postgres cannot store NUL; it must be a 422, never a 500.
+	nul, _ := e.as("alice-token").CreateNoteWithResponse(ctx, apiclient.NoteInput{Title: "ok", Body: body("a\x00b")})
+	if nul.StatusCode() != http.StatusUnprocessableEntity {
+		t.Fatalf("NUL in a note: status %d: %s", nul.StatusCode(), nul.Body)
 	}
 
 	blank, _ := e.as("alice-token").CreateNoteWithResponse(ctx, apiclient.NoteInput{Title: "   "})
@@ -302,7 +319,7 @@ func TestNotesArePrivate(t *testing.T) {
 		t.Fatal("a stranger must not be able to tell 'not yours' from 'does not exist'")
 	}
 
-	upd, _ := e.as("bob-token").UpdateNoteWithResponse(ctx, note.Id, &apiclient.UpdateNoteParams{}, apiclient.NoteInput{Title: "hijack"})
+	upd, _ := e.as("bob-token").UpdateNoteWithResponse(ctx, note.Id, &apiclient.UpdateNoteParams{IfMatch: body(`"1"`)}, apiclient.NoteInput{Title: "hijack"})
 	arch, _ := e.as("bob-token").ArchiveNoteWithResponse(ctx, note.Id)
 	if upd.StatusCode() != http.StatusNotFound || arch.StatusCode() != http.StatusNotFound {
 		t.Fatalf("update/archive by a stranger: %d / %d", upd.StatusCode(), arch.StatusCode())
@@ -356,7 +373,7 @@ func TestArchiveFlow(t *testing.T) {
 	if again.StatusCode() != http.StatusConflict {
 		t.Fatalf("archiving twice status = %d", again.StatusCode())
 	}
-	edit, _ := c.UpdateNoteWithResponse(ctx, note.Id, &apiclient.UpdateNoteParams{}, apiclient.NoteInput{Title: "nope"})
+	edit, _ := c.UpdateNoteWithResponse(ctx, note.Id, &apiclient.UpdateNoteParams{IfMatch: body(`"2"`)}, apiclient.NoteInput{Title: "nope"})
 	if edit.StatusCode() != http.StatusConflict {
 		t.Fatalf("editing an archived note status = %d", edit.StatusCode())
 	}
@@ -405,5 +422,91 @@ func TestListPagination(t *testing.T) {
 	bad, _ := c.ListNotesWithResponse(ctx, &apiclient.ListNotesParams{Cursor: &junk})
 	if bad.StatusCode() != http.StatusUnprocessableEntity {
 		t.Fatalf("garbage cursor status = %d", bad.StatusCode())
+	}
+}
+
+// The binder's own message names Go types and echoes what was sent; clients get a
+// fixed one.
+func TestAMalformedPathParameterIsA400WithAFixedMessage(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+
+	res, err := e.as("alice-token").GetNoteWithResponse(context.Background(), openapi_types.UUID{})
+	if err != nil || res.StatusCode() != http.StatusNotFound {
+		t.Fatalf("a nil uuid is a valid uuid that does not exist: %v %d", err, res.StatusCode())
+	}
+
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, e.server.URL+"/v1/notes/not-a-uuid-<script>", nil)
+	req.Header.Set("Authorization", "Bearer "+e.tokens["alice-token"])
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(resp.Body)
+
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d: %s", resp.StatusCode, raw)
+	}
+	if strings.Contains(string(raw), "script") || strings.Contains(string(raw), "UUID") {
+		t.Fatalf("the response echoes the input or names internals: %s", raw)
+	}
+}
+
+func TestOversizedBodiesAre413(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, e.server.URL+"/v1/notes",
+		strings.NewReader(`{"title":"x","body":"`+strings.Repeat("a", 2<<20)+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+e.tokens["alice-token"])
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413", resp.StatusCode)
+	}
+}
+
+// A PUT replaces the whole note, so it must say which version it replaces.
+func TestUpdateWithoutIfMatchIsRefused(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	ctx := context.Background()
+	note := e.createNote("alice-token", "v1")
+
+	res, _ := e.as("alice-token").UpdateNoteWithResponse(ctx, note.Id, &apiclient.UpdateNoteParams{}, apiclient.NoteInput{Title: "v2"})
+
+	if res.StatusCode() != http.StatusPreconditionRequired || problemCode(res.ApplicationproblemJSON428) != errs.CodePreconditionRequired {
+		t.Fatalf("status %d: %s", res.StatusCode(), res.Body)
+	}
+	if got, _ := e.as("alice-token").GetNoteWithResponse(ctx, note.Id); got.JSON200.Title != "v1" {
+		t.Fatal("a refused update must not change the note")
+	}
+}
+
+// A misspelt optional field used to be ignored, and an update then wiped the body.
+func TestUnknownRequestPropertiesAreRefused(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	note := e.createNote("alice-token", "keep me")
+
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPut, e.server.URL+"/v1/notes/"+note.Id.String(),
+		strings.NewReader(`{"title":"keep me","bdoy":"typo"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("If-Match", `"1"`)
+	req.Header.Set("Authorization", "Bearer "+e.tokens["alice-token"])
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
 	}
 }

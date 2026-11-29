@@ -29,6 +29,9 @@ const (
 	KindConflict
 	// KindPrecondition means an If-Match style precondition no longer holds.
 	KindPrecondition
+	// KindPreconditionRequired means the request must carry an If-Match style
+	// precondition and did not (HTTP 428).
+	KindPreconditionRequired
 	// KindRateLimited means the caller must slow down.
 	KindRateLimited
 	// KindUnavailable means a dependency is temporarily unavailable.
@@ -51,6 +54,8 @@ func (k Kind) String() string {
 		return "conflict"
 	case KindPrecondition:
 		return "precondition_failed"
+	case KindPreconditionRequired:
+		return "precondition_required"
 	case KindRateLimited:
 		return "rate_limited"
 	case KindUnavailable:

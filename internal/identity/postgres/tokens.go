@@ -13,6 +13,10 @@ import (
 	"example.com/go-backend/internal/platform/ids"
 )
 
+// emailTokenLockNamespace is the first key of the advisory locks that serialise
+// email token issuance.
+const emailTokenLockNamespace = 7302411
+
 // CreateEmailToken stores a single-use token for the user and invalidates any
 // earlier unused token of the same purpose, so only the newest link works.
 func (r *Repository) CreateEmailToken(ctx context.Context, userID ids.ID, purpose domain.EmailPurpose, hash []byte, expires, now time.Time) error {
@@ -20,8 +24,10 @@ func (r *Repository) CreateEmailToken(ctx context.Context, userID ids.ID, purpos
 		// Serialise issuance per (user, purpose). Under READ COMMITTED two concurrent
 		// requests would each miss the other's uncommitted token and both stay
 		// valid, breaking "only the newest link works". An advisory lock (not a lock
-		// on the users row) avoids a lock-order cycle with token consumption.
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, userID.String()+":"+string(purpose)); err != nil {
+		// on the users row) avoids a lock-order cycle with token consumption. The
+		// two-key form keeps our locks in a namespace of their own: the single-key
+		// space is shared with every other advisory lock in the database.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1::int, hashtext($2))`, emailTokenLockNamespace, userID.String()+":"+string(purpose)); err != nil {
 			return fmt.Errorf("lock email token issuance: %w", err)
 		}
 		q := identitydb.New(tx)

@@ -37,17 +37,20 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Session, error) {
 	// Limit attempts per address, known or not: the same budget and the same single
 	// counter write for every address, so this neither reveals which exist nor
 	// lets distributed guessing sidestep the per-account backoff.
-	allowed, _, err := s.limits.Allow(ctx, ratelimit.KeyForEmail("login", in.Email), loginAttemptsPerEmail, loginAttemptWindow)
+	// Limit attempts per address, known or not: the same budget and the same single
+	// counter write for every address, so this neither reveals which exist nor
+	// lets distributed guessing sidestep the per-account backoff. Malformed
+	// addresses all share one budget instead of each getting a row of their own.
+	email, parseErr := domain.ParseEmail(in.Email)
+	limitKey := "malformed"
+	if parseErr == nil {
+		limitKey = email.String()
+	}
+	allowed, _, err := s.limits.Allow(ctx, ratelimit.KeyForEmail("login", limitKey), loginAttemptsPerEmail, loginAttemptWindow)
 	if err != nil {
 		return Session{}, err
 	}
-	if !allowed {
-		s.hasher.DummyVerify(ctx, in.Password)
-		return Session{}, domain.ErrInvalidCredentials
-	}
-
-	email, err := domain.ParseEmail(in.Email)
-	if err != nil {
+	if !allowed || parseErr != nil {
 		s.hasher.DummyVerify(ctx, in.Password)
 		return Session{}, domain.ErrInvalidCredentials
 	}

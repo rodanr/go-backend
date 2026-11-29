@@ -30,7 +30,7 @@ func admin(ctx context.Context, args []string, stdin io.Reader, stdout, stderr i
 	if err != nil {
 		return err
 	}
-	log, err := newLogger(cfg, stderr)
+	log, err := newLogger(cfg.LogLevel, cfg.IsProduction(), stderr)
 	if err != nil {
 		return err
 	}

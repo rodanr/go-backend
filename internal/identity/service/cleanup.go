@@ -8,11 +8,12 @@ import (
 )
 
 // Retention for housekeeping. Tokens and invites are useless once expired; they
-// are kept a day for debugging. Audit entries are kept a year.
+// are kept a day for debugging. Audit entries are kept a year; that cutoff lives in
+// the database function that deletes them (the runtime role cannot delete audit
+// rows itself).
 const (
 	tokenRetention   = 24 * time.Hour
 	sessionRetention = 30 * 24 * time.Hour
-	auditRetention   = 365 * 24 * time.Hour
 )
 
 // Cleanup deletes expired tokens and invites, revoked sessions and old audit
@@ -20,7 +21,7 @@ const (
 func (s *Service) Cleanup(ctx context.Context) error {
 	now := s.clock.Now()
 	res, err := s.repo.Cleanup(ctx, domain.CleanupCutoffs{
-		Tokens: now.Add(-tokenRetention), Session: now.Add(-sessionRetention), Audit: now.Add(-auditRetention),
+		Tokens: now.Add(-tokenRetention), Session: now.Add(-sessionRetention),
 	})
 	if err != nil {
 		return err

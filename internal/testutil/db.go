@@ -86,7 +86,7 @@ func NewDB(t testing.TB) *pgxpool.Pool {
 	}
 
 	pool, err := pg.Connect(ctx, userURL(t, setup.adminURL, "app", "app", name), pg.PoolOptions{
-		MaxConns: 5, MaxConnLifetime: time.Hour, MaxConnIdleTime: time.Minute,
+		MaxConns: 3, MaxConnLifetime: time.Hour, MaxConnIdleTime: time.Minute,
 	})
 	if err != nil {
 		t.Fatalf("connect as runtime role: %v", err)

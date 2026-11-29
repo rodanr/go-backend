@@ -119,11 +119,19 @@ func (r *Repository) Get(ctx context.Context, id, owner ids.ID) (*domain.Note, e
 	return noteFromRow(row), nil
 }
 
-// List returns up to p.Limit notes, newest first.
+// List returns up to p.Limit notes, newest first. The default list and the one
+// with archived notes are separate queries so the default can use the partial
+// index of active notes.
 func (r *Repository) List(ctx context.Context, p domain.ListParams) ([]*domain.Note, error) {
-	rows, err := notesdb.New(r.q).ListNotes(ctx, notesdb.ListNotesParams{
-		OwnerID: p.Owner, IncludeArchived: p.IncludeArchived, After: p.After, RowLimit: int32(p.Limit), //nolint:gosec // Limit is clamped by page.Limit
-	})
+	q := notesdb.New(r.q)
+	limit := int32(p.Limit) //nolint:gosec // Limit is clamped by page.Limit
+	var rows []notesdb.Note
+	var err error
+	if p.IncludeArchived {
+		rows, err = q.ListAllNotes(ctx, notesdb.ListAllNotesParams{OwnerID: p.Owner, After: p.After, RowLimit: limit})
+	} else {
+		rows, err = q.ListActiveNotes(ctx, notesdb.ListActiveNotesParams{OwnerID: p.Owner, After: p.After, RowLimit: limit})
+	}
 	if err != nil {
 		return nil, fmt.Errorf("list notes: %w", err)
 	}

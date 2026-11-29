@@ -24,16 +24,26 @@ type server struct {
 	cmds  []string
 	data  string
 	mute  bool // accept connections but never speak (to test timeouts)
+
+	rejectRcpt bool // refuse every recipient, naming it in the reply as real servers do
+	dropOnQuit bool // hang up instead of answering QUIT
+	done       chan struct{}
 }
 
 func newServer(t *testing.T, mute bool) *server {
+	t.Helper()
+	return newServerWith(t, func(s *server) { s.mute = mute })
+}
+
+func newServerWith(t *testing.T, configure func(*server)) *server {
 	t.Helper()
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &server{ln: ln, mute: mute}
-	t.Cleanup(func() { _ = ln.Close() })
+	s := &server{ln: ln, done: make(chan struct{})}
+	configure(s)
+	t.Cleanup(func() { close(s.done); _ = ln.Close() })
 	go s.serve()
 	return s
 }
@@ -56,7 +66,7 @@ func (s *server) serve() {
 func (s *server) handle(c net.Conn) {
 	defer func() { _ = c.Close() }()
 	if s.mute {
-		time.Sleep(5 * time.Second)
+		<-s.done // hold the connection open and silent until the test ends
 		return
 	}
 	r := bufio.NewReader(c)
@@ -75,7 +85,13 @@ func (s *server) handle(c net.Conn) {
 		case "EHLO", "HELO":
 			write("250-test")
 			write("250 8BITMIME")
-		case "MAIL", "RCPT":
+		case "MAIL":
+			write("250 ok")
+		case "RCPT":
+			if s.rejectRcpt {
+				write("550 5.1.1 <" + strings.Trim(strings.TrimPrefix(strings.ToUpper(line), "RCPT TO:"), "<>") + "> user unknown")
+				continue
+			}
 			write("250 ok")
 		case "DATA":
 			write("354 go ahead")
@@ -95,7 +111,9 @@ func (s *server) handle(c net.Conn) {
 			s.mu.Unlock()
 			write("250 queued")
 		case "QUIT":
-			write("221 bye")
+			if !s.dropOnQuit {
+				write("221 bye")
+			}
 			return
 		default:
 			write("502 not implemented")
@@ -228,5 +246,45 @@ func TestFakeRecordsAndCanFail(t *testing.T) {
 	}
 	if len(f.Sent()) != 1 {
 		t.Fatalf("sent = %v", f.Sent())
+	}
+}
+
+// The server has accepted the message when QUIT fails; reporting an error then
+// would make the job retry and send the same email twice.
+func TestAFailingQuitAfterAnAcceptedMessageIsNotAnError(t *testing.T) {
+	t.Parallel()
+	srv := newServerWith(t, func(s *server) { s.dropOnQuit = true })
+
+	err := sender(srv.addr(), nil).Send(context.Background(), mail.Message{To: "a@example.com", Subject: "Hi", Text: "x"})
+	if err != nil {
+		t.Fatalf("err = %v: the message was accepted", err)
+	}
+}
+
+// Logs and job error records must not collect recipient addresses from the
+// provider's replies.
+func TestRejectedRecipientsDoNotLeakIntoTheError(t *testing.T) {
+	t.Parallel()
+	srv := newServerWith(t, func(s *server) { s.rejectRcpt = true })
+
+	err := sender(srv.addr(), nil).Send(context.Background(), mail.Message{To: "private.person@example.com", Subject: "Hi", Text: "x"})
+
+	if err == nil || strings.Contains(strings.ToLower(err.Error()), "private.person") {
+		t.Fatalf("err = %v: want a failure without the address", err)
+	}
+}
+
+func TestASenderThatIsNotAPlainAddressIsRefusedBeforeDialing(t *testing.T) {
+	t.Parallel()
+	srv := newServer(t, false)
+
+	for _, from := range []string{"App <noreply@example.com>", "noreply@example.com\r\nBcc: x@y.z", ""} {
+		err := sender(srv.addr(), func(c *smtp.Config) { c.From = from }).Send(context.Background(), mail.Message{To: "a@example.com", Subject: "Hi", Text: "x"})
+		if err == nil {
+			t.Errorf("From %q accepted", from)
+		}
+	}
+	if conns, _, _ := srv.snapshot(); conns != 0 {
+		t.Fatalf("%d connections opened for an invalid sender", conns)
 	}
 }

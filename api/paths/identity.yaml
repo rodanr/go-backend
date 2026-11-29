@@ -19,6 +19,7 @@ signup:
       '403': { $ref: ../responses.yaml#/Problem }
       '422': { $ref: ../responses.yaml#/Problem }
       '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
 login:
   post:
     operationId: Login
@@ -41,6 +42,7 @@ login:
       '401': { $ref: ../responses.yaml#/Problem }
       '403': { $ref: ../responses.yaml#/Problem }
       '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
 refresh:
   post:
     operationId: RefreshSession
@@ -61,6 +63,7 @@ refresh:
       '400': { $ref: ../responses.yaml#/Problem }
       '401': { $ref: ../responses.yaml#/Problem }
       '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
 logout:
   post:
     operationId: Logout
@@ -70,6 +73,7 @@ logout:
       '204': { description: Signed out }
       '401': { $ref: ../responses.yaml#/Problem }
       '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
 logoutAll:
   post:
     operationId: LogoutAll
@@ -79,6 +83,7 @@ logoutAll:
       '204': { description: Signed out everywhere }
       '401': { $ref: ../responses.yaml#/Problem }
       '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
 changePassword:
   post:
     operationId: ChangePassword
@@ -96,6 +101,7 @@ changePassword:
       '401': { $ref: ../responses.yaml#/Problem }
       '429': { $ref: ../responses.yaml#/Problem }
       '422': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
 passwordReset:
   post:
     operationId: RequestPasswordReset
@@ -112,6 +118,7 @@ passwordReset:
       '202': { description: Accepted }
       '400': { $ref: ../responses.yaml#/Problem }
       '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
 passwordResetConfirm:
   post:
     operationId: ConfirmPasswordReset
@@ -129,6 +136,7 @@ passwordResetConfirm:
       '400': { $ref: ../responses.yaml#/Problem }
       '422': { $ref: ../responses.yaml#/Problem }
       '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
 verifyEmail:
   post:
     operationId: VerifyEmail
@@ -145,6 +153,7 @@ verifyEmail:
       '400': { $ref: ../responses.yaml#/Problem }
       '422': { $ref: ../responses.yaml#/Problem }
       '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
 me:
   get:
     operationId: GetMe
@@ -157,3 +166,5 @@ me:
           application/json:
             schema: { $ref: ../schemas/identity.yaml#/Account }
       '401': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }

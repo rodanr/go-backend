@@ -15,9 +15,11 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
+	"time"
 
 	"golang.org/x/crypto/argon2"
+
+	"example.com/go-backend/internal/platform/errs"
 )
 
 // Params are the argon2id cost settings.
@@ -38,37 +40,72 @@ func Default() Params {
 // Bounds applied to parameters read from a stored hash, so a corrupted or
 // hostile row cannot make verification allocate gigabytes.
 const (
-	maxMemoryKiB = 1 << 20 // 1 GiB
+	maxMemoryKiB = 256 << 10 // 256 MiB
 	maxTime      = 10
 	maxThreads   = 16
 )
+
+// ErrBusy means the hashing queue stayed full for longer than the maximum wait.
+// It reaches callers wrapped as an errs.KindUnavailable error (HTTP 503).
+var ErrBusy = errors.New("password: too many hashes in flight")
+
+// defaultMaxWait is how long a caller queues for a hashing slot before being
+// refused: long enough to ride out a burst, far shorter than a request timeout,
+// so a flood of logins cannot make every request wait out its full deadline.
+const defaultMaxWait = 2 * time.Second
 
 // ErrInvalidHash means the stored hash is not a well-formed argon2id PHC string.
 var ErrInvalidHash = errors.New("password: invalid hash format")
 
 // Hasher hashes and verifies passwords with a concurrency cap.
 type Hasher struct {
-	params Params
-	sem    chan struct{}
-
-	dummyMu sync.Mutex
-	dummy   string
+	params  Params
+	sem     chan struct{}
+	maxWait time.Duration
+	// dummy is a valid hash of a throwaway password, made once at construction,
+	// that DummyVerify checks against.
+	dummy string
 }
 
+// Option tunes a Hasher.
+type Option func(*Hasher)
+
+// WithMaxWait sets how long a caller may queue for a slot before it is refused.
+func WithMaxWait(d time.Duration) Option { return func(h *Hasher) { h.maxWait = d } }
+
 // NewHasher returns a Hasher allowing at most maxConcurrent simultaneous hashes.
-func NewHasher(p Params, maxConcurrent int) *Hasher {
+func NewHasher(p Params, maxConcurrent int, opts ...Option) *Hasher {
 	if maxConcurrent < 1 {
 		maxConcurrent = 1
 	}
-	return &Hasher{params: p, sem: make(chan struct{}, maxConcurrent)}
+	h := &Hasher{params: p, sem: make(chan struct{}, maxConcurrent), maxWait: defaultMaxWait}
+	for _, opt := range opts {
+		opt(h)
+	}
+	// Built here, outside any request and any lock, so the first unknown address
+	// does the same single verification as every later one.
+	salt := make([]byte, p.SaltLen)
+	_, _ = rand.Read(salt) // never fails: crypto/rand aborts the process instead
+	h.dummy = encode(p, salt, argon2.IDKey([]byte("dummy-password-for-timing"), salt, p.Time, p.MemoryKiB, p.Threads, p.KeyLen))
+	return h
 }
 
+// acquire takes a hashing slot, waiting at most maxWait (and never past ctx).
 func (h *Hasher) acquire(ctx context.Context) (release func(), err error) {
+	select {
+	case h.sem <- struct{}{}:
+		return func() { <-h.sem }, nil
+	default:
+	}
+	timer := time.NewTimer(h.maxWait)
+	defer timer.Stop()
 	select {
 	case h.sem <- struct{}{}:
 		return func() { <-h.sem }, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
+	case <-timer.C:
+		return nil, errs.Wrap(errs.ErrUnavailable, ErrBusy)
 	}
 }
 
@@ -112,25 +149,7 @@ func (h *Hasher) Verify(ctx context.Context, plain, encoded string) (ok, needsRe
 // it when the account does not exist so response timing does not reveal which
 // emails are registered.
 func (h *Hasher) DummyVerify(ctx context.Context, plain string) {
-	dummy, err := h.dummyHash(ctx)
-	if err != nil {
-		return // the next call retries; a failed attempt must never disable the defence for good
-	}
-	_, _, _ = h.Verify(ctx, plain, dummy)
-}
-
-func (h *Hasher) dummyHash(ctx context.Context) (string, error) {
-	h.dummyMu.Lock()
-	defer h.dummyMu.Unlock()
-	if h.dummy != "" {
-		return h.dummy, nil
-	}
-	d, err := h.Hash(context.WithoutCancel(ctx), "dummy-password-for-timing")
-	if err != nil {
-		return "", err
-	}
-	h.dummy = d
-	return d, nil
+	_, _, _ = h.Verify(ctx, plain, h.dummy)
 }
 
 func weaker(stored, current Params) bool {

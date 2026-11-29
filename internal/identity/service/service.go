@@ -23,8 +23,11 @@ type Config struct {
 	// build links in emails. Without it emails contain the bare token.
 	PublicURL string
 
-	AccessTTL      time.Duration
-	RefreshTTL     time.Duration
+	AccessTTL  time.Duration
+	RefreshTTL time.Duration
+	// MaxSessionAge is the longest a session lives, however often its refresh
+	// token is rotated: after it, signing in again is required.
+	MaxSessionAge  time.Duration
 	VerifyEmailTTL time.Duration
 	ResetTTL       time.Duration
 	InviteTTL      time.Duration
@@ -35,6 +38,7 @@ func DefaultConfig() Config {
 	return Config{
 		AccessTTL:      15 * time.Minute,
 		RefreshTTL:     30 * 24 * time.Hour,
+		MaxSessionAge:  90 * 24 * time.Hour,
 		VerifyEmailTTL: 24 * time.Hour,
 		ResetTTL:       time.Hour,
 		InviteTTL:      7 * 24 * time.Hour,

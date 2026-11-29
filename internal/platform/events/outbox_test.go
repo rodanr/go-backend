@@ -233,3 +233,29 @@ func TestUnboundClientFailsLoudly(t *testing.T) {
 		t.Fatalf("err = %v, want ErrNotBound: a misordered wiring must not silently drop events", err)
 	}
 }
+
+// A second subscriber with the same name would be dropped silently: River
+// de-duplicates its delivery job, and the registry always resolves the first.
+func TestDuplicateAndEmptySubscriberNamesAreRejectedAtRegistration(t *testing.T) {
+	t.Parallel()
+
+	noop := func(context.Context, events.Envelope, thingHappened) error { return nil }
+	reg := events.NewRegistry()
+	events.Subscribe(reg, "audit", eventType, 1, noop)
+
+	for name, call := range map[string]func(){
+		"duplicate": func() { events.Subscribe(reg, "audit", eventType, 1, noop) },
+		"empty":     func() { events.Subscribe(reg, "", eventType, 1, noop) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s subscriber name must panic at startup", name)
+				}
+			}()
+			call()
+		}()
+	}
+	// The same name for another event is fine: the name is unique per event.
+	events.Subscribe(reg, "audit", "test.other", 1, noop)
+}

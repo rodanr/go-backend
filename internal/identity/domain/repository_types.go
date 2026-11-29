@@ -56,7 +56,6 @@ type CleanupResult struct {
 type CleanupCutoffs struct {
 	Tokens  time.Time // expired tokens and invites older than this
 	Session time.Time // sessions revoked before this
-	Audit   time.Time // audit entries older than this
 }
 
 // EmailPurpose says what an email token may be used for.

@@ -42,6 +42,35 @@ CREATE TYPE app.river_job_state AS ENUM (
 
 
 --
+-- Name: purge_audit_log(integer); Type: FUNCTION; Schema: app; Owner: -
+--
+
+CREATE FUNCTION app.purge_audit_log(batch integer) RETURNS bigint
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO 'app', 'pg_temp'
+    AS $$
+DECLARE
+    removed bigint;
+BEGIN
+    IF batch < 1 OR batch > 10000 THEN
+        RAISE EXCEPTION 'batch must be between 1 and 10000';
+    END IF;
+    DELETE FROM auth_audit_log WHERE id IN (
+        SELECT x.id FROM auth_audit_log x WHERE x.occurred_at < now() - interval '1 year' LIMIT batch);
+    GET DIAGNOSTICS removed = ROW_COUNT;
+    RETURN removed;
+END;
+$$;
+
+
+--
+-- Name: FUNCTION purge_audit_log(batch integer); Type: COMMENT; Schema: app; Owner: -
+--
+
+COMMENT ON FUNCTION app.purge_audit_log(batch integer) IS 'Deletes up to batch audit rows older than one year. SECURITY DEFINER so the runtime role needs no DELETE on the table.';
+
+
+--
 -- Name: river_job_state_in_bitmask(bit, app.river_job_state); Type: FUNCTION; Schema: app; Owner: -
 --
 
@@ -169,7 +198,8 @@ CREATE TABLE app.invites (
     used_by uuid,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT invites_code_hash_check CHECK ((octet_length(code_hash) = 32)),
-    CONSTRAINT invites_email_check CHECK ((email = lower(email)))
+    CONSTRAINT invites_email_check CHECK ((email = lower(email))),
+    CONSTRAINT invites_email_length_check CHECK (((char_length(email) >= 3) AND (char_length(email) <= 254)))
 );
 
 
@@ -210,13 +240,14 @@ COMMENT ON TABLE app.notes IS 'Reference feature: personal notes owned by one us
 -- Name: rate_limits; Type: TABLE; Schema: app; Owner: -
 --
 
-CREATE TABLE app.rate_limits (
+CREATE UNLOGGED TABLE app.rate_limits (
     key text NOT NULL,
     window_start timestamp with time zone NOT NULL,
     hits bigint NOT NULL,
     CONSTRAINT rate_limits_hits_check CHECK ((hits >= 1)),
     CONSTRAINT rate_limits_key_check CHECK (((char_length(key) >= 1) AND (char_length(key) <= 200)))
-);
+)
+WITH (fillfactor='70', autovacuum_vacuum_scale_factor='0.02');
 
 
 --
@@ -649,6 +680,13 @@ CREATE INDEX invites_expires_at_idx ON app.invites USING btree (expires_at);
 --
 
 CREATE INDEX invites_used_by_idx ON app.invites USING btree (used_by);
+
+
+--
+-- Name: notes_owner_id_id_active_idx; Type: INDEX; Schema: app; Owner: -
+--
+
+CREATE INDEX notes_owner_id_id_active_idx ON app.notes USING btree (owner_id, id DESC) WHERE (archived_at IS NULL);
 
 
 --

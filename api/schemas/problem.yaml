@@ -12,8 +12,8 @@ properties:
     type: string
   code:
     type: string
-    description: Stable machine-readable error code. Clients may switch on it.
-    examples: [resource.not_found, notes.title_empty]
+    description: Stable machine-readable error code. Clients may switch on it. The full list is in docs/api.md.
+    examples: [resource.not_found, notes.invalid, identity.invalid_credentials]
   request_id:
     type: string
   errors:

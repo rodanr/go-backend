@@ -13,7 +13,7 @@ import (
 type UpdateInput struct {
 	Title     string
 	Body      string
-	IfVersion *int // from If-Match; nil means "do not check"
+	IfVersion int // from If-Match: the version the caller last saw (required)
 }
 
 // Update edits the @@singular@@. The entity decides whether the actor may.

@@ -32,9 +32,11 @@ func WithRequestID(ctx context.Context, id string) context.Context {
 func RequestIDMiddleware() Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			id := r.Header.Get(RequestIDHeader)
-			if _, err := ids.Parse(id); err != nil {
-				id = ids.New().String()
+			// Echo the canonical form: ids.Parse also accepts braces, urn: prefixes
+			// and dashless hex, none of which belong in logs and headers.
+			id := ids.New().String()
+			if parsed, err := ids.Parse(r.Header.Get(RequestIDHeader)); err == nil {
+				id = parsed.String()
 			}
 			w.Header().Set(RequestIDHeader, id)
 			next.ServeHTTP(w, r.WithContext(WithRequestID(r.Context(), id)))

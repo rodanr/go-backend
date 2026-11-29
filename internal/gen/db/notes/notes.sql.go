@@ -84,31 +84,71 @@ func (q *Queries) GetNoteForUpdate(ctx context.Context, id uuid.UUID) (Note, err
 	return i, err
 }
 
-const listNotes = `-- name: ListNotes :many
+const listActiveNotes = `-- name: ListActiveNotes :many
 SELECT id, owner_id, title, body, archived_at, created_at, updated_at, version FROM notes
 WHERE owner_id = $1
-  AND ($2::boolean OR archived_at IS NULL)
+  AND archived_at IS NULL
   -- coalesce, not ` + "`" + `IS NULL OR` + "`" + `: with a generic prepared plan the OR cannot be used
   -- as an index condition and deep pages would scan every earlier row.
-  AND id < coalesce($3::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)
+  AND id < coalesce($2::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)
 ORDER BY id DESC
-LIMIT $4
+LIMIT $3
 `
 
-type ListNotesParams struct {
-	OwnerID         uuid.UUID
-	IncludeArchived bool
-	After           *uuid.UUID
-	RowLimit        int32
+type ListActiveNotesParams struct {
+	OwnerID  uuid.UUID
+	After    *uuid.UUID
+	RowLimit int32
 }
 
-func (q *Queries) ListNotes(ctx context.Context, arg ListNotesParams) ([]Note, error) {
-	rows, err := q.db.Query(ctx, listNotes,
-		arg.OwnerID,
-		arg.IncludeArchived,
-		arg.After,
-		arg.RowLimit,
-	)
+// The default list: archived notes hidden. A separate query (not a boolean
+// parameter) so the planner can use the partial index on archived_at IS NULL.
+func (q *Queries) ListActiveNotes(ctx context.Context, arg ListActiveNotesParams) ([]Note, error) {
+	rows, err := q.db.Query(ctx, listActiveNotes, arg.OwnerID, arg.After, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Note{}
+	for rows.Next() {
+		var i Note
+		if err := rows.Scan(
+			&i.ID,
+			&i.OwnerID,
+			&i.Title,
+			&i.Body,
+			&i.ArchivedAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.Version,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listAllNotes = `-- name: ListAllNotes :many
+SELECT id, owner_id, title, body, archived_at, created_at, updated_at, version FROM notes
+WHERE owner_id = $1
+  AND id < coalesce($2::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)
+ORDER BY id DESC
+LIMIT $3
+`
+
+type ListAllNotesParams struct {
+	OwnerID  uuid.UUID
+	After    *uuid.UUID
+	RowLimit int32
+}
+
+// The list with archived notes included.
+func (q *Queries) ListAllNotes(ctx context.Context, arg ListAllNotesParams) ([]Note, error) {
+	rows, err := q.db.Query(ctx, listAllNotes, arg.OwnerID, arg.After, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}

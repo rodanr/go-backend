@@ -15,8 +15,9 @@ func MaxBody(limit int64) Middleware {
 
 // SecurityHeaders sets conservative headers on every response. An API serves
 // no HTML, so the content security policy forbids everything, and responses are
-// not cacheable by default because most carry user data.
-func SecurityHeaders() Middleware {
+// not cacheable by default because most carry user data. With hsts set (production,
+// where TLS ends at a proxy in front) browsers are told to use HTTPS only.
+func SecurityHeaders(hsts bool) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			h := w.Header()
@@ -24,6 +25,9 @@ func SecurityHeaders() Middleware {
 			h.Set("Cache-Control", "no-store")
 			h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 			h.Set("Referrer-Policy", "no-referrer")
+			if hsts {
+				h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+			}
 			next.ServeHTTP(w, r)
 		})
 	}

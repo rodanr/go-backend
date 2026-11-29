@@ -23,10 +23,11 @@ const (
 	TypeLoginFailed     = "identity.login_failed"
 )
 
-// UserRegisteredV1 is published when an account is created.
+// UserRegisteredV1 is published when an account is created. Like every event it
+// carries ids, never personal data (no email address): payloads are copied into
+// job rows, and subscribers that need more read it from the account.
 type UserRegisteredV1 struct {
 	UserID ids.ID    `json:"user_id"`
-	Email  string    `json:"email"`
 	At     time.Time `json:"at"`
 }
 

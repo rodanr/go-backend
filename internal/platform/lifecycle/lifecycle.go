@@ -38,18 +38,31 @@ type Options struct {
 	DrainDelay time.Duration
 }
 
+// ErrNotStopped is reported when a service has not returned from Start by the
+// end of the grace period.
+var ErrNotStopped = errors.New("services did not stop within the grace period")
+
 // Run starts every service and blocks until ctx is cancelled or one service
-// fails. It then drains, waits DrainDelay, and stops services in reverse start
-// order within the grace period. It returns the joined startup and shutdown
-// errors.
+// fails. It then drains, waits DrainDelay (not after a failure: nothing is
+// healthy to keep serving), and stops services in reverse start order, each
+// with its own slice of the grace period, so one that ignores its deadline
+// cannot leave the ones after it no time. It returns the joined startup and
+// shutdown errors.
+//
+// The context passed to Start is cancelled as soon as shutdown begins, so a
+// service that merely waits for it (the job runner) returns promptly. A service
+// must keep serving until its Stop is called.
 func Run(ctx context.Context, opts Options, services ...Service) error {
+	runCtx, cancelRun := context.WithCancel(ctx)
+	defer cancelRun()
+
 	failed := make(chan error, len(services))
 	done := make(chan struct{}, len(services))
 
 	for _, s := range services {
 		go func() {
 			defer func() { done <- struct{}{} }()
-			if err := s.Start(ctx); err != nil {
+			if err := s.Start(runCtx); err != nil {
 				failed <- fmt.Errorf("%s: %w", s.Name, err)
 			}
 		}()
@@ -62,6 +75,7 @@ func Run(ctx context.Context, opts Options, services ...Service) error {
 	case runErr = <-failed:
 		opts.Log.ErrorContext(ctx, "service failed, shutting down", "error", runErr)
 	}
+	cancelRun()
 
 	// Shutdown must complete even though ctx is already cancelled.
 	shutCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), opts.Grace)
@@ -70,7 +84,7 @@ func Run(ctx context.Context, opts Options, services ...Service) error {
 	if opts.Drain != nil {
 		opts.Drain()
 	}
-	if opts.DrainDelay > 0 {
+	if opts.DrainDelay > 0 && runErr == nil {
 		select {
 		case <-time.After(opts.DrainDelay):
 		case <-shutCtx.Done():
@@ -78,20 +92,30 @@ func Run(ctx context.Context, opts Options, services ...Service) error {
 	}
 
 	var stopErrs []error
-	for _, s := range slices.Backward(services) {
-		if err := s.Stop(shutCtx); err != nil {
+	for i, s := range slices.Backward(services) {
+		// An equal share of what is left for this and every service after it.
+		share := time.Until(deadlineOf(shutCtx)) / time.Duration(i+1)
+		stopCtx, cancelStop := context.WithTimeout(shutCtx, max(share, 0))
+		if err := s.Stop(stopCtx); err != nil {
 			stopErrs = append(stopErrs, fmt.Errorf("stop %s: %w", s.Name, err))
 		}
+		cancelStop()
 	}
 	for range services {
 		select {
 		case <-done:
 		case <-shutCtx.Done():
-			stopErrs = append(stopErrs, errors.New("services did not stop within the grace period"))
+			stopErrs = append(stopErrs, ErrNotStopped)
 			return errors.Join(append([]error{runErr}, stopErrs...)...)
 		}
 	}
 	return errors.Join(append([]error{runErr}, stopErrs...)...)
+}
+
+// deadlineOf returns ctx's deadline (Run always sets one).
+func deadlineOf(ctx context.Context) time.Time {
+	d, _ := ctx.Deadline()
+	return d
 }
 
 // HTTPServer adapts an *http.Server to a Service.
@@ -104,6 +128,12 @@ func HTTPServer(name string, srv *http.Server) Service {
 			}
 			return nil
 		},
-		Stop: srv.Shutdown,
+		Stop: func(ctx context.Context) error {
+			if err := srv.Shutdown(ctx); err != nil {
+				_ = srv.Close() // drop connections that outlived the deadline
+				return err
+			}
+			return nil
+		},
 	}
 }

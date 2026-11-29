@@ -8,8 +8,18 @@ import (
 	"example.com/go-backend/internal/identity/domain"
 
 	"example.com/go-backend/internal/identity/events"
+	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
+	"example.com/go-backend/internal/platform/ratelimit"
 	"example.com/go-backend/internal/platform/token"
+)
+
+// Signups per address per hour. Past it requests are silently dropped (still
+// answering 202), so nobody can make us mail a stranger's address over and over,
+// or keep replacing the password of someone's pending account.
+const (
+	signupsPerEmail = 3
+	signupWindow    = time.Hour
 )
 
 // SignupInput registers an account.
@@ -39,6 +49,14 @@ func (s *Service) Signup(ctx context.Context, in SignupInput) error {
 		inviteHash = token.Hash(in.InviteCode)
 	}
 
+	allowed, _, err := s.limits.Allow(ctx, ratelimit.KeyForEmail("signup", email.String()), signupsPerEmail, signupWindow)
+	if err != nil {
+		return err
+	}
+	if !allowed {
+		return nil // silently dropped: do not reveal the limit or the account
+	}
+
 	// Hash before touching the database so the cost does not depend on whether
 	// the address is taken.
 	hash, err := s.hasher.Hash(ctx, in.Password)
@@ -49,17 +67,24 @@ func (s *Service) Signup(ctx context.Context, in SignupInput) error {
 	now := s.clock.Now()
 	// An invitation proves control of the address, so the account starts verified.
 	user := domain.NewUser(ids.New(), email, hash, !s.cfg.OpenSignup, now)
-	registered := events.UserRegisteredV1{UserID: user.ID, Email: email.String(), At: now}
+	registered := events.UserRegisteredV1{UserID: user.ID, At: now}
 
 	var verifyToken string
 	err = s.repo.InTx(ctx, func(tx domain.Repository) error {
 		if inviteHash != nil {
 			// Redeem the invitation BEFORE creating the account. Its validity depends
 			// only on the invite and the address, so a bad invite fails identically
-			// whether or not the address is taken. If the address is taken, Create
-			// fails afterwards and the transaction rolls back, so the invitation is
-			// not burned.
+			// whether or not the address is taken. If the address belongs to a
+			// verified account the transaction rolls back, so the invitation is not
+			// burned.
 			if err := tx.ConsumeInvite(ctx, inviteHash, email, now); err != nil {
+				return err
+			}
+			existing, err := tx.FindByEmail(ctx, email)
+			switch {
+			case err == nil:
+				return s.completePendingAccount(ctx, tx, existing, inviteHash, hash, now)
+			case !errors.Is(err, errs.ErrNotFound):
 				return err
 			}
 			if err := tx.Create(ctx, user, registered); err != nil {
@@ -124,7 +149,8 @@ func (s *Service) refreshPendingSignup(ctx context.Context, email domain.Email, 
 			if u.Verified() {
 				return nil, errAlreadyVerified // verified while we were working
 			}
-			u.UpgradeHash(hash, now)
+			// A new credential: whatever throttling the old one earned goes with it.
+			u.ChangePassword(hash, now)
 			return nil, nil
 		}); err != nil {
 			return err
@@ -139,4 +165,24 @@ func (s *Service) refreshPendingSignup(ctx context.Context, email domain.Email, 
 		return ""
 	}
 	return plain
+}
+
+// completePendingAccount finishes an account that open signup left unverified,
+// when a valid invitation for its address now arrives (the deployment switched to
+// invite-only, or an operator invited the person): the invitation proves the
+// address, so the pending password is replaced and the account is verified. A
+// verified account is never touched: that is ErrEmailTaken, which rolls the
+// transaction back and keeps the invitation unused.
+func (s *Service) completePendingAccount(ctx context.Context, tx domain.Repository, existing *domain.User, inviteHash []byte, hash string, now time.Time) error {
+	if _, err := tx.Update(ctx, existing.ID, func(u *domain.User) ([]events.Event, error) {
+		if u.Verified() {
+			return nil, domain.ErrEmailTaken
+		}
+		u.ChangePassword(hash, now)
+		u.VerifyEmail(now)
+		return []events.Event{events.EmailVerifiedV1{UserID: u.ID, At: now}}, nil
+	}); err != nil {
+		return err
+	}
+	return tx.LinkInviteUser(ctx, inviteHash, existing.ID)
 }

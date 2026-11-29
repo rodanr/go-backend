@@ -1,43 +1,50 @@
 SignupInput:
   type: object
+  additionalProperties: false
   required: [email, password]
   properties:
-    email: { type: string, format: email, maxLength: 254 }
-    password: { type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024 }
+    email: { type: string, maxLength: 254 }
+    password: { type: string, format: password, writeOnly: true, maxLength: 1024 }
     invite_code:
       type: string
       maxLength: 100
       description: Required unless the server allows open signup.
 LoginInput:
   type: object
+  additionalProperties: false
   required: [email, password]
   properties:
     email: { type: string, maxLength: 254 }
-    password: { type: string, format: password, writeOnly: true, minLength: 1, maxLength: 1024 }
+    password: { type: string, format: password, writeOnly: true, maxLength: 1024 }
 RefreshInput:
   type: object
+  additionalProperties: false
   required: [refresh_token]
   properties:
     refresh_token: { type: string, maxLength: 200 }
 ChangePasswordInput:
   type: object
+  additionalProperties: false
   required: [current_password, new_password]
   properties:
     current_password: { type: string, format: password, writeOnly: true, maxLength: 1024 }
     new_password: { type: string, format: password, writeOnly: true, maxLength: 1024 }
 PasswordResetRequest:
   type: object
+  additionalProperties: false
   required: [email]
   properties:
     email: { type: string, maxLength: 254 }
 PasswordResetConfirm:
   type: object
+  additionalProperties: false
   required: [token, new_password]
   properties:
     token: { type: string, maxLength: 200 }
     new_password: { type: string, format: password, writeOnly: true, maxLength: 1024 }
 VerifyEmailInput:
   type: object
+  additionalProperties: false
   required: [token, password]
   properties:
     token: { type: string, maxLength: 200 }

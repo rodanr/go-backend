@@ -17,6 +17,7 @@ import (
 func wireIdentity(d deps) (*identitysvc.Service, *identityhttp.Handler) {
 	cfg := identitysvc.DefaultConfig()
 	cfg.OpenSignup = d.cfg.SignupMode == config.SignupOpen
+	cfg.PublicURL = d.cfg.PublicURL
 
 	svc := identitysvc.NewService(
 		identitypg.New(d.pool, d.publisher),

@@ -7,6 +7,7 @@ package domain
 import (
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"example.com/go-backend/internal/platform/errs"
@@ -53,13 +54,15 @@ func New@@Singular@@(id, owner ids.ID, title, body string, now time.Time) (*@@Si
 func (n *@@Singular@@) Archived() bool { return n.ArchivedAt != nil }
 
 // Edit replaces the title and body. Only the owner may edit; to everyone else
-// the @@singular@@ does not exist. ifVersion, when set, must equal the current version
-// (optimistic concurrency from If-Match). Archived @@plural@@ are read-only.
-func (n *@@Singular@@) Edit(actor ids.ID, title, body string, now time.Time, ifVersion *int) error {
+// the @@singular@@ does not exist. ifVersion must equal the current version (optimistic
+// concurrency from If-Match): an edit is always made against a version the
+// caller has seen, never blindly over someone else's change. Archived @@plural@@ are
+// read-only.
+func (n *@@Singular@@) Edit(actor ids.ID, title, body string, now time.Time, ifVersion int) error {
 	if err := n.requireOwner(actor); err != nil {
 		return err
 	}
-	if ifVersion != nil && *ifVersion != n.Version {
+	if ifVersion != n.Version {
 		return errs.ErrVersionMismatch
 	}
 	if n.Archived() {
@@ -96,18 +99,32 @@ func (n *@@Singular@@) requireOwner(actor ids.ID) error {
 
 func validate(title, body string) (string, error) {
 	title = strings.TrimSpace(title)
+	if !utf8.ValidString(title) {
+		title = "" // reported as required below: invalid text is not a title
+	}
 	var fields []errs.FieldError
 	switch {
 	case title == "":
 		fields = append(fields, errs.FieldError{Field: "title", Code: "required", Message: "title must not be empty"})
 	case utf8.RuneCountInString(title) > MaxTitleLength:
 		fields = append(fields, errs.FieldError{Field: "title", Code: "too_long", Message: "title is too long"})
+	case strings.ContainsFunc(title, unicode.IsControl):
+		fields = append(fields, errs.FieldError{Field: "title", Code: "invalid_characters", Message: "title must not contain control characters"})
 	}
-	if utf8.RuneCountInString(body) > MaxBodyLength {
+	switch {
+	case utf8.RuneCountInString(body) > MaxBodyLength:
 		fields = append(fields, errs.FieldError{Field: "body", Code: "too_long", Message: "body is too long"})
+	case !utf8.ValidString(body) || strings.ContainsFunc(body, isForbiddenInBody):
+		// NUL in particular cannot be stored by Postgres: it would be a 500.
+		fields = append(fields, errs.FieldError{Field: "body", Code: "invalid_characters", Message: "body must be valid text without control characters other than line breaks and tabs"})
 	}
 	if len(fields) > 0 {
 		return "", errs.WithFields(ErrInvalid, fields...)
 	}
 	return title, nil
+}
+
+// isForbiddenInBody reports control characters other than tab and line breaks.
+func isForbiddenInBody(r rune) bool {
+	return unicode.IsControl(r) && r != '\n' && r != '\r' && r != '\t'
 }

@@ -15,7 +15,7 @@ import (
 func newApp(t *testing.T) *bootstrap.App {
 	t.Helper()
 	cfg, err := config.LoadFrom(map[string]string{
-		"DATABASE_URL": "postgres://app:app@localhost:5432/app?sslmode=disable",
+		"APP_ENV": "development", "DATABASE_URL": "postgres://app:app@localhost:5432/app?sslmode=disable",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -67,5 +67,22 @@ func TestUnknownRouteIsAProblemResponse(t *testing.T) {
 	}
 	if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
 		t.Fatalf("content type = %q, want problem+json", ct)
+	}
+}
+
+// A worker-only process has no API but must still be probeable: the container
+// health check and orchestrators ask /livez and /readyz of every role.
+func TestWorkerRoleServesOnlyTheProbes(t *testing.T) {
+	t.Parallel()
+	h := newApp(t).Probes()
+
+	if rec := do(h, http.MethodGet, "/livez"); rec.Code != http.StatusOK {
+		t.Fatalf("livez = %d", rec.Code)
+	}
+	if rec := do(h, http.MethodGet, "/readyz"); rec.Code != http.StatusOK {
+		t.Fatalf("readyz = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := do(h, http.MethodGet, "/v1/me"); rec.Code != http.StatusNotFound {
+		t.Fatalf("the API must not be served by a worker: %d", rec.Code)
 	}
 }

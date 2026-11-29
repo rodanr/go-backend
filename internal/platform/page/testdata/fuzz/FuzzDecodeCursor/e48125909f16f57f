@@ -1,0 +1,2 @@
+go test fuzz v1
+string("dj\nE6ZDBhY2Y0Y2YtY2ZmYy00Y2ZiLWZmY2YtZDBlY2ZhZDBhY2Y0")

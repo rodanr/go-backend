@@ -6,12 +6,22 @@ SELECT * FROM notes WHERE id = @id AND owner_id = @owner_id;
 -- someone else is reported exactly like one that does not exist.
 SELECT * FROM notes WHERE id = @id FOR NO KEY UPDATE;
 
--- name: ListNotes :many
+-- name: ListActiveNotes :many
+-- The default list: archived notes hidden. A separate query (not a boolean
+-- parameter) so the planner can use the partial index on archived_at IS NULL.
 SELECT * FROM notes
 WHERE owner_id = @owner_id
-  AND (@include_archived::boolean OR archived_at IS NULL)
+  AND archived_at IS NULL
   -- coalesce, not `IS NULL OR`: with a generic prepared plan the OR cannot be used
   -- as an index condition and deep pages would scan every earlier row.
+  AND id < coalesce(sqlc.narg(after)::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)
+ORDER BY id DESC
+LIMIT @row_limit;
+
+-- name: ListAllNotes :many
+-- The list with archived notes included.
+SELECT * FROM notes
+WHERE owner_id = @owner_id
   AND id < coalesce(sqlc.narg(after)::uuid, 'ffffffff-ffff-ffff-ffff-ffffffffffff'::uuid)
 ORDER BY id DESC
 LIMIT @row_limit;

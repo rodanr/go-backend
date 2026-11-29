@@ -22,7 +22,7 @@ func (s *Service) Create(ctx context.Context, owner ids.ID, in CreateInput) (*do
 	if err != nil {
 		return nil, err
 	}
-	created := events.@@Singular@@CreatedV1{@@Singular@@ID: n.ID, OwnerID: owner, Title: n.Title, At: now}
+	created := events.@@Singular@@CreatedV1{@@Singular@@ID: n.ID, OwnerID: owner, At: now}
 	if err := s.repo.Create(ctx, n, created); err != nil {
 		return nil, err
 	}

@@ -34,7 +34,9 @@ type Repository interface {
 	FindByID(ctx context.Context, id ids.ID) (*User, error)
 
 	StartSession(ctx context.Context, userID, sessionID ids.ID, t Tokens, now time.Time) error
-	RotateRefresh(ctx context.Context, presentedHash []byte, next Tokens, now time.Time) (RotateResult, error)
+	// RotateRefresh exchanges a refresh token for next, exactly once. Sessions
+	// started before oldestSession are too old to refresh (Invalid).
+	RotateRefresh(ctx context.Context, presentedHash []byte, next Tokens, now, oldestSession time.Time) (RotateResult, error)
 	Authenticate(ctx context.Context, accessHash []byte, now time.Time) (userID, sessionID ids.ID, err error)
 	RevokeSession(ctx context.Context, sessionID ids.ID, now time.Time) error
 	RevokeAllSessions(ctx context.Context, userID ids.ID, now time.Time) error

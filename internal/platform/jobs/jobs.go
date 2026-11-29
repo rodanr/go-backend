@@ -13,6 +13,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,8 +23,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
 
 	"example.com/go-backend/internal/platform/lifecycle"
+	"example.com/go-backend/internal/platform/logging"
 )
 
 // Args is the payload of a job. Kind must be unique and stable: it is stored in
@@ -55,6 +58,14 @@ type adapter[A Args] struct {
 }
 
 func (a *adapter[A]) Work(ctx context.Context, job *river.Job[A]) error {
+	// The request that enqueued the job, if any, so its log lines (and a failure
+	// record) can be traced back to it.
+	var meta struct {
+		RequestID string `json:"request_id"`
+	}
+	if json.Unmarshal(job.Metadata, &meta) == nil && meta.RequestID != "" {
+		ctx = logging.With(ctx, slog.String("request_id", meta.RequestID))
+	}
 	return a.w.Work(ctx, job.Args)
 }
 
@@ -85,13 +96,20 @@ type InsertOpts struct {
 	MaxAttempts int
 }
 
-func (o *InsertOpts) river() *river.InsertOpts {
-	if o == nil {
-		return nil
+// river translates the options and attaches the request id of ctx (if any) as
+// job metadata.
+func (o *InsertOpts) river(ctx context.Context) *river.InsertOpts {
+	ro := &river.InsertOpts{}
+	if o != nil {
+		ro.MaxAttempts = o.MaxAttempts
+		if o.UniqueByArgs {
+			ro.UniqueOpts = river.UniqueOpts{ByArgs: true}
+		}
 	}
-	ro := &river.InsertOpts{MaxAttempts: o.MaxAttempts}
-	if o.UniqueByArgs {
-		ro.UniqueOpts = river.UniqueOpts{ByArgs: true}
+	if id, ok := logging.Attr(ctx, "request_id"); ok {
+		if b, err := json.Marshal(map[string]string{"request_id": id}); err == nil {
+			ro.Metadata = b
+		}
 	}
 	return ro
 }
@@ -113,7 +131,7 @@ func (c *Client) InsertTx(ctx context.Context, tx pgx.Tx, args Args, opts *Inser
 	if c.rc == nil {
 		return ErrNotBound
 	}
-	if _, err := c.rc.InsertTx(ctx, tx, args, opts.river()); err != nil {
+	if _, err := c.rc.InsertTx(ctx, tx, args, opts.river(ctx)); err != nil {
 		return fmt.Errorf("insert %s job: %w", args.Kind(), err)
 	}
 	return nil
@@ -124,10 +142,31 @@ func (c *Client) Insert(ctx context.Context, args Args, opts *InsertOpts) error 
 	if c.rc == nil {
 		return ErrNotBound
 	}
-	if _, err := c.rc.Insert(ctx, args, opts.river()); err != nil {
+	if _, err := c.rc.Insert(ctx, args, opts.river(ctx)); err != nil {
 		return fmt.Errorf("insert %s job: %w", args.Kind(), err)
 	}
 	return nil
+}
+
+// failureLogger logs every failed job attempt with what an alert needs (kind,
+// attempt, whether another follows) and never the job's arguments, which can hold
+// tokens and addresses.
+type failureLogger struct{ log *slog.Logger }
+
+func (f failureLogger) HandleError(ctx context.Context, job *rivertype.JobRow, err error) *river.ErrorHandlerResult {
+	f.record(ctx, job, err.Error(), false)
+	return nil
+}
+
+func (f failureLogger) HandlePanic(ctx context.Context, job *rivertype.JobRow, panicVal any, _ string) *river.ErrorHandlerResult {
+	f.record(ctx, job, fmt.Sprint(panicVal), true)
+	return nil
+}
+
+func (f failureLogger) record(ctx context.Context, job *rivertype.JobRow, reason string, panicked bool) {
+	f.log.ErrorContext(ctx, "job failed",
+		"job_id", job.ID, "kind", job.Kind, "attempt", job.Attempt, "max_attempts", job.MaxAttempts,
+		"will_retry", job.Attempt < job.MaxAttempts, "panicked", panicked, "error", reason)
 }
 
 // Config configures the runner.
@@ -142,6 +181,9 @@ type Config struct {
 	PollInterval time.Duration
 }
 
+// cancelWait bounds how long Stop waits for cancelled jobs to return.
+const cancelWait = 5 * time.Second
+
 // Runner executes jobs.
 type Runner struct {
 	rc      *river.Client[pgx.Tx]
@@ -151,6 +193,9 @@ type Runner struct {
 // New builds the runner over pool and binds client to it. pool must be a
 // session-mode connection when Workers > 0 (River listens for notifications).
 func New(pool *pgxpool.Pool, client *Client, reg *Registry, cfg Config) (*Runner, error) {
+	if cfg.Log == nil {
+		cfg.Log = slog.New(slog.DiscardHandler)
+	}
 	rc := &river.Config{
 		Logger: cfg.Log,
 		// Completed jobs carry rendered emails and event envelopes: keep them only
@@ -163,6 +208,9 @@ func New(pool *pgxpool.Pool, client *Client, reg *Registry, cfg Config) (*Runner
 		// non-nil list disables it. Reindex out of band as the schema owner if
 		// bloat ever matters.
 		ReindexerIndexNames: []string{},
+		// One structured line per failed attempt: the only place a stuck or failing
+		// job (a mail that never goes out) becomes visible without extra tooling.
+		ErrorHandler: failureLogger{log: cfg.Log},
 	}
 	if cfg.Workers > 0 {
 		rc.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}}
@@ -202,7 +250,11 @@ func (r *Runner) Service() lifecycle.Service {
 		},
 		Stop: func(ctx context.Context) error {
 			if err := r.rc.Stop(ctx); err != nil {
-				if cancelErr := r.rc.StopAndCancel(context.WithoutCancel(ctx)); cancelErr != nil {
+				// Jobs outlived the grace period: cancel them (they are retried by the
+				// next process), but never wait for them forever.
+				cancelCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cancelWait)
+				defer cancel()
+				if cancelErr := r.rc.StopAndCancel(cancelCtx); cancelErr != nil {
 					return errors.Join(err, cancelErr)
 				}
 			}

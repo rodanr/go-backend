@@ -23,11 +23,11 @@ const (
 	TypeNoteArchived = "notes.note_archived"
 )
 
-// NoteCreatedV1 is published when a note is created.
+// NoteCreatedV1 is published when a note is created. It carries ids only: the
+// content of a note is user data and does not belong in event payloads or job rows.
 type NoteCreatedV1 struct {
 	NoteID  ids.ID    `json:"note_id"`
 	OwnerID ids.ID    `json:"owner_id"`
-	Title   string    `json:"title"`
 	At      time.Time `json:"at"`
 }
 

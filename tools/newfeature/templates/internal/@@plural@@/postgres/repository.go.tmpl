@@ -119,11 +119,19 @@ func (r *Repository) Get(ctx context.Context, id, owner ids.ID) (*domain.@@Singu
 	return @@singular@@FromRow(row), nil
 }
 
-// List returns up to p.Limit @@plural@@, newest first.
+// List returns up to p.Limit @@plural@@, newest first. The default list and the one
+// with archived @@plural@@ are separate queries so the default can use the partial
+// index of active @@plural@@.
 func (r *Repository) List(ctx context.Context, p domain.ListParams) ([]*domain.@@Singular@@, error) {
-	rows, err := @@plural@@db.New(r.q).List@@Plural@@(ctx, @@plural@@db.List@@Plural@@Params{
-		OwnerID: p.Owner, IncludeArchived: p.IncludeArchived, After: p.After, RowLimit: int32(p.Limit), //nolint:gosec // Limit is clamped by page.Limit
-	})
+	q := @@plural@@db.New(r.q)
+	limit := int32(p.Limit) //nolint:gosec // Limit is clamped by page.Limit
+	var rows []@@plural@@db.@@Singular@@
+	var err error
+	if p.IncludeArchived {
+		rows, err = q.ListAll@@Plural@@(ctx, @@plural@@db.ListAll@@Plural@@Params{OwnerID: p.Owner, After: p.After, RowLimit: limit})
+	} else {
+		rows, err = q.ListActive@@Plural@@(ctx, @@plural@@db.ListActive@@Plural@@Params{OwnerID: p.Owner, After: p.After, RowLimit: limit})
+	}
 	if err != nil {
 		return nil, fmt.Errorf("list @@plural@@: %w", err)
 	}

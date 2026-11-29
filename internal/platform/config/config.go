@@ -21,6 +21,11 @@ import (
 	"github.com/caarlos0/env/v11"
 )
 
+// maxRequestTimeout is the longest request deadline: the HTTP server's 60s write
+// timeout runs from the end of the request headers, and the 504 problem
+// response still has to be written inside it.
+const maxRequestTimeout = 55 * time.Second
+
 // Environment names.
 const (
 	EnvDevelopment = "development"
@@ -45,13 +50,16 @@ const (
 
 // Config is the complete process configuration.
 type Config struct {
-	Env           string        `env:"APP_ENV" envDefault:"development"`
+	// Env has no default on purpose: a forgotten variable must stop the process,
+	// not silently switch off every production safeguard.
+	Env           string        `env:"APP_ENV,required"`
 	Role          Role          `env:"APP_ROLE" envDefault:"all"`
 	HTTPAddr      string        `env:"HTTP_ADDR" envDefault:":8080"`
 	LogLevel      string        `env:"LOG_LEVEL" envDefault:"info"`
 	ShutdownGrace time.Duration `env:"SHUTDOWN_GRACE" envDefault:"25s"`
-	// RequestTimeout bounds how long one API request may run. It must stay below
-	// the 60s server write timeout, or the connection is cut before the 504.
+	// RequestTimeout bounds how long one API request may run. It must leave room
+	// below the 60s server write timeout to send the 504, or the connection is cut
+	// first (see maxRequestTimeout).
 	RequestTimeout time.Duration `env:"REQUEST_TIMEOUT" envDefault:"15s"`
 	// DrainDelay is how long the instance keeps serving after turning unready,
 	// so load balancers stop routing to it before the listener closes.
@@ -63,9 +71,6 @@ type Config struct {
 	// DatabaseDirectURL must be a session-mode connection (River LISTEN). It
 	// defaults to DatabaseURL.
 	DatabaseDirectURL string `env:"DATABASE_DIRECT_URL"`
-	// MigrateDatabaseURL connects as the schema owner and is used only by
-	// `app migrate`. It defaults to DatabaseDirectURL.
-	MigrateDatabaseURL string `env:"MIGRATE_DATABASE_URL"`
 
 	// DBMaxConns is the size of the main connection pool. It is the only place
 	// the pool size is set (pool_max_conns in a URL is rejected). Job workers run
@@ -76,11 +81,20 @@ type Config struct {
 	// service runs behind a trusted proxy. Empty means forwarding headers are
 	// never trusted.
 	TrustedProxyHeader string `env:"TRUSTED_PROXY_HEADER"`
+	// TrustedProxyHops is how many trusted proxies append to that header; the
+	// client address is the Hops-th entry from the right (CDN plus load balancer: 2).
+	TrustedProxyHops int `env:"TRUSTED_PROXY_HOPS" envDefault:"1"`
 
 	SignupMode string `env:"SIGNUP_MODE" envDefault:"invite"`
 	// AuthRateLimit is the number of requests per minute one client IP may make
 	// to /v1/auth/*. Counters live in Postgres, so the limit holds across instances.
 	AuthRateLimit int `env:"AUTH_RATE_LIMIT" envDefault:"20"`
+
+	// APIRateLimit is the number of requests per minute one client IP may make to
+	// /v1/ in total (counted in Postgres like AuthRateLimit). It bounds how much
+	// database work anonymous traffic, such as random bearer tokens, can cause;
+	// size it well above what a real client (or a NAT of them) sends.
+	APIRateLimit int `env:"API_RATE_LIMIT" envDefault:"600"`
 
 	// JobWorkers is how many background jobs this process runs at once (worker
 	// and all roles).
@@ -93,6 +107,11 @@ type Config struct {
 	SMTPPassword   string `env:"SMTP_PASSWORD"`
 	SMTPFrom       string `env:"SMTP_FROM"`
 	SMTPRequireTLS bool   `env:"SMTP_REQUIRE_TLS" envDefault:"false"`
+
+	// PublicURL is the base URL of the client application; emails link to
+	// <PublicURL>/verify-email?token=... and /reset-password?token=.... Empty
+	// means emails carry the bare token.
+	PublicURL string `env:"PUBLIC_URL"`
 }
 
 // secretVars lists variables that may also be supplied as <NAME>_FILE. It is a
@@ -120,9 +139,6 @@ func LoadFrom(vars map[string]string) (Config, error) {
 
 	if cfg.DatabaseDirectURL == "" {
 		cfg.DatabaseDirectURL = cfg.DatabaseURL
-	}
-	if cfg.MigrateDatabaseURL == "" {
-		cfg.MigrateDatabaseURL = cfg.DatabaseDirectURL
 	}
 
 	if err := cfg.Validate(); err != nil {
@@ -155,8 +171,8 @@ func (c Config) Validate() error {
 	if c.ShutdownGrace <= 0 {
 		errs = append(errs, errors.New("SHUTDOWN_GRACE must be positive"))
 	}
-	if c.RequestTimeout <= 0 || c.RequestTimeout >= 60*time.Second {
-		errs = append(errs, errors.New("REQUEST_TIMEOUT must be between 0 and the 60s server write timeout"))
+	if c.RequestTimeout <= 0 || c.RequestTimeout > maxRequestTimeout {
+		errs = append(errs, fmt.Errorf("REQUEST_TIMEOUT must be between 0 and %s (the server write timeout is 60s and must leave room to send the 504)", maxRequestTimeout))
 	}
 	if c.JobWorkers < 1 {
 		errs = append(errs, errors.New("JOB_WORKERS must be at least 1"))
@@ -170,8 +186,9 @@ func (c Config) Validate() error {
 		if _, _, err := net.SplitHostPort(c.SMTPAddr); err != nil {
 			errs = append(errs, errors.New("SMTP_ADDR must be host:port"))
 		}
-		if _, err := mail.ParseAddress(c.SMTPFrom); err != nil {
-			errs = append(errs, errors.New("SMTP_FROM must be a valid email address when SMTP_ADDR is set"))
+		// A bare address: it goes into MAIL FROM:<...> and the From header as is.
+		if addr, err := mail.ParseAddress(c.SMTPFrom); err != nil || addr.Address != c.SMTPFrom || addr.Name != "" {
+			errs = append(errs, errors.New("SMTP_FROM must be a single plain email address (no display name) when SMTP_ADDR is set"))
 		}
 		if c.IsProduction() && !c.SMTPRequireTLS {
 			errs = append(errs, errors.New("SMTP_REQUIRE_TLS must be true in production"))
@@ -180,26 +197,36 @@ func (c Config) Validate() error {
 			errs = append(errs, errors.New("SMTP_PASSWORD is required with SMTP_USERNAME"))
 		}
 	}
+	if c.TrustedProxyHops < 1 || c.TrustedProxyHops > 10 {
+		errs = append(errs, errors.New("TRUSTED_PROXY_HOPS must be between 1 and 10"))
+	}
 	if c.AuthRateLimit < 1 {
 		errs = append(errs, errors.New("AUTH_RATE_LIMIT must be at least 1"))
+	}
+	if c.APIRateLimit < 1 {
+		errs = append(errs, errors.New("API_RATE_LIMIT must be at least 1"))
 	}
 	if c.DrainDelay < 0 || c.DrainDelay >= c.ShutdownGrace {
 		errs = append(errs, errors.New("DRAIN_DELAY must be zero or positive and shorter than SHUTDOWN_GRACE"))
 	}
-	if c.Role != RoleWorker && strings.TrimSpace(c.HTTPAddr) == "" {
+	if strings.TrimSpace(c.HTTPAddr) == "" {
 		errs = append(errs, errors.New("HTTP_ADDR must not be empty"))
 	}
 	for name, raw := range map[string]string{
-		"DATABASE_URL":         c.DatabaseURL,
-		"DATABASE_DIRECT_URL":  c.DatabaseDirectURL,
-		"MIGRATE_DATABASE_URL": c.MigrateDatabaseURL,
+		"DATABASE_URL":        c.DatabaseURL,
+		"DATABASE_DIRECT_URL": c.DatabaseDirectURL,
 	} {
-		if err := validatePostgresURL(raw); err != nil {
+		if err := validatePostgresURL(raw, c.IsProduction()); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 		}
 	}
-	if c.IsProduction() && strings.Contains(c.DatabaseURL, "sslmode=disable") {
-		errs = append(errs, errors.New("DATABASE_URL must not use sslmode=disable in production"))
+	if c.PublicURL != "" {
+		if err := validatePublicURL(c.PublicURL, c.IsProduction()); err != nil {
+			errs = append(errs, fmt.Errorf("PUBLIC_URL: %w", err))
+		}
+	}
+	if c.IsProduction() && c.RunsWorkers() && c.SMTPAddr == "" {
+		errs = append(errs, errors.New("SMTP_ADDR and SMTP_FROM are required in production for roles that run workers: without them every email job fails and retries"))
 	}
 
 	return errors.Join(errs...)
@@ -208,7 +235,8 @@ func (c Config) Validate() error {
 // IsProduction reports whether the process runs in production.
 func (c Config) IsProduction() bool { return c.Env == EnvProduction }
 
-// RunsAPI reports whether this process serves HTTP.
+// RunsAPI reports whether this process serves the API. A worker-only process
+// still listens on HTTP_ADDR, but only for /livez and /readyz.
 func (c Config) RunsAPI() bool { return c.Role == RoleAll || c.Role == RoleAPI }
 
 // RunsWorkers reports whether this process executes background jobs.
@@ -227,10 +255,11 @@ func (c Config) LogValue() slog.Value {
 		slog.Duration("drain_delay", c.DrainDelay),
 		slog.String("database_url", redactURL(c.DatabaseURL)),
 		slog.String("database_direct_url", redactURL(c.DatabaseDirectURL)),
-		slog.String("migrate_database_url", redactURL(c.MigrateDatabaseURL)),
 		slog.String("trusted_proxy_header", c.TrustedProxyHeader),
+		slog.Int("trusted_proxy_hops", c.TrustedProxyHops),
 		slog.String("signup_mode", c.SignupMode),
 		slog.Int("auth_rate_limit", c.AuthRateLimit),
+		slog.Int("api_rate_limit", c.APIRateLimit),
 		slog.Int("db_max_conns", c.DBMaxConns),
 		slog.Int("job_workers", c.JobWorkers),
 		slog.String("smtp_addr", c.SMTPAddr),
@@ -247,7 +276,16 @@ func ParseLogLevel(s string) (slog.Level, error) {
 	return l, nil
 }
 
-func validatePostgresURL(raw string) error {
+// demandsTLS reports whether an sslmode value refuses to fall back to plaintext.
+func demandsTLS(mode string) bool {
+	switch strings.ToLower(mode) {
+	case "require", "verify-ca", "verify-full":
+		return true
+	}
+	return false
+}
+
+func validatePostgresURL(raw string, production bool) error {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return errors.New("is not a valid URL")
@@ -258,8 +296,26 @@ func validatePostgresURL(raw string) error {
 	if u.Host == "" {
 		return errors.New("must include a host")
 	}
-	if u.Query().Has("pool_max_conns") {
+	q := u.Query()
+	if q.Has("pool_max_conns") {
 		return errors.New("set the pool size with DB_MAX_CONNS, not pool_max_conns")
+	}
+	// pgx defaults to sslmode=prefer, which falls back to plaintext (and so to a
+	// downgrade by anyone on the path), and also honours PGSSLMODE: in production
+	// the URL itself must demand TLS.
+	if production && !demandsTLS(q.Get("sslmode")) {
+		return errors.New("must set sslmode=require, verify-ca or verify-full in production")
+	}
+	return nil
+}
+
+func validatePublicURL(raw string, production bool) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || strings.HasSuffix(u.Path, "/") {
+		return errors.New("must be an absolute http(s) URL without query, fragment or trailing slash")
+	}
+	if u.Scheme != "https" && (production || u.Scheme != "http") {
+		return errors.New("must use https in production")
 	}
 	return nil
 }
@@ -298,4 +354,45 @@ func environ() map[string]string {
 		}
 	}
 	return vars
+}
+
+// MigrateConfig is what `app migrate` needs: nothing else of the runtime
+// configuration, so a release job can run with just this.
+type MigrateConfig struct {
+	Env      string `env:"APP_ENV,required"`
+	LogLevel string `env:"LOG_LEVEL" envDefault:"info"`
+	// DatabaseURL connects as the schema owner (never the runtime role).
+	DatabaseURL string `env:"MIGRATE_DATABASE_URL,required"`
+}
+
+// IsProduction reports whether the process runs in production.
+func (c MigrateConfig) IsProduction() bool { return c.Env == EnvProduction }
+
+// LoadMigrate reads and validates the settings of `app migrate`.
+func LoadMigrate() (MigrateConfig, error) { return LoadMigrateFrom(environ()) }
+
+// LoadMigrateFrom is LoadMigrate over the given variables (for tests).
+func LoadMigrateFrom(vars map[string]string) (MigrateConfig, error) {
+	vars, err := resolveFileSecrets(vars)
+	if err != nil {
+		return MigrateConfig{}, err
+	}
+	var cfg MigrateConfig
+	if err := env.ParseWithOptions(&cfg, env.Options{Environment: vars}); err != nil {
+		return MigrateConfig{}, fmt.Errorf("parse environment: %w", err)
+	}
+	var errs []error
+	if cfg.Env != EnvDevelopment && cfg.Env != EnvProduction {
+		errs = append(errs, fmt.Errorf("APP_ENV must be %q or %q, got %q", EnvDevelopment, EnvProduction, cfg.Env))
+	}
+	if _, err := ParseLogLevel(cfg.LogLevel); err != nil {
+		errs = append(errs, err)
+	}
+	if err := validatePostgresURL(cfg.DatabaseURL, cfg.IsProduction()); err != nil {
+		errs = append(errs, fmt.Errorf("MIGRATE_DATABASE_URL: %w", err))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return MigrateConfig{}, err
+	}
+	return cfg, nil
 }

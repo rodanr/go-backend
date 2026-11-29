@@ -1,5 +1,19 @@
 Problem:
-  description: Error, as an RFC 9457 problem document with a stable `code`.
+  description: |
+    Error, as an RFC 9457 problem document with a stable `code`. Besides the statuses an
+    operation lists, any operation can answer 413 (body over 1 MiB), 429 (rate limited),
+    503 (overloaded or a dependency is down) or 504 (took too long); this response
+    covers them through `default`.
+  headers:
+    Retry-After:
+      description: Seconds to wait; sent with 429 and 503.
+      schema: { type: integer }
+    WWW-Authenticate:
+      description: "`Bearer`; sent with 401."
+      schema: { type: string }
+    Allow:
+      description: Methods the path supports; sent with 405.
+      schema: { type: string }
   content:
     application/problem+json:
       schema:

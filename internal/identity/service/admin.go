@@ -48,7 +48,7 @@ func (s *Service) CreateUser(ctx context.Context, rawEmail, plainPassword string
 	}
 	now := s.clock.Now()
 	user := domain.NewUser(ids.New(), email, hash, true, now)
-	registered := events.UserRegisteredV1{UserID: user.ID, Email: email.String(), At: now}
+	registered := events.UserRegisteredV1{UserID: user.ID, At: now}
 	if err := s.repo.Create(ctx, user, registered); err != nil {
 		return ids.Nil(), err
 	}

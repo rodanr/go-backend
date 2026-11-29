@@ -49,6 +49,8 @@ func StatusFor(k errs.Kind) int {
 		return http.StatusConflict
 	case errs.KindPrecondition:
 		return http.StatusPreconditionFailed
+	case errs.KindPreconditionRequired:
+		return http.StatusPreconditionRequired
 	case errs.KindRateLimited:
 		return http.StatusTooManyRequests
 	case errs.KindUnavailable:
@@ -75,9 +77,16 @@ func (r *Responder) Error(w http.ResponseWriter, req *http.Request, err error) {
 	}
 
 	status := StatusFor(e.Kind)
-	if status >= http.StatusInternalServerError {
+	switch {
+	case errors.Is(err, context.Canceled) && req.Context().Err() != nil:
+		// The client went away; nobody reads this response, and it is not our fault.
+		r.log.DebugContext(req.Context(), "request cancelled by the client")
+	case e.Kind == errs.KindUnavailable:
+		// Expected under load or while a dependency is down; not a bug to page on.
+		r.log.WarnContext(req.Context(), "request refused: service unavailable", "error", err, "code", e.Code)
+	case status >= http.StatusInternalServerError:
 		r.log.ErrorContext(req.Context(), "request failed", "error", err, "code", e.Code)
-	} else {
+	default:
 		r.log.DebugContext(req.Context(), "request rejected", "error", err, "code", e.Code)
 	}
 
@@ -114,6 +123,9 @@ func (r *Responder) write(w http.ResponseWriter, req *http.Request, p Problem) {
 	p.RequestID = RequestID(req.Context())
 	if p.Status == http.StatusUnauthorized {
 		w.Header().Set("WWW-Authenticate", "Bearer")
+	}
+	if p.Status == http.StatusServiceUnavailable && w.Header().Get("Retry-After") == "" {
+		w.Header().Set("Retry-After", "1") // transient by definition: try again shortly
 	}
 	w.Header().Set("Content-Type", ProblemContentType)
 	w.WriteHeader(p.Status)

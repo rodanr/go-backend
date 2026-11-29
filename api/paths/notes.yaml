@@ -22,6 +22,8 @@ collection:
       '400': { $ref: ../responses.yaml#/Problem }
       '401': { $ref: ../responses.yaml#/Problem }
       '422': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
   get:
     operationId: ListNotes
     tags: [notes]
@@ -47,6 +49,8 @@ collection:
       '400': { $ref: ../responses.yaml#/Problem }
       '401': { $ref: ../responses.yaml#/Problem }
       '422': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
 item:
   parameters:
     - name: id
@@ -66,8 +70,11 @@ item:
           application/json:
             schema:
               $ref: ../schemas/note.yaml#/Note
+      '400': { $ref: ../responses.yaml#/Problem }
       '401': { $ref: ../responses.yaml#/Problem }
       '404': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
   put:
     operationId: UpdateNote
     tags: [notes]
@@ -75,7 +82,10 @@ item:
     parameters:
       - name: If-Match
         in: header
-        description: ETag from a previous response; the update fails with 412 if the note changed since.
+        description: |
+          Required. The ETag of the version you are replacing, from a previous response.
+          A missing header is answered with 428; a stale one with 412. Only ETags issued
+          by this API are accepted: no `*`, no weak (`W/`) tags.
         schema: { type: string, maxLength: 64 }
     requestBody:
       required: true
@@ -98,6 +108,9 @@ item:
       '409': { $ref: ../responses.yaml#/Problem }
       '412': { $ref: ../responses.yaml#/Problem }
       '422': { $ref: ../responses.yaml#/Problem }
+      '428': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }
 archive:
   parameters:
     - name: id
@@ -110,6 +123,9 @@ archive:
     summary: Archive a note
     responses:
       '204': { description: Archived }
+      '400': { $ref: ../responses.yaml#/Problem }
       '401': { $ref: ../responses.yaml#/Problem }
       '404': { $ref: ../responses.yaml#/Problem }
       '409': { $ref: ../responses.yaml#/Problem }
+      '429': { $ref: ../responses.yaml#/Problem }
+      default: { $ref: ../responses.yaml#/Problem }

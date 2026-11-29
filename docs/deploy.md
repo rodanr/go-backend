@@ -1,6 +1,6 @@
 # Deploying
 
-The template produces a plain OCI image (`make image`): a static binary on distroless, non-root (uid 65532), ~23 MB, with a built-in `HEALTHCHECK`. It runs anywhere that runs a container and has a PostgreSQL 18 database. No platform-specific files are included.
+The template produces a plain OCI image (`make image`): a static binary on distroless, non-root (uid 65532), with a built-in `HEALTHCHECK`. It runs anywhere that runs a container and has a PostgreSQL database of the version pinned in `compose.yaml`. No platform-specific files are included.
 
 ## Database roles (one-time, per database)
 

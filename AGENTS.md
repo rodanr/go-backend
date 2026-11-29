@@ -2,7 +2,7 @@
 
 ## What this repo is
 
-A template for Go backends that serve a JSON API. One binary (a modular monolith), Postgres 18 as the only required service, and an OpenAPI contract that comes first. Features follow one fixed shape, and tests enforce it.
+A production-grade Go backend template: one binary (a modular monolith), PostgreSQL as the only required service, and an OpenAPI-first HTTP API. Versions are pinned in `go.mod`, `compose.yaml` and `tools.mod`; do not repeat them in prose. Features follow one fixed shape, and tests enforce it.
 
 Read `docs/architecture.md` for the why and `docs/glossary.md` for unfamiliar terms.
 Per-layer rules load automatically from `.claude/rules/` when you touch matching files. Skills in `.claude/skills/` cover recurring tasks (`/add-feature`, `/add-endpoint`, `/connect-features`).

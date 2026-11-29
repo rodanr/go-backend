@@ -1,6 +1,6 @@
 # Architecture
 
-This template is a **modular monolith**: one program you deploy as a single unit, with the business code split into separate features that are kept apart by rules the build enforces. Postgres 18 is the only infrastructure you need.
+This template is a **modular monolith**: one program you deploy as a single unit, with the business code split into separate features that are kept apart by rules the build enforces. Postgres is the only infrastructure you need (version pinned in `compose.yaml`).
 
 Unfamiliar word? See the [glossary](glossary.md).
 
@@ -60,7 +60,7 @@ flowchart LR
     uc --> ent["<m>/domain<br/>rules"]
     uc -- "domain.Repository" --> pgpkg["<m>/postgres<br/>Postgres"]
     pgpkg -. implements .-> ent
-    pgpkg --> db[(Postgres 18)]
+    pgpkg --> db[(Postgres)]
     uc -. port .-> integ["integrations/*<br/>third parties"]
     pgpkg -- "same transaction" --> outbox[(River jobs = outbox)]
     outbox --> worker["<m>/worker<br/>jobs, subscribers"]

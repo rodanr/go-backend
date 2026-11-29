@@ -48,8 +48,10 @@
     ],
     "deny": [
       "Read(./.env)",
-      "Read(./.env.*)",
-      "Read(!./.env.example)",
+      "Read(./.env.local)",
+      "Read(./.env.development)",
+      "Read(./.env.production)",
+      "Read(./.env.test)",
       "Read(**/*.pem)",
       "Read(**/*.key)",
       "Read(~/.aws/**)",

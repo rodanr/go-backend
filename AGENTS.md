@@ -16,7 +16,7 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 | `make check` | fmt, vet, lint, tests, vulncheck, tidy, docs links. Run before claiming work is done. |
 | `make docs-check` | Docs, rules and skills point at paths, links and make targets that exist. |
 | `make lint` / `make fmt` | golangci-lint / formatters. |
-| `make fuzz` | Fuzz the parsers of untrusted input (`FUZZTIME=20s` per target); every `Fuzz` test must be listed in `scripts/fuzz.sh`. |
+| `make fuzz` | Fuzz the parsers of untrusted input (`FUZZTIME=10s` and `FUZZ_CPUS=2` by default); every `Fuzz` test must be listed in `scripts/fuzz.sh`. |
 | `make migration name=x` | New forward-only migration. |
 | `make up` / `make migrate` / `make dev` | Local Postgres + Mailpit / apply migrations / run with hot reload. |
 | `make feature name=projects singular=project` | Scaffold a new feature (preview; add `apply=1` to write). |

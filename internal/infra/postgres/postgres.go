@@ -70,6 +70,7 @@ type Beginner interface {
 const (
 	maxAttempts      = 3
 	sqlstateDeadlock = "40P01"
+	rollbackTimeout  = 5 * time.Second
 )
 
 // InTx runs fn inside a transaction (READ COMMITTED), retrying SQLSTATE 40P01
@@ -94,7 +95,9 @@ func runTx(ctx context.Context, db Beginner, fn func(tx pgx.Tx) error) (err erro
 		return fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() {
-		if rbErr := tx.Rollback(context.WithoutCancel(ctx)); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
+		rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
+		defer cancel()
+		if rbErr := tx.Rollback(rbCtx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
 			err = errors.Join(err, fmt.Errorf("rollback: %w", rbErr))
 		}
 	}()

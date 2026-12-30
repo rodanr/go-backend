@@ -142,7 +142,7 @@ func Idempotency(store idempotency.Store, clk clock.Clock, leaseTTL time.Duratio
 			finCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), idempotencyFinalizeTimeout)
 			defer cancel()
 
-			if capW.status >= http.StatusInternalServerError || capW.overflowed {
+			if !capW.wroteHdr || capW.status >= http.StatusInternalServerError || capW.overflowed {
 				if err := store.Release(finCtx, principal.UserID, key); err != nil && resp != nil && resp.log != nil {
 					resp.log.WarnContext(finCtx, "release idempotency key", "error", err)
 				}

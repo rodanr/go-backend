@@ -16,6 +16,7 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertype"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/propagation"
 
 	"example.com/go-backend/internal/infra/postgres"
@@ -43,9 +44,20 @@ func (w *dynamicWorker) Work(ctx context.Context, job *river.Job[dynamicArgs]) e
 		}
 		ctx = otel.GetTextMapPropagator().Extract(ctx, propagation.MapCarrier(meta))
 	}
+	ctx, span := otel.Tracer("river").Start(ctx, "job."+job.Kind)
+	span.SetAttributes(
+		attribute.String("job.kind", job.Kind),
+		attribute.String("job.queue", job.Queue),
+		attribute.Int("job.attempt", int(job.Attempt)),
+	)
+	defer span.End()
+
 	err := w.work(ctx, job.EncodedArgs)
-	if err != nil && jobs.IsCancelled(err) {
-		return river.JobCancel(err)
+	if err != nil {
+		span.RecordError(err)
+		if jobs.IsCancelled(err) {
+			return river.JobCancel(err)
+		}
 	}
 	return err
 }

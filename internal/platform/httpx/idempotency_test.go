@@ -210,4 +210,35 @@ func TestIdempotencyReleasesOnPanicCompletesOnCancelledCtxAndMatchesRoutePattern
 	if recReplay.Code != http.StatusCreated || recReplay.Body.String() != `{"committed":true}` {
 		t.Fatalf("replay after cancel status=%d body=%q", recReplay.Code, recReplay.Body.String())
 	}
+
+	// 4. Handler returning without writing a response must release the key, not cache empty 200.
+	var emptyCalls atomic.Int32
+	apiMuxEmpty := http.NewServeMux()
+	apiMuxEmpty.HandleFunc("POST /v1/orders/{id}/confirm", func(w http.ResponseWriter, _ *http.Request) {
+		if emptyCalls.Add(1) == 1 {
+			return // aborted without writing header or body
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"recovered":true}`))
+	})
+	hEmpty := httpx.Chain(apiMuxEmpty,
+		httpx.RouteFrom(apiMuxEmpty),
+		func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				next.ServeHTTP(w, r.WithContext(authctx.WithPrincipal(r.Context(), principal)))
+			})
+		},
+		httpx.Idempotency(store, clk, 30*time.Second, routes, resp),
+	)
+	reqEmpty1 := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/orders/123/confirm", strings.NewReader(`{}`))
+	reqEmpty1.Header.Set(httpx.IdempotencyHeader, "empty-key")
+	hEmpty.ServeHTTP(httptest.NewRecorder(), reqEmpty1)
+
+	reqEmpty2 := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/v1/orders/123/confirm", strings.NewReader(`{}`))
+	reqEmpty2.Header.Set(httpx.IdempotencyHeader, "empty-key")
+	recEmpty2 := httptest.NewRecorder()
+	hEmpty.ServeHTTP(recEmpty2, reqEmpty2)
+	if recEmpty2.Code != http.StatusCreated || emptyCalls.Load() != 2 || recEmpty2.Body.String() != `{"recovered":true}` {
+		t.Fatalf("retry after empty write status=%d calls=%d body=%q, want 201 and 2", recEmpty2.Code, emptyCalls.Load(), recEmpty2.Body.String())
+	}
 }

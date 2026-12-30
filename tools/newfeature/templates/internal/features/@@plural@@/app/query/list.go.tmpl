@@ -1,0 +1,52 @@
+package query
+
+import (
+	"context"
+
+	"example.com/go-backend/internal/features/@@plural@@/ports"
+	"example.com/go-backend/internal/platform/ids"
+	"example.com/go-backend/internal/platform/page"
+)
+
+const (
+	defaultPageSize = 20
+	maxPageSize     = 100
+)
+
+// ListHandler returns a keyset-paginated page of the caller's @@plural@@.
+type ListHandler struct {
+	reader ports.@@Singular@@Reader
+}
+
+// NewListHandler returns a ListHandler.
+func NewListHandler(reader ports.@@Singular@@Reader) *ListHandler { return &ListHandler{reader: reader} }
+
+// Handle implements cqrs.QueryHandler[ports.List@@Plural@@Query, ports.@@Singular@@Page].
+func (h *ListHandler) Handle(ctx context.Context, q ports.List@@Plural@@Query) (ports.@@Singular@@Page, error) {
+	var after *ids.ID
+	if q.Cursor != "" {
+		id, err := page.Decode(q.Cursor)
+		if err != nil {
+			return ports.@@Singular@@Page{}, err
+		}
+		after = &id
+	}
+
+	limit := page.Limit(q.Limit, defaultPageSize, maxPageSize)
+	rows, err := h.reader.List(ctx, ports.ListParams{
+		OwnerID:         q.OwnerID,
+		IncludeArchived: q.IncludeArchived,
+		After:           after,
+		Limit:           limit + 1,
+	})
+	if err != nil {
+		return ports.@@Singular@@Page{}, err
+	}
+
+	items, more := page.Trim(rows, limit)
+	res := ports.@@Singular@@Page{Items: items}
+	if more {
+		res.NextCursor = page.Encode(items[len(items)-1].ID)
+	}
+	return res, nil
+}

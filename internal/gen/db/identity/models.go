@@ -90,6 +90,18 @@ type EmailToken struct {
 	CreatedAt time.Time
 }
 
+type IdempotencyKey struct {
+	PrincipalID     uuid.UUID
+	Key             string
+	RequestHash     []byte
+	Status          string
+	LockedUntil     time.Time
+	ResponseStatus  *int32
+	ResponseHeaders []byte
+	ResponseBody    []byte
+	CreatedAt       time.Time
+}
+
 // Single-use signup invitations bound to an email address (SHA-256 hashes only).
 type Invite struct {
 	CodeHash  []byte

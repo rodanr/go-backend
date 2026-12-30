@@ -25,12 +25,12 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 ## Golden rules
 
 1. **Spec first.** Change `api/` or `*.sql`, then regenerate (`make gen`), then fix the compile errors. Never edit `internal/gen/**` (a hook blocks it).
-2. **One feature shape:** every feature is a folder of sub-packages under `internal/<m>`: `domain` (entity and its rules, errors, the `Repository` interface; pure), `service` (the `Service` and one file per use case, ports), `postgres` (Postgres), `httpapi` (HTTP), `events` (public event contract), and optionally `worker` (job workers and event subscribers that call the `Service`). Dependencies point inward; `internal/archtest` fails the build on a wrong import and says how to fix it. Where do I write what: rule = entity method in `domain/`, steps = use-case file in `service/`, SQL = `postgres/`, JSON/HTTP = `httpapi/` (table in `docs/architecture.md`). When a feature needs another, follow "Features working together" there; for complex logic see `docs/modelling.md`.
-3. **Writes go through `Repository.Update` / `Repository.Create`** so locking, saving and event publishing cannot be forgotten; the use case returns the events it caused. `InTx` / `pg.InTx` only when one transaction spans several writes.
+2. **One Hexagonal + CQRS feature shape:** every feature lives under `internal/features/<m>` with `domain/` (encapsulated aggregates, value objects, errors, domain events; pure), `ports/` (explicit inbound command/query contracts & DTOs + segregated outbound interfaces; zero implementations), `app/command/` (write use cases), `app/query/` (read use cases projecting directly to DTOs), `adapters/postgres/` (outbound DB adapter; never imports `app/`), `adapters/httpapi/` (inbound HTTP adapter; imports only `ports/`), `adapters/worker/` (optional inbound async adapter), and `events/` (public event contract). Dependencies point inward; `internal/archtest` fails the build on a wrong import and says how to fix it (ADR 0022).
+3. **Transactions & outbox go through `platform/tx.Manager.WithinTx`** so locking, saving, event publishing (`events.Publisher`), and transactional mail (`mail.Enqueuer.SendTx`) commit or roll back together; outbox and transactional mail fail closed outside `WithinTx` (ADR 0023).
 4. **Side effects (email, third-party calls) are jobs or events, never inline** and never inside a transaction closure. Job args are ids only (exceptions: event envelopes, queued email; ADR 0009). Event subscribers and job workers must be idempotent.
-5. **Business rules live in entity methods**, not in `httpapi/`, SQL or use cases. Use cases orchestrate; they do not decide.
+5. **Business rules live in encapsulated entity methods**, not in `adapters/httpapi`, SQL or use cases. Use cases orchestrate; they do not decide.
 6. **Errors:** return `*errs.Error` kinds from entities and use cases; only `platform/httpx` maps them to HTTP. Wrap once with context (`fmt.Errorf("load note: %w", err)`); log or return, never both.
-7. **No mocks or fakes of our own code**, including a feature's `Repository` and any port another feature satisfies (archtest fails on one). Test against real Postgres (`testutil.NewDB`); fakes only for third-party boundaries.
+7. **Hexagonal testing pyramid:** pure `domain/` unit tests + fast Docker-free `app/command` & `app/query` tests (narrow in-memory fakes allowed) + real Postgres (`testutil.NewDB`) adapter tests + full-stack `internal/bootstrap` E2E tests (ADR 0022).
 8. **Migrations are immutable once merged.** Add a new one. Follow `.claude/rules/migrations.md`.
 9. **Defaults fail closed.** A default must never weaken a safeguard: a setting every safeguard depends on has no default (`APP_ENV`), and production-only checks refuse a configuration instead of falling back. Read `.claude/rules/security.md` before touching the HTTP edge, configuration, auth, mail, webhooks or the database roles.
 10. **A guarantee is a test.** Anything the docs promise (`docs/security.md` lists each with a bracketed `tests:` list) has a test that fails without it, and `make docs-check` checks the names. A defect gets a regression test that failed first, run through the production composition (`internal/bootstrap`), not only the unit alone. A disputed finding is settled by a failing test, not by argument.
@@ -38,9 +38,9 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 
 ## Go rules
 
-- Packages: short, lowercase, no `util`/`common`/`helpers`/`models`; no stutter (`notes.Note`, not `notes.NoteModel`; the one accepted exception is `service.Service`, ADR 0011 and 0017). No `Cmd`/`Query`/`View` names: this is not CQRS (use `<Verb>Input`).
-- `internal/platform` stays small and feature-free; a new platform package needs a short ADR.
-- Interfaces belong to the consumer, are small, and exist only for third parties or cross-feature reads (the one exception is the feature's `Repository`, declared in `domain`, ADR 0017). Accept interfaces, return concrete types.
+- Packages: short, lowercase, no `util`/`common`/`helpers`/`models`; no stutter (`domain.Note`, not `domain.NoteModel`). Use explicit CQRS names in `ports/` (`<Verb>Command`, `<Verb>Query`, `<Name>DTO`; ADR 0022).
+- `internal/platform` stays small, feature-free, and **100% technology-agnostic** (zero `pgx`, `river`, `smtp`, or `otel/sdk` imports); swappable infrastructure adapters live in `internal/infra/` (ADR 0023).
+- Interfaces live in `ports/` (for features) or `internal/platform/` (for shared infra capabilities), are small and segregated. Accept interfaces, return concrete types.
 - `ctx` is the first parameter and is never stored in a struct.
 - Time comes from `clock.Clock`; IDs from `ids.New()`; logging is `log/slog` with `*Context` methods and snake_case keys. Never log secrets.
 - No globals, no `init()`, no goroutines outside `internal/platform`, no DI framework.

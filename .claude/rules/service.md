@@ -1,20 +1,23 @@
 ---
 paths:
-  - "internal/*/service/**"
+  - "internal/features/*/app/**"
+  - "internal/features/*/ports/**"
 ---
 
-# Service package rules (`internal/<m>/service`)
+# Application & Ports rules (`internal/features/<m>/ports` and `app/{command,query}`)
 
-The use cases of a feature. It sits between `httpapi`/`worker` and the domain: httpapi -> service -> domain rules <- postgres (ADR 0017).
+The application layer of a feature sits between inbound adapters (`adapters/httpapi`, `adapters/worker`) and the domain (`domain/`) / outbound adapters (`adapters/postgres`, `internal/infra/*`) — see [ADR 0022](../../docs/decisions/0022-hexagonal-ports-and-cqrs-feature-layout.md).
 
-**Where do I write what?** One file per use case, named by verb (`create.go`, `login.go`). A rule about business meaning is an entity method in `internal/<m>/domain`, not an `if` here. SQL belongs to `postgres/`, JSON and HTTP to `httpapi/`. Needing another feature? Read "Features working together" in `docs/architecture.md`.
+**Where do I write what?**
+- `ports/`: explicit inbound command/query interfaces and DTOs (`<Verb>Command`, `<Verb>Query`, `<Name>DTO`), plus segregated outbound interfaces (write repo, read store, third-party ports). Zero implementations.
+- `app/command/`: one file per write use case (`create.go`, `login.go`). Orchestrates `tx.Manager.WithinTx`, loads/locks aggregates, calls domain methods, saves, and publishes `PullEvents()`. Does not decide business rules.
+- `app/query/`: one file per read use case (`get.go`, `list.go`). Reads directly from read ports into DTOs without loading domain aggregates or starting write transactions.
 
-- Imports (the architecture test fails otherwise): `internal/<m>/domain`, your own `events`, `platform/*` except `pg` and `httpx`, and other features' `events`. Never `net/http`, generated code, `integrations/*`, `bootstrap`, your own `postgres`/`httpapi`/`worker`, or another feature's other packages.
-- `service.go` has `Service`, `Config` and `NewService`; one file per use case. They orchestrate: read the clock (`s.clock.Now()`) and ids (`ids.New()`), call entity methods, return the events that happened, and let the repository save and publish them. It does not decide business meaning: an `if` about it belongs in the entity.
-- Storage is reached only through `domain.Repository`. Never import `postgres` or write SQL.
-- Use cases are `Verb(ctx, actor, [id], [VerbInput])`; inputs are plain structs named `<Verb>Input`, declared next to the use case. Do not use `Cmd`/`Query`/`View` names: this is not CQRS.
-- Third parties (email, payments, parsers) are reached through a small interface in `ports.go`, declared here because this package consumes it. Reading another feature's data works the same way: declare the interface here, bootstrap wires the other feature's `*service.Service` (or a small adapter in `internal/bootstrap/adapters.go`) into it. A port another feature satisfies is tested with that feature's real `Service`, never a fake (architecture test).
-- What a background job or event subscriber does is a use case (`Cleanup`, `RecordAudit`); registering the workers and subscribers lives in `<m>/worker` (ADR 0013), which this package never imports. The `Args` of a job that a use case enqueues itself stay here. Job kinds, subscriber names and event names never change: queued rows depend on them.
-- `service.Service` repeats the package name; this is the one accepted exception to the no-stutter rule (ADR 0011, 0017). Bootstrap imports the package as `<m>svc`.
+- **Imports (enforced by `archtest`)**:
+  - `ports/` imports only `domain/`, `events/`, and pure `platform/` types (zero adapter or `internal/infra/` imports).
+  - `app/command/` imports `domain/`, `ports/`, `events/`, and pure `platform/` packages; never `net/http`, SQL, `internal/infra/*`, generated code, or its own `adapters/*`.
+  - `app/query/` imports `ports/` and pure `platform/` packages; never `domain/`, write repositories, `net/http`, SQL, `internal/infra/*`, or generated code.
+- Third parties and cross-feature reads are declared as small segregated interfaces in `ports/` and wired in `internal/bootstrap/`.
+- Background jobs and event subscribers call inbound command/query ports from `adapters/worker/`. Job kinds, subscriber names, and event names never change once deployed.
 - No goroutines, no SQL. Side effects after commit are events or jobs.
-- Service tests are in package `service_test` and run against real Postgres (`postgres.New(testutil.NewDB(t), ...)`).
+- Unit tests in `app/command/` and `app/query/` run fast without Docker using narrow in-memory fakes; Postgres SQL/locking/outbox behavior is tested in `adapters/postgres/` against `testutil.NewDB(t)`.

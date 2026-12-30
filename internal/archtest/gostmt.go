@@ -13,7 +13,7 @@ import (
 // goStmtAllowed lists directories under internal/ where `go` statements are
 // permitted. Business code never spawns goroutines: concurrency lives in
 // platform packages (lifecycle, jobs) that own shutdown and error handling.
-var goStmtAllowed = []string{"platform", "gen", "archtest"}
+var goStmtAllowed = []string{"platform", "infra", "gen", "archtest"}
 
 // CheckNoGoStatements scans non-test Go files under root/internal for `go`
 // statements outside the allowed directories.

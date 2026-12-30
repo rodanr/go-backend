@@ -4,13 +4,10 @@ import (
 	"context"
 	"sync"
 
-	"github.com/jackc/pgx/v5"
-
 	"example.com/go-backend/internal/platform/events"
 )
 
-// EventRecorder is a fake events.Publisher for tests: the outbox is a boundary
-// (River), so it may be faked, unlike our own repositories. It records what was
+// EventRecorder is a fake events.Publisher for tests. It records what was
 // published and can be told to fail to prove a write is atomic with its events.
 type EventRecorder struct {
 	mu   sync.Mutex
@@ -26,7 +23,7 @@ func (r *EventRecorder) FailWith(err error) {
 }
 
 // Publish implements events.Publisher.
-func (r *EventRecorder) Publish(_ context.Context, _ pgx.Tx, env ...events.Envelope) error {
+func (r *EventRecorder) Publish(_ context.Context, env ...events.Envelope) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.fail != nil {

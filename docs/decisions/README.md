@@ -20,8 +20,11 @@ Architecture Decision Records in a short [MADR](https://adr.github.io/madr/) for
 | [0014](0014-measurable-feature-split-rule.md) | The feature split trigger is 3,000 non-test lines, not a file count | accepted |
 | [0015](0015-business-code-at-feature-root.md) | Business code at the feature root; plumbing in `postgres/` and `httpapi/` | accepted (amended by 0017) |
 | [0016](0016-practical-ddd-patterns.md) | Practical DDD: a few tactical patterns, no extra layers | accepted (amended by 0017) |
-| [0017](0017-domain-and-service-packages.md) | A feature has separate `domain/` and `service/` packages | accepted |
+| [0017](0017-domain-and-service-packages.md) | A feature has separate `domain/` and `service/` packages | superseded by 0022 |
 | [0018](0018-squash-migrations-to-a-baseline.md) | The migrations are squashed once into a clean five-file baseline | accepted |
 | [0019](0019-hardening-from-two-independent-reviews.md) | Hardening decisions from two independent reviews, and the habits that keep the defects out | accepted |
 | [0020](0020-built-in-metrics.md) | Metrics are built in, with the standard library only | accepted (amends 0008) |
 | [0021](0021-account-deletion-and-session-management.md) | Account deletion is a tombstone and an event; sessions can be listed and ended | accepted |
+| [0022](0022-hexagonal-ports-and-cqrs-feature-layout.md) | Hexagonal (Ports & Adapters) + Lightweight CQRS feature layout (`internal/features/<m>`) | accepted (supersedes 0017) |
+| [0023](0023-tech-agnostic-platform-and-infra-separation.md) | Tech-agnostic `internal/platform/` and swappable `internal/infra/` adapters | accepted |
+| [0024](0024-distributed-systems-foundations.md) | Built-in distributed systems foundations (idempotency, OTel, resilience, redacted DLQ) | accepted (amends 0008) |

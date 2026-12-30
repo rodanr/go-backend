@@ -8,9 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"example.com/go-backend/internal/platform/jobs"
 	"example.com/go-backend/internal/platform/metrics"
-	"example.com/go-backend/internal/testutil"
 )
 
 func scrape(t *testing.T, r *metrics.Registry) string {
@@ -33,7 +31,6 @@ func TestRequestsAreCountedAndTimedPerRoute(t *testing.T) {
 	r.Register(h)
 
 	out := scrape(t, r)
-
 	for _, want := range []string{
 		"# TYPE http_requests_total counter",
 		`http_requests_total{route="GET /v1/notes/{id}",method="GET",status="200"} 2`,
@@ -66,76 +63,22 @@ func TestLabelValuesAreEscaped(t *testing.T) {
 	}
 }
 
-func TestRuntimeAndPoolCollectorsReport(t *testing.T) {
+func TestCQRSCollectorReportsExecutionsAndDurations(t *testing.T) {
 	t.Parallel()
-	pool := testutil.NewDB(t)
+	c := metrics.NewCQRS()
+	c.ObserveCQRS("command", "notes.create", "ok", 10*time.Millisecond)
+	c.ObserveCQRS("query", "notes.get", "error", 2*time.Millisecond)
 	r := metrics.NewRegistry()
-	r.Register(metrics.NewRuntime(time.Now().Add(-time.Minute)))
-	r.Register(metrics.NewPool(pool))
+	r.Register(c)
 
 	out := scrape(t, r)
-
-	for _, want := range []string{"process_uptime_seconds ", "go_goroutines ", "db_pool_max_connections ", `db_pool_connections{state="idle"}`, "db_pool_empty_acquires_total "} {
-		if !strings.Contains(out, want) {
-			t.Errorf("missing %q in:\n%s", want, out)
-		}
-	}
-}
-
-type noopArgs struct{}
-
-func (noopArgs) Kind() string { return "test.noop" }
-
-// The queue gauges are what an operator alerts on: work piling up, work stuck,
-// work that failed for good.
-func TestJobQueueGauges(t *testing.T) {
-	t.Parallel()
-	pool := testutil.NewDB(t)
-	client := jobs.NewClient()
-	if _, err := jobs.New(pool, client, jobs.NewRegistry(), jobs.Config{}); err != nil { // insert-only: nothing works the jobs
-		t.Fatal(err)
-	}
-	ctx := context.Background()
-	for range 3 {
-		if err := client.Insert(ctx, noopArgs{}, nil); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := pool.Exec(ctx, `UPDATE river_job SET scheduled_at = now() - interval '10 minutes' WHERE id = (SELECT min(id) FROM river_job)`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := pool.Exec(ctx, `
-		INSERT INTO river_job (state, max_attempts, kind, args, finalized_at) VALUES ('discarded', 1, 'test.noop', '{}', now())`); err != nil {
-		t.Fatal(err)
-	}
-	r := metrics.NewRegistry()
-	r.Register(metrics.NewJobs(pool))
-
-	out := scrape(t, r)
-
 	for _, want := range []string{
-		"jobs_collector_up 1",
-		`jobs{state="available"} 3`,
-		`jobs{state="running"} 0`,
-		"jobs_discarded_last_hour 1",
+		`cqrs_executions_total{kind="command",name="notes.create",outcome="ok"} 1`,
+		`cqrs_executions_total{kind="query",name="notes.get",outcome="error"} 1`,
+		`cqrs_duration_seconds_count{kind="command",name="notes.create"} 1`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)
 		}
-	}
-	if !strings.Contains(out, `jobs_oldest_age_seconds{state="available"} 6`) { // about ten minutes: 6xx seconds
-		t.Errorf("the oldest waiting job is ten minutes old:\n%s", out)
-	}
-}
-
-func TestAnUnreadableQueueIsReportedNotHidden(t *testing.T) {
-	t.Parallel()
-	pool := testutil.NewDB(t)
-	testutil.OwnerExec(t, pool, `ALTER TABLE river_job RENAME TO river_job_gone`)
-	r := metrics.NewRegistry()
-	r.Register(metrics.NewJobs(pool))
-
-	if out := scrape(t, r); !strings.Contains(out, "jobs_collector_up 0") {
-		t.Fatalf("a scrape that could not read the queue must say so:\n%s", out)
 	}
 }

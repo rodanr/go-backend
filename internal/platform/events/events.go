@@ -1,12 +1,9 @@
-// Package events defines the envelope for domain events and the port that
-// publishes them inside the caller's transaction (the transactional outbox).
+// Package events defines the technology-agnostic domain event envelope,
+// subscriber registry, and transactional outbox publisher port.
 //
-// Features record domain events on their aggregates. The feature's repository maps
-// them to public contract types (internal/<m>/events), wraps them in an
-// Envelope and publishes them in the same transaction that saved the aggregate,
-// so a committed change always has its follow-up work and a rolled-back change
-// never does. The River-backed publisher arrives with the jobs step;
-// until then Discard keeps the write path complete and testable.
+// Features publish versioned integration events through Publisher.Publish(ctx, ...)
+// inside a tx.Manager.WithinTx closure. Concrete job/broker backends live in
+// internal/infra/ (for example internal/infra/river).
 package events
 
 import (
@@ -14,8 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"example.com/go-backend/internal/platform/ids"
 )
@@ -44,13 +39,15 @@ func New(eventType string, version int, aggregateID ids.ID, occurredAt time.Time
 	}, nil
 }
 
-// Publisher writes events to the outbox inside tx.
+// Publisher writes events to the transactional outbox or event bus.
+// Transactional implementations require an active transaction in ctx (via
+// tx.Manager.WithinTx) and fail closed with tx.ErrNoActiveTransaction otherwise.
 type Publisher interface {
-	Publish(ctx context.Context, tx pgx.Tx, envelopes ...Envelope) error
+	Publish(ctx context.Context, envelopes ...Envelope) error
 }
 
-// Discard drops events. It is the default until the job runner is added.
+// Discard drops events. Useful in tests that do not assert event delivery.
 type Discard struct{}
 
 // Publish implements Publisher.
-func (Discard) Publish(context.Context, pgx.Tx, ...Envelope) error { return nil }
+func (Discard) Publish(context.Context, ...Envelope) error { return nil }

@@ -1,0 +1,32 @@
+package command
+
+import (
+	"context"
+
+	"example.com/go-backend/internal/features/@@plural@@/ports"
+)
+
+const eraseBatch = 500
+
+// EraseOwnerHandler deletes every @@singular@@ of a deleted user in bounded batches.
+type EraseOwnerHandler struct {
+	deleter ports.Owner@@Singular@@Deleter
+}
+
+// NewEraseOwnerHandler returns an EraseOwnerHandler.
+func NewEraseOwnerHandler(deleter ports.Owner@@Singular@@Deleter) *EraseOwnerHandler {
+	return &EraseOwnerHandler{deleter: deleter}
+}
+
+// Handle implements cqrs.CommandHandler[ports.EraseOwner@@Plural@@Command].
+func (h *EraseOwnerHandler) Handle(ctx context.Context, cmd ports.EraseOwner@@Plural@@Command) error {
+	for {
+		n, err := h.deleter.DeleteByOwner(ctx, cmd.OwnerID, eraseBatch)
+		if err != nil {
+			return err
+		}
+		if n < eraseBatch {
+			return nil
+		}
+	}
+}

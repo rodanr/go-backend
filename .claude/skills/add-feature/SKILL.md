@@ -7,7 +7,7 @@ allowed-tools: Bash(make feature *) Bash(make gen) Bash(make db-update) Bash(mak
 
 # Add a feature
 
-Read `internal/notes` (the reference implementation) and `docs/adding-a-feature.md` first.
+Read `internal/features/notes` (the reference implementation) and `docs/adding-a-feature.md` first.
 
 ## 1. Plan before code
 

@@ -57,8 +57,10 @@ const (
 	kindPlatform
 	kindGen
 	kindBootstrap
+	kindInfra
 	kindIntegration
 	kindFeature
+	kindHexFeature // internal/features/<name>/<sub...>
 	kindTestutil
 	kindArchtest
 	kindOther // cmd/, tools/
@@ -67,11 +69,11 @@ const (
 // loc is the architectural position of a package.
 type loc struct {
 	kind    kind
-	feature string // feature name, or provider for integrations, or gen/db target
+	feature string // feature name, or provider for integrations/infra, or gen/db target
 	sub     string // platform package, feature sub-package, or gen sub-tree
 }
 
-var reservedInternal = []string{"platform", "gen", "bootstrap", "integrations", "archtest", "testutil"}
+var reservedInternal = []string{"platform", "infra", "features", "gen", "bootstrap", "integrations", "archtest", "testutil"}
 
 func classify(modulePath, importPath string) loc {
 	prefix := modulePath + "/"
@@ -101,6 +103,21 @@ func classify(modulePath, importPath string) loc {
 		return l
 	case "bootstrap":
 		return loc{kind: kindBootstrap}
+	case "infra":
+		l := loc{kind: kindInfra}
+		if len(parts) > 2 {
+			l.feature = parts[2]
+		}
+		return l
+	case "features":
+		l := loc{kind: kindHexFeature}
+		if len(parts) > 2 {
+			l.feature = parts[2]
+		}
+		if len(parts) > 3 {
+			l.sub = strings.Join(parts[3:], "/")
+		}
+		return l
 	case "integrations":
 		l := loc{kind: kindIntegration}
 		if len(parts) > 2 {
@@ -145,12 +162,20 @@ func checkImport(modulePath, pkg string, from loc, imp string, inTest bool) []Vi
 		return stdlibRules(pkg, from, imp)
 	case kindExternal:
 		// Third-party libraries are policed by golangci depguard, except in a
-		// feature's domain package, which may use the standard library only.
-		if from.kind == kindFeature && from.sub == "domain" && !inTest {
+		// feature's domain package (stdlib only) and internal/platform (no pgx,
+		// river, or otel SDK drivers).
+		if (from.kind == kindFeature || from.kind == kindHexFeature) && from.sub == "domain" && !inTest {
 			return []Violation{{
 				Package: pkg, Import: imp,
 				Rule: "a feature's domain package may import only the standard library, platform/errs, platform/ids and its own events",
-				Fix:  "keep third-party libraries out of the domain; use them in <m>/service, <m>/postgres or <m>/httpapi",
+				Fix:  "keep third-party libraries out of the domain; use them in app/ or adapters/",
+			}}
+		}
+		if from.kind == kindPlatform && !inTest && isInfraDriver(imp) {
+			return []Violation{{
+				Package: pkg, Import: imp,
+				Rule: "internal/platform must stay technology-agnostic and never import infrastructure drivers (" + imp + ")",
+				Fix:  "define a pure port in internal/platform and implement the driver adapter in internal/infra/",
 			}}
 		}
 		return nil
@@ -166,38 +191,49 @@ func checkImport(modulePath, pkg string, from loc, imp string, inTest bool) []Vi
 	if to.kind == kindGen && !inTest {
 		switch to.sub {
 		case "db":
-			if from.kind != kindFeature || from.sub != "postgres" || from.feature != to.feature {
-				add("only internal/<m>/postgres may import internal/gen/db/<m>",
-					"move the query call into the feature's postgres package and expose it through a Repository method")
+			isOldPG := from.kind == kindFeature && from.sub == "postgres" && from.feature == to.feature
+			isNewPG := from.kind == kindHexFeature && from.sub == "adapters/postgres" && from.feature == to.feature
+			if !isOldPG && !isNewPG {
+				add("only a feature's postgres adapter may import internal/gen/db/<m>",
+					"move the query call into the feature's adapters/postgres package and expose it through a port")
 			}
 		case "api":
-			isHTTP := from.kind == kindFeature && from.sub == "httpapi"
+			isHTTP := (from.kind == kindFeature && from.sub == "httpapi") || (from.kind == kindHexFeature && from.sub == "adapters/httpapi")
 			if !isHTTP && from.kind != kindBootstrap && from.kind != kindPlatform {
 				add("only */httpapi (and bootstrap/platform wiring) may import internal/gen/api",
-					"map generated request/response types to use-case inputs inside <m>/httpapi")
+					"map generated request/response types to inbound ports inside adapters/httpapi")
 			}
 		case "apiclient":
 			add("internal/gen/apiclient is test-only", "import it from a _test.go file")
 		}
 	}
-	if to.kind == kindGen && inTest && to.sub == "db" && from.kind == kindFeature && from.sub != "postgres" {
-		add("only internal/<m>/postgres may import internal/gen/db/<m>, even in tests",
-			"test through the Repository, not through generated queries")
+	if to.kind == kindGen && inTest && to.sub == "db" {
+		if (from.kind == kindFeature && from.sub != "postgres") || (from.kind == kindHexFeature && from.sub != "adapters/postgres") {
+			add("only a feature's postgres adapter may import internal/gen/db/<m>, even in tests",
+				"test through ports, not through generated queries")
+		}
 	}
 
 	switch from.kind {
 	case kindPlatform:
-		if to.kind == kindFeature || to.kind == kindIntegration || to.kind == kindBootstrap || to.kind == kindGen && to.sub != "api" {
-			add("platform packages must not import business features, integrations or bootstrap",
-				"define an interface in platform and implement it in the feature; wire it in bootstrap")
+		if to.kind == kindFeature || to.kind == kindHexFeature || to.kind == kindIntegration || to.kind == kindInfra || to.kind == kindBootstrap || to.kind == kindGen && to.sub != "api" {
+			add("platform packages must not import business features, infra, integrations or bootstrap",
+				"define an interface in platform and implement it in infra or the feature; wire it in bootstrap")
+		}
+	case kindInfra:
+		if to.kind == kindFeature || to.kind == kindHexFeature || to.kind == kindBootstrap {
+			add("infra adapters must not import business features or bootstrap",
+				"implement a platform port in internal/infra/<tech>; bootstrap wires it into features")
 		}
 	case kindIntegration:
-		if to.kind == kindFeature || to.kind == kindBootstrap {
+		if to.kind == kindFeature || to.kind == kindHexFeature || to.kind == kindBootstrap {
 			add("integrations must not import business features",
-				"the feature declares the port in <m>/service/ports.go; the integration implements it without importing the feature")
+				"the feature declares the port; the integration implements it without importing the feature")
 		}
 	case kindFeature:
 		rules = append(rules, featureRules(pkg, imp, from, to, inTest)...)
+	case kindHexFeature:
+		rules = append(rules, hexFeatureRules(pkg, imp, from, to, inTest)...)
 	default:
 		// cmd/, tools/, testutil and archtest may import freely.
 	}
@@ -208,26 +244,44 @@ func checkImport(modulePath, pkg string, from loc, imp string, inTest bool) []Vi
 	return rules
 }
 
+// isInfraDriver reports whether imp is a concrete infrastructure driver package
+// that must never be imported inside internal/platform.
+func isInfraDriver(imp string) bool {
+	for _, prefix := range []string{
+		"github.com/jackc/pgx",
+		"github.com/riverqueue/river",
+		"go.opentelemetry.io/otel/sdk",
+		"go.opentelemetry.io/otel/exporters",
+	} {
+		if imp == prefix || strings.HasPrefix(imp, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
+
 // domainBannedStdlib are standard-library packages whose whole purpose is I/O or
 // escaping the type system; the pure domain has no use for them.
 var domainBannedStdlib = []string{"os", "os/exec", "os/signal", "database/sql", "database/sql/driver", "net", "syscall", "unsafe", "plugin", "io/ioutil"}
 
 func stdlibRules(pkg string, from loc, imp string) []Violation {
-	if from.kind != kindFeature {
+	if from.kind != kindFeature && from.kind != kindHexFeature {
 		return nil
 	}
 	if from.sub == "domain" && slices.Contains(domainBannedStdlib, imp) {
 		return []Violation{{
 			Package: pkg, Import: imp,
 			Rule: "a feature's domain package is pure: it must not import " + imp + " (files, processes, sockets, SQL and unsafe memory are I/O)",
-			Fix:  "do I/O in <m>/postgres, <m>/httpapi or an integration and pass plain values into the domain",
+			Fix:  "do I/O in adapters/ and pass plain values into the domain",
 		}}
 	}
-	if (from.sub == "domain" || from.sub == "service" || from.sub == "worker") && (imp == "net/http" || strings.HasPrefix(imp, "net/http/")) {
+	noHTTP := from.sub == "domain" || from.sub == "ports" || from.sub == "service" || from.sub == "worker" ||
+		from.sub == "app/command" || from.sub == "app/query" || from.sub == "adapters/worker"
+	if noHTTP && (imp == "net/http" || strings.HasPrefix(imp, "net/http/")) {
 		return []Violation{{
 			Package: pkg, Import: imp,
-			Rule: "a feature's domain, service and worker packages must not import net/http",
-			Fix:  "keep transport concerns in <m>/httpapi; use cases work with plain inputs and errs",
+			Rule: "a feature's domain, ports, app and worker packages must not import net/http",
+			Fix:  "keep transport concerns in adapters/httpapi; use cases work with plain inputs and errs",
 		}}
 	}
 	return nil
@@ -260,8 +314,8 @@ func featureRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 			return nil
 		}
 		switch {
-		case to.kind == kindIntegration:
-			add("a feature's service package must not import integrations",
+		case to.kind == kindIntegration || to.kind == kindInfra:
+			add("a feature's service package must not import integrations or infra",
 				"declare a port (small interface) in <m>/service/ports.go; bootstrap wires the adapter")
 		case to.kind == kindGen:
 			add("a feature's service package must not import generated code",
@@ -282,8 +336,8 @@ func featureRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 			return nil
 		}
 		switch {
-		case to.kind == kindIntegration:
-			add("a feature's worker package must not import integrations",
+		case to.kind == kindIntegration || to.kind == kindInfra:
+			add("a feature's worker package must not import integrations or infra",
 				"call a use case on the Service; it reaches third parties through its ports")
 		case to.kind == kindGen:
 			add("a feature's worker package must not import generated code",
@@ -321,8 +375,8 @@ func featureRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 		if sameFeature && to.sub == "worker" {
 			add("postgres must not import worker", "a worker calls use cases on the Service; postgres only stores")
 		}
-		if to.kind == kindIntegration {
-			add("postgres must not import integrations", "storage code does not call third parties")
+		if to.kind == kindIntegration || (to.kind == kindInfra && to.feature != "postgres" && !inTest) {
+			add("postgres must not import integrations or non-postgres infra", "storage code only uses internal/infra/postgres")
 		}
 	case "httpapi":
 		if to.kind == kindFeature && !sameFeature && to.sub != "events" {
@@ -334,8 +388,8 @@ func featureRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 		if sameFeature && to.sub == "postgres" && !inTest {
 			add("httpapi must not import postgres", "httpapi calls use cases on the Service; it never touches storage")
 		}
-		if to.kind == kindIntegration {
-			add("httpapi must not import integrations", "httpapi calls use cases on the Service")
+		if to.kind == kindIntegration || to.kind == kindInfra {
+			add("httpapi must not import integrations or infra", "httpapi calls use cases on the Service")
 		}
 	default:
 		add("a feature has only the sub-packages domain, service, httpapi, postgres, events and worker",
@@ -344,6 +398,127 @@ func featureRules(pkg, imp string, from, to loc, inTest bool) []Violation {
 	return out
 }
 
+func hexFeatureRules(pkg, imp string, from, to loc, inTest bool) []Violation {
+	var out []Violation
+	add := func(rule, fix string) {
+		out = append(out, Violation{Package: pkg, Import: imp, Rule: rule, Fix: fix})
+	}
+	isFeatureTo := to.kind == kindFeature || to.kind == kindHexFeature
+	sameFeature := isFeatureTo && to.feature == from.feature
+	const otherFeature = "a feature may import another feature only through its events package"
+	const otherFeatureFix = "declare a narrow outbound port in ports/outbound.go and wire an adapter in internal/bootstrap/adapters.go"
+
+	switch from.sub {
+	case "":
+		return nil
+	case "domain":
+		if inTest {
+			return nil
+		}
+		allowed := to.kind == kindPlatform && (to.sub == "errs" || to.sub == "ids")
+		if !allowed {
+			add("a feature's domain package may import only the standard library, platform/errs and platform/ids",
+				"keep domain pure; ports live in ports/, orchestration in app/, and infra in adapters/")
+		}
+	case "events":
+		if inTest {
+			return nil
+		}
+		if to.kind != kindPlatform || to.sub != "ids" {
+			add("an events contract package may import only the standard library and platform/ids",
+				"event payloads are plain versioned structs")
+		}
+	case "ports":
+		if inTest {
+			return nil
+		}
+		allowed := (to.kind == kindPlatform && (to.sub == "authctx" || to.sub == "cqrs" || to.sub == "errs" || to.sub == "ids" || to.sub == "page")) ||
+			(sameFeature && (to.sub == "domain" || to.sub == "events"))
+		if !allowed {
+			add("a feature's ports package may import only its domain, events and pure platform value/cqrs packages",
+				"ports define interfaces and DTOs with zero implementations")
+		}
+	case "app/command":
+		if inTest {
+			return nil
+		}
+		switch {
+		case to.kind == kindInfra || to.kind == kindIntegration || to.kind == kindGen || to.kind == kindBootstrap:
+			add("app/command must not import infra, integrations, generated code or bootstrap",
+				"depend on pure platform/ or feature ports/; bootstrap wires concrete adapters")
+		case to.kind == kindPlatform && to.sub == "httpx":
+			add("app/command must not import platform/httpx", "HTTP mapping belongs in adapters/httpapi")
+		case sameFeature && (to.sub == "app/query" || strings.HasPrefix(to.sub, "adapters/")):
+			add("app/command must not import app/query or adapters",
+				"commands and queries stay separated; depend only on domain/ and ports/")
+		case isFeatureTo && !sameFeature && to.sub != "events":
+			add(otherFeature, otherFeatureFix)
+		}
+	case "app/query":
+		if inTest {
+			return nil
+		}
+		switch {
+		case to.kind == kindInfra || to.kind == kindIntegration || to.kind == kindGen || to.kind == kindBootstrap:
+			add("app/query must not import infra, integrations, generated code or bootstrap",
+				"depend on pure platform/ or feature ports/; bootstrap wires concrete adapters")
+		case to.kind == kindPlatform && to.sub == "httpx":
+			add("app/query must not import platform/httpx", "HTTP mapping belongs in adapters/httpapi")
+		case sameFeature && (to.sub == "app/command" || strings.HasPrefix(to.sub, "adapters/")):
+			add("app/query must not import app/command or adapters",
+				"queries and commands stay separated; depend only on ports/ and domain/ value types")
+		case isFeatureTo && !sameFeature && to.sub != "events":
+			add(otherFeature, otherFeatureFix)
+		}
+	case "adapters/httpapi":
+		if inTest {
+			return nil
+		}
+		switch {
+		case isFeatureTo && !sameFeature && to.sub != "events":
+			add("adapters/httpapi must not import other features", "call your own feature's inbound ports only")
+		case sameFeature && to.sub != "ports" && to.sub != "events":
+			add("adapters/httpapi may import only its own ports (and events)",
+				"depend on inbound command/query ports in ports/, never on domain, app, or other adapters")
+		case to.kind == kindInfra || to.kind == kindIntegration:
+			add("adapters/httpapi must not import infra or integrations", "call inbound ports only")
+		}
+	case "adapters/worker":
+		if inTest {
+			return nil
+		}
+		switch {
+		case isFeatureTo && !sameFeature && to.sub != "events":
+			add(otherFeature, otherFeatureFix)
+		case sameFeature && to.sub != "ports" && to.sub != "events":
+			add("adapters/worker may import only its own ports and events",
+				"call inbound command ports in ports/, never domain, app, or other adapters")
+		case to.kind == kindInfra || to.kind == kindIntegration || to.kind == kindGen || to.kind == kindBootstrap:
+			add("adapters/worker must not import infra, integrations, generated code or bootstrap",
+				"call inbound command ports in ports/")
+		}
+	case "adapters/postgres":
+		if isFeatureTo && !sameFeature {
+			add("adapters/postgres must not import other features", "reference other features by ID only")
+		}
+		if sameFeature && (strings.HasPrefix(to.sub, "app/") || to.sub == "adapters/httpapi" || to.sub == "adapters/worker") {
+			add("adapters/postgres must not import app, httpapi or worker",
+				"implement outbound ports from ports/ using domain/; storage never calls use cases")
+		}
+		if to.kind == kindIntegration || (to.kind == kindInfra && to.feature != "postgres" && !inTest) {
+			add("adapters/postgres must not import integrations or non-postgres infra",
+				"storage code only uses internal/infra/postgres")
+		}
+	default:
+		add("a Hexagonal feature has only domain, ports, app/command, app/query, adapters/httpapi, adapters/postgres, adapters/worker and events",
+			"place code in the matching Hexagonal layer")
+	}
+	return out
+}
+
+// RequiredHexSubpackages lists the packages every internal/features/<m> feature must have.
+var RequiredHexSubpackages = []string{"domain", "ports", "app/command", "app/query", "adapters/httpapi"}
+
 // RequiredSubpackages lists the packages every business feature must have.
 var RequiredSubpackages = []string{"domain", "service", "httpapi"}
 
@@ -351,16 +526,24 @@ var RequiredSubpackages = []string{"domain", "service", "httpapi"}
 // Go packages sitting directly in a feature folder (a feature holds only
 // sub-packages).
 func CheckRequired(modulePath string, pkgs []Package) []Violation {
-	present := map[string]map[string]bool{} // feature -> sub-package -> exists
+	present := map[string]map[string]bool{}
+	hexPresent := map[string]map[string]bool{}
 	for _, p := range pkgs {
 		l := classify(modulePath, p.ImportPath)
-		if l.kind != kindFeature {
-			continue
+		switch l.kind {
+		case kindFeature:
+			if present[l.feature] == nil {
+				present[l.feature] = map[string]bool{}
+			}
+			present[l.feature][l.sub] = true
+		case kindHexFeature:
+			if hexPresent[l.feature] == nil {
+				hexPresent[l.feature] = map[string]bool{}
+			}
+			hexPresent[l.feature][l.sub] = true
+		default:
+			// Non-feature packages are not checked for feature sub-packages.
 		}
-		if present[l.feature] == nil {
-			present[l.feature] = map[string]bool{}
-		}
-		present[l.feature][l.sub] = true
 	}
 
 	var out []Violation
@@ -380,6 +563,26 @@ func CheckRequired(modulePath string, pkgs []Package) []Violation {
 					Import:  "(missing " + need + ")",
 					Rule:    "every feature needs a domain package, a service package and an httpapi package",
 					Fix:     "scaffold with `go run ./tools/newfeature " + feature + "` or add the package",
+				})
+			}
+		}
+	}
+	for feature, subs := range hexPresent {
+		if subs[""] {
+			out = append(out, Violation{
+				Package: modulePath + "/internal/features/" + feature,
+				Import:  "(Go files in the feature folder)",
+				Rule:    "a feature's top-level folder holds only sub-packages",
+				Fix:     "place files in domain/, ports/, app/{command,query}/, adapters/ or events/",
+			})
+		}
+		for _, need := range RequiredHexSubpackages {
+			if !subs[need] {
+				out = append(out, Violation{
+					Package: modulePath + "/internal/features/" + feature,
+					Import:  "(missing " + need + ")",
+					Rule:    "every feature needs domain, ports, app/command, app/query and adapters/httpapi",
+					Fix:     "scaffold with `make feature name=" + feature + " singular=...` or add the package",
 				})
 			}
 		}

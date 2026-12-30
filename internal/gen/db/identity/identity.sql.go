@@ -26,8 +26,6 @@ type AuthenticateAccessTokenRow struct {
 	SessionID uuid.UUID
 }
 
-// The session join is what makes revocation immediate: a revoked session's
-// access tokens stop working at once, not when they expire.
 func (q *Queries) AuthenticateAccessToken(ctx context.Context, tokenHash []byte, now time.Time) (AuthenticateAccessTokenRow, error) {
 	row := q.db.QueryRow(ctx, authenticateAccessToken, tokenHash, now)
 	var i AuthenticateAccessTokenRow
@@ -74,8 +72,6 @@ type ConsumeInviteParams struct {
 	Email    string
 }
 
-// Validity depends only on the invite and the address, never on whether an account
-// exists yet, so redeeming it first leaks nothing about registered emails.
 func (q *Queries) ConsumeInvite(ctx context.Context, arg ConsumeInviteParams) (string, error) {
 	row := q.db.QueryRow(ctx, consumeInvite, arg.Now, arg.CodeHash, arg.Email)
 	var email string
@@ -289,14 +285,36 @@ DELETE FROM sessions WHERE id IN (
     LIMIT $2)
 `
 
-// Sessions that were revoked long ago, and sessions that simply went idle: no
-// refresh token left (all expired and cleaned up) and created before the cutoff.
 func (q *Queries) DeleteRevokedSessions(ctx context.Context, cutoff *time.Time, batch int32) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteRevokedSessions, cutoff, batch)
 	if err != nil {
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const getAccountByID = `-- name: GetAccountByID :one
+SELECT id, email, email_verified_at, created_at FROM users WHERE id = $1
+`
+
+type GetAccountByIDRow struct {
+	ID              uuid.UUID
+	Email           string
+	EmailVerifiedAt *time.Time
+	CreatedAt       time.Time
+}
+
+// Direct read-model projection: never selects password_hash.
+func (q *Queries) GetAccountByID(ctx context.Context, id uuid.UUID) (GetAccountByIDRow, error) {
+	row := q.db.QueryRow(ctx, getAccountByID, id)
+	var i GetAccountByIDRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.EmailVerifiedAt,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const getRefreshTokenState = `-- name: GetRefreshTokenState :one
@@ -400,7 +418,6 @@ type InsertAuditEntryParams struct {
 }
 
 // ------------------------------------------------------------ audit log
-// Idempotent: events are delivered at least once, event_id is unique.
 func (q *Queries) InsertAuditEntry(ctx context.Context, arg InsertAuditEntryParams) error {
 	_, err := q.db.Exec(ctx, insertAuditEntry,
 		arg.ID,
@@ -469,8 +486,6 @@ type ListUserSessionsRow struct {
 	CreatedAt time.Time
 }
 
-// The user's sessions that can still be refreshed (a live, unused refresh token)
-// and are younger than the maximum session age.
 func (q *Queries) ListUserSessions(ctx context.Context, arg ListUserSessionsParams) ([]ListUserSessionsRow, error) {
 	rows, err := q.db.Query(ctx, listUserSessions,
 		arg.UserID,
@@ -507,8 +522,6 @@ type PeekEmailTokenParams struct {
 	Now       time.Time
 }
 
-// Reads a still-valid token without consuming it, so the caller can check
-// something (the signup password) before burning the link.
 func (q *Queries) PeekEmailToken(ctx context.Context, arg PeekEmailTokenParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, peekEmailToken, arg.TokenHash, arg.Purpose, arg.Now)
 	var user_id uuid.UUID
@@ -520,9 +533,6 @@ const purgeAuditLog = `-- name: PurgeAuditLog :one
 SELECT purge_audit_log($1::integer)::bigint AS removed
 `
 
-// Retention of the audit log. The runtime role cannot DELETE from the table (it is
-// append-only for it); this function, owned by the schema owner, deletes up to
-// @batch rows older than its built-in one-year cutoff and returns how many.
 func (q *Queries) PurgeAuditLog(ctx context.Context, batch int32) (int64, error) {
 	row := q.db.QueryRow(ctx, purgeAuditLog, batch)
 	var removed int64
@@ -642,9 +652,6 @@ type UseRefreshTokenRow struct {
 	UserID    uuid.UUID
 }
 
-// Atomic single-use: only the first caller to present a valid, unused token on a
-// live session gets a row back. A session started before @oldest_session is too
-// old: refreshing never extends a session past its maximum age.
 func (q *Queries) UseRefreshToken(ctx context.Context, arg UseRefreshTokenParams) (UseRefreshTokenRow, error) {
 	row := q.db.QueryRow(ctx, useRefreshToken, arg.Now, arg.TokenHash, arg.OldestSession)
 	var i UseRefreshTokenRow

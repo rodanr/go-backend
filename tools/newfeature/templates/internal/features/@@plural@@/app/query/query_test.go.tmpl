@@ -1,0 +1,62 @@
+package query_test
+
+import (
+	"context"
+	"testing"
+
+	"example.com/go-backend/internal/features/@@plural@@/app/query"
+	"example.com/go-backend/internal/features/@@plural@@/ports"
+	"example.com/go-backend/internal/platform/errs"
+	"example.com/go-backend/internal/platform/ids"
+)
+
+type stub@@Singular@@Reader struct {
+	items []ports.@@Singular@@View
+}
+
+func (s stub@@Singular@@Reader) Get(_ context.Context, id, ownerID ids.ID) (ports.@@Singular@@View, error) {
+	for _, n := range s.items {
+		if n.ID == id && n.OwnerID == ownerID {
+			return n, nil
+		}
+	}
+	return ports.@@Singular@@View{}, errs.ErrNotFound
+}
+
+func (s stub@@Singular@@Reader) List(_ context.Context, p ports.ListParams) ([]ports.@@Singular@@View, error) {
+	var out []ports.@@Singular@@View
+	for _, n := range s.items {
+		if n.OwnerID != p.OwnerID {
+			continue
+		}
+		if !p.IncludeArchived && n.Archived {
+			continue
+		}
+		out = append(out, n)
+		if len(out) >= p.Limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+func TestGetAndListQueriesWithoutDocker(t *testing.T) {
+	t.Parallel()
+
+	owner := ids.New()
+	n1 := ports.@@Singular@@View{ID: ids.New(), OwnerID: owner, Title: "One"}
+	n2 := ports.@@Singular@@View{ID: ids.New(), OwnerID: owner, Title: "Two"}
+	n3 := ports.@@Singular@@View{ID: ids.New(), OwnerID: owner, Title: "Three"}
+	reader := stub@@Singular@@Reader{items: []ports.@@Singular@@View{n3, n2, n1}}
+
+	got, err := query.NewGetHandler(reader).Handle(context.Background(), ports.Get@@Singular@@Query{OwnerID: owner, @@Singular@@ID: n2.ID})
+	if err != nil || got.Title != "Two" {
+		t.Fatalf("Get = (%+v, %v)", got, err)
+	}
+
+	limit := 2
+	pg, err := query.NewListHandler(reader).Handle(context.Background(), ports.List@@Plural@@Query{OwnerID: owner, Limit: &limit})
+	if err != nil || len(pg.Items) != 2 || pg.NextCursor == "" {
+		t.Fatalf("List = (%+v, %v), want 2 items + cursor", pg, err)
+	}
+}

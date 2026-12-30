@@ -1,17 +1,17 @@
 # Modelling guide: practical domain-driven design
 
-This page is for when a feature's logic stops fitting in one small entity. It names the few patterns that help, says when to reach for each, and says what we deliberately do not use ([ADR 0016](decisions/0016-practical-ddd-patterns.md)). The folder layout does not change: the rules below live in `internal/<m>/domain`, and the use cases that call them in `internal/<m>/service` ([ADR 0017](decisions/0017-domain-and-service-packages.md)).
+This page is for when a feature's logic stops fitting in one small entity. It names the few patterns that help, says when to reach for each, and says what we deliberately do not use ([ADR 0016](decisions/0016-practical-ddd-patterns.md)). The folder layout does not change: the rules below live in `internal/features/<m>/domain`, contracts in `ports/`, and the use cases that call them in `app/{command,query}` ([ADR 0022](decisions/0022-hexagonal-ports-and-cqrs-feature-layout.md)).
 
 ## The words, and where they already are
 
 | DDD word | In this template |
 | --- | --- |
-| Bounded context | A feature (`internal/<m>`). Features talk through events and ports, never by sharing code ([playbook](architecture.md#features-working-together)). |
+| Bounded context | A feature (`internal/features/<m>`). Features talk through events and ports, never by sharing code ([playbook](architecture.md#features-working-together)). |
 | Entity / aggregate root | A struct with `ID` and `Version` and its rules as methods (`domain/note.go`). |
-| Aggregate | What one `Repository.Update` locks and saves in a single transaction. |
-| Domain event | A versioned payload in `events/`, saved with the change through the outbox. |
-| Repository | The `Repository` interface in `domain/repository.go`, implemented in `postgres/`. |
-| Anti-corruption layer | A port in `ports.go` plus an adapter (`internal/integrations/<p>` or `internal/bootstrap/adapters.go`). |
+| Aggregate | What one `tx.Manager.WithinTx` locks and saves in a single transaction. |
+| Domain event | A versioned payload in `events/`, raised via `PullEvents()` and saved with the change through the outbox. |
+| Repository | Segregated write/read interfaces in `ports/`, implemented in `adapters/postgres/`. |
+| Anti-corruption layer | A port in `ports/` plus an adapter (`internal/infra/<p>` or `internal/bootstrap/adapters.go`). |
 | Ubiquitous language | The "Language" section of the feature README. |
 
 ## Value objects

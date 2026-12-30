@@ -129,6 +129,9 @@ func inScope(rel string) bool {
 	if ok, _ := path.Match("internal/*/README.md", rel); ok {
 		return true
 	}
+	if ok, _ := path.Match("internal/features/*/README.md", rel); ok {
+		return true
+	}
 	return strings.HasPrefix(rel, "tools/newfeature/templates/") && strings.HasSuffix(rel, "README.md.tmpl")
 }
 

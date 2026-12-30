@@ -6,7 +6,7 @@ sql:
   - name: notes
     engine: postgresql
     schema: db/migrations
-    queries: internal/notes/postgres
+    queries: internal/features/notes/adapters/postgres
     gen:
       go:
         package: notesdb
@@ -43,7 +43,7 @@ sql:
   - name: identity
     engine: postgresql
     schema: db/migrations
-    queries: internal/identity/postgres
+    queries: internal/features/identity/adapters/postgres
     gen:
       go:
         package: identitydb

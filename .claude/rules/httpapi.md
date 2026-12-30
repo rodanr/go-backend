@@ -1,6 +1,6 @@
 ---
 paths:
-  - "internal/*/httpapi/**"
+  - "internal/features/*/adapters/httpapi/**"
 ---
 
 # HTTP API rules (`internal/<m>/httpapi`)

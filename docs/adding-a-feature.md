@@ -1,6 +1,6 @@
 # Adding a feature
 
-Every feature follows the shape of `internal/notes`, the reference implementation: rules in `domain/`, use cases in `service/`, plumbing in `postgres/` and `httpapi/` ([ADR 0017](decisions/0017-domain-and-service-packages.md)). It is small and shows every convention, so read it first. [request-walkthrough.md](request-walkthrough.md) follows one request through it.
+Every feature follows the Hexagonal + CQRS shape of `internal/features/notes`, the reference implementation: rules in `domain/`, explicit inbound/outbound interfaces in `ports/`, commands and queries in `app/{command,query}/`, and swappable adapters in `adapters/{httpapi,worker,postgres}/`. It is small and shows every convention, so read it first. [request-walkthrough.md](request-walkthrough.md) follows one request through it.
 
 The quickest way to start is the scaffolder:
 
@@ -9,7 +9,7 @@ make feature name=projects singular=project           # preview what it would wr
 make feature name=projects singular=project apply=1  # write it
 ```
 
-It copies the `notes` example under your names and writes the files, a migration, the sqlc entry and the OpenAPI paths. It then prints the few lines you add to `internal/bootstrap`. A test keeps its templates identical to `internal/notes`, and `make scaffold-smoke` proves in CI that a freshly scaffolded feature builds and passes.
+It copies the `notes` example under your names and writes the files, a migration, the sqlc entry and the OpenAPI paths. It then prints the few lines you add to `internal/bootstrap`. A test keeps its templates identical to `internal/features/notes`, and `make scaffold-smoke` proves in CI that a freshly scaffolded feature builds and passes.
 
 ## Steps
 
@@ -25,8 +25,8 @@ It copies the `notes` example under your names and writes the files, a migration
 9. **HTTP** (`internal/<m>/httpapi`): map only. `handler.go` holds the `Handler` type; the operations go in a file named for the resource (`<plural>.go`). Add `internal/bootstrap/wire_<m>.go` (copy `wire_notes.go`) and embed the handler in `apiHandlers` in `app.go`; a missing operation is a compile error.
 10. Add an end-to-end test through the generated client and run `make check`.
 
-Background work (a job or an event subscriber) goes in an optional `internal/<m>/worker` package that registers the worker and calls a use case (ADR 0013; the scaffold does not generate one, see `internal/identity/worker`). If you need another feature's data, declare a small interface in `<m>/service/ports.go` and let `bootstrap` wire the other feature's `Service` into it; never import another feature's packages (except its `events`). If you deviate from a convention, write an ADR.
+Background work (a job or an event subscriber) goes in `internal/features/<m>/adapters/worker` (see `internal/features/identity/adapters/worker`). If you need another feature's data, declare a small outbound port in `internal/features/<m>/ports/outbound.go` and let `bootstrap` wire an adapter in `internal/bootstrap/adapters.go`; never import another feature's packages (except its `events`). If you deviate from a convention, write an ADR.
 
 ## Feature settings (per-feature config)
 
-A feature that needs its own settings declares a `Config` type and a `DefaultConfig()` in `service/` (`identity` already does this, in `internal/identity/service/service.go`) and receives it in `NewService`. Its environment variables carry the feature name as a prefix (`NOTES_*`, `IDENTITY_*`) and are mapped to that `Config` in `internal/bootstrap/wire_<m>.go`. `internal/platform/config` holds only process and infrastructure settings (database, HTTP, shutdown, roles), so it does not grow with every feature. Add the new variables to `.env.example` and `docs/deploy.md`.
+A feature that needs its own settings declares a `Config` type and a `DefaultConfig()` in `ports/` (`identity` already does this, in `internal/features/identity/ports/inbound.go`) and passes it to command/query handlers. Its environment variables carry the feature name as a prefix (`NOTES_*`, `IDENTITY_*`) and are mapped to that `Config` in `internal/bootstrap/wire_<m>.go`. `internal/platform/config` holds only process and infrastructure settings (database, HTTP, shutdown, roles), so it does not grow with every feature. Add the new variables to `.env.example` and `docs/deploy.md`.

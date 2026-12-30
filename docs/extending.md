@@ -12,8 +12,8 @@ If the thing you need has no recipe, add one here as part of the change.
 
 | Extension | Where it plugs in | Notes |
 | --- | --- | --- |
-| New feature | `make feature name=<plural> singular=<singular>` then `docs/adding-a-feature.md` | One fixed shape (`domain/`, `service/`, `postgres/`, `httpapi/`); archtest enforces it; templates are kept identical to `internal/notes` by a test |
-| Third-party API (Stripe, LlamaParse, ...) | Port in `<m>/service/ports.go`, adapter in `internal/integrations/<p>` with timeouts and `fake.go`, wired in `bootstrap` | Never call from inside a transaction; use a job or event |
+| New feature | `make feature name=<plural> singular=<singular>` then `docs/adding-a-feature.md` | One fixed Hexagonal + CQRS shape (`domain/`, `ports/`, `app/{command,query}/`, `adapters/{httpapi,worker,postgres}/`); archtest enforces it; templates are kept identical to `internal/features/notes` by a test |
+| Third-party API (Stripe, LlamaParse, ...) | Port in `internal/features/<m>/ports/`, adapter in `internal/infra/<p>` with timeouts and `fake.go`, wired in `bootstrap` | Never call from inside a transaction; use a job or event |
 | Webhook from a provider | `platform/webhook` (built): add a `Verifier` and handlers to a `webhook.Registry`, pass it with `bootstrap.WithWebhooks` | Handlers are idempotent and re-fetch provider state; see below |
 | Durable workflows / concurrency limits | Inngest behind a `Workflows` port, or River Pro if the project accepts the cost | Not in the template; free River covers jobs and the outbox |
 | OpenTelemetry | `otelhttp` in the middleware chain, `otelpgx` on the pool, `otelriver` on the job client, `trace_id` in the slog context handler | Recipe below |
@@ -41,12 +41,12 @@ The template has no CQRS bus on purpose. Add a read side to **one** feature only
 
 ### Extracting a feature into its own service
 
-Features interact only through events and small consumer-side interfaces, so a feature can be pulled out. (1) Move `internal/<m>` with its migrations and `sqlc` entry into a new repository from this template. (2) Replace each interface other features use with an HTTP/gRPC client implementing the same interface in `internal/integrations/<m>`. (3) Replace its `events` subscriptions with the event transport you choose (River on a shared database, or a broker) keeping the versioned payload types in `<m>/events`. (4) Delete the feature and its tables from the original once traffic is moved. Foreign keys to `app.users` become ids only.
+Features interact only through events and small consumer-side interfaces, so a feature can be pulled out. (1) Move `internal/features/<m>` with its migrations and `sqlc` entry into a new repository from this template. (2) Replace each interface other features use with an HTTP/gRPC client implementing the same interface in `internal/infra/<m>`. (3) Replace its `events` subscriptions with the event transport you choose (River on a shared database, or a broker) keeping the versioned payload types in `<m>/events`. (4) Delete the feature and its tables from the original once traffic is moved. Foreign keys to `app.users` become ids only.
 
 
 ### A webhook provider (Stripe example)
 
-1. Write a `Verifier` for the provider's scheme in `internal/integrations/<provider>` (Stripe signs `timestamp.body` with HMAC-SHA256 and a replay tolerance; use the provider's official verification helper if it has one). It returns `webhook.Event{ID, Type}`. **Make sure the signature covers the event id and type** (or that you read them from the signed body) and has a timestamp window: otherwise a captured delivery can be replayed under a new id. The bundled `HMACVerifier` signs `timestamp.id.type.body`.
+1. Write a `Verifier` for the provider's scheme in `internal/infra/<provider>` (Stripe signs `timestamp.body` with HMAC-SHA256 and a replay tolerance; use the provider's official verification helper if it has one). It returns `webhook.Event{ID, Type}`. **Make sure the signature covers the event id and type** (or that you read them from the signed body) and has a timestamp window: otherwise a captured delivery can be replayed under a new id. The bundled `HMACVerifier` signs `timestamp.id.type.body`.
 2. In the project's wiring, build a `webhook.Registry`: `reg.Add("stripe", verifier)` and `reg.Handle("stripe", "invoice.paid", handler)`. Handlers get only the event id and type: fetch the current object from the provider API by id (never trust arrival order) and make the effect idempotent.
 3. Pass the registry to `bootstrap.New` with `bootstrap.WithWebhooks(reg)`. The route is `POST /webhooks/stripe`. Test with a signed request like `internal/platform/webhook/webhook_test.go`.
 4. Configure the provider's webhook secret as an environment variable or `*_FILE` secret; add it to `config` and `.env.example`.
@@ -65,7 +65,7 @@ River's SQL is vendored (`db/migrations/00003_river.sql`). To upgrade: bump the 
 
 ### Sending email through a provider
 
-The SMTP adapter works with any provider's SMTP relay (set `SMTP_ADDR`, `SMTP_USERNAME`, `SMTP_PASSWORD_FILE`, `SMTP_FROM`, `SMTP_REQUIRE_TLS=true`). For an HTTP API provider, add an adapter implementing `mail.Sender` in `internal/integrations/<provider>` and pass it with `bootstrap.WithSender`.
+The SMTP adapter works with any provider's SMTP relay (set `SMTP_ADDR`, `SMTP_USERNAME`, `SMTP_PASSWORD_FILE`, `SMTP_FROM`, `SMTP_REQUIRE_TLS=true`). For an HTTP API provider, add an adapter implementing `mail.Sender` in `internal/infra/<provider>` and pass it with `bootstrap.WithSender`.
 
 ### OpenTelemetry tracing
 
@@ -74,7 +74,7 @@ Adds traces for HTTP, Postgres and River. Off unless `OTEL_EXPORTER_OTLP_ENDPOIN
 1. Add the OpenTelemetry Go SDK (`go.opentelemetry.io/otel`, `.../sdk`) and the OTLP exporter (`.../exporters/otlp/otlptrace/otlptracehttp`). Put the setup in a small new package `internal/platform/telemetry` (a new platform package needs a short ADR, so write one) with `Setup(ctx) (shutdown func(context.Context) error, err error)`. When the endpoint variable is empty it installs nothing and returns a no-op shutdown.
 2. In `cmd/app/main.go` call `Setup` in `serve` before `pg.Connect`, and stop it as a `lifecycle.Service` (or in the same shutdown path) so spans flush after the HTTP server drains.
 3. HTTP: add `otelhttp.NewMiddleware("http")` (`go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp`) to the root `httpx.Chain` in `internal/bootstrap/app.go`, right after `httpx.RequestIDMiddleware()`. `Chain` lists the outermost first, so the span then covers access log, recovery and everything inside, and the request id exists for the log line. Skip health probes with `otelhttp.WithFilter` returning false for `/livez` and `/readyz`.
-4. Postgres: in `internal/platform/pg` set `cfg.ConnConfig.Tracer = otelpgx.NewTracer()` (`github.com/exaring/otelpgx`) on the pool config before creating the pool.
+4. Postgres: in `internal/infra/postgres` set `cfg.ConnConfig.Tracer = otelpgx.NewTracer()` (`github.com/exaring/otelpgx`) on the pool config before creating the pool.
 5. Jobs: pass the `otelriver` middleware (`github.com/riverqueue/rivercontrib/otelriver`) in the River client config in `internal/platform/jobs`.
 6. Logs: in `internal/platform/logging` wrap the handler (next to `contextHandler`) so `Handle` adds `trace_id` and `span_id` from `trace.SpanContextFromContext(ctx)` when valid.
 7. Test: use the SDK's in-memory span recorder to assert a request produces a span named by the route and no span for `/livez`; assert the no-op path when the endpoint is unset. Run `make check`.
@@ -122,7 +122,7 @@ Decide before the first project migration: retrofitting touches every table and 
 
 1. Add `golang.org/x/oauth2` and `github.com/coreos/go-oidc/v3/oidc`. Provider client id and secret come from config (`*_FILE` secret for the secret); add to `.env.example`.
 2. Migration: `user_identities` (`id`, `user_id` FK to `app.users`, `provider`, `subject`, `email`, `created_at`) with `UNIQUE (provider, subject)`.
-3. New use cases in `internal/identity`, one file each: start login (generate `state`, a nonce and a PKCE verifier, store them short-lived server side or in a signed cookie, return the provider URL) and callback (check `state`, exchange the code with the verifier, verify the ID token and nonce with `go-oidc`).
+3. New use cases in `internal/features/identity`, one file each: start login (generate `state`, a nonce and a PKCE verifier, store them short-lived server side or in a signed cookie, return the provider URL) and callback (check `state`, exchange the code with the verifier, verify the ID token and nonce with `go-oidc`).
 4. Callback logic: find the identity by `(provider, subject)` and log that user in; otherwise link or create a user. Only trust the provider's email when it is marked verified; never link to an existing account by an unverified email. The linking rule is an entity method in `domain`.
 5. Issue our own access and refresh tokens exactly as `Login` does today; the provider token is discarded. Keep the provider calls behind the `Authenticator`-style port with a fake for tests (a third-party boundary), and add the spec paths in `api/` first.
 6. Test with a fake provider: new user, returning user, unverified email, bad state. Record an ADR.
@@ -141,7 +141,7 @@ Only for browser clients that should not hold tokens in JavaScript. The template
 ### Multi-factor authentication (TOTP)
 
 1. Migration: `user_mfa` (`user_id`, `secret_encrypted`, `confirmed_at`) and `mfa_recovery_codes` (`user_id`, `code_hash`, `used_at`). Encrypt the secret with a key from config (`*_FILE`); hash recovery codes the way `platform/token` stores tokens.
-2. Use cases in `internal/identity`, one file each: begin enrollment (generate a secret, return the `otpauth://` URI), confirm enrollment (verify a code, set `confirmed_at`, return recovery codes once), disable. Use a maintained TOTP library; do not write the algorithm.
+2. Use cases in `internal/features/identity`, one file each: begin enrollment (generate a secret, return the `otpauth://` URI), confirm enrollment (verify a code, set `confirmed_at`, return recovery codes once), disable. Use a maintained TOTP library; do not write the algorithm.
 3. Enforce it in `Login`: when the user has MFA confirmed, return a short-lived "mfa pending" token instead of a session. A new `VerifyMFA` use case takes that token plus a TOTP or recovery code and then issues the session. Reject a TOTP time step already used.
 4. Rate-limit verification with the existing `ratelimit.Limiter` per user and per IP, like the auth endpoints in `internal/bootstrap/app.go`.
 5. Add spec paths in `api/` first, then regenerate. Audit enrollment, disable and recovery-code use.
@@ -162,9 +162,9 @@ The template locks an account after repeated failures (`identity/user.go`). That
 
 The template follows the OAuth 2.0 Security BCP: refresh tokens are single use, and presenting a used one revokes the whole session as a theft signal. A client that retries after losing the response (a flaky mobile network) is therefore signed out. Prefer fixing this in the client first: serialise refreshes so only one is in flight, and store the new pair before using it. Add a server-side window only if that is not enough:
 
-1. Add a constant such as `RefreshReuseGrace = 10 * time.Second` in `internal/identity`. Keep it short: it is the time during which a stolen token still works once.
-2. Extend `GetRefreshTokenState` in `internal/identity/postgres/identity.sql` to also return the token's `expires_at` and the session's `revoked_at`, then `make gen`.
-3. In `RotateRefresh` (`internal/identity/postgres/sessions.go`), when the token is already used but unexpired, its session is live and `now - used_at <= RefreshReuseGrace`, issue a fresh pair on the same session and return `Rotated`. Outside the window keep today's behaviour: revoke the session and return `Reused`.
+1. Add a constant such as `RefreshReuseGrace = 10 * time.Second` in `internal/features/identity`. Keep it short: it is the time during which a stolen token still works once.
+2. Extend `GetRefreshTokenState` in `internal/features/identity/adapters/postgres/identity.sql` to also return the token's `expires_at` and the session's `revoked_at`, then `make gen`.
+3. In `RotateRefresh` (`internal/features/identity/adapters/postgres/sessions.go`), when the token is already used but unexpired, its session is live and `now - used_at <= RefreshReuseGrace`, issue a fresh pair on the same session and return `Rotated`. Outside the window keep today's behaviour: revoke the session and return `Reused`.
 4. The trade-off: inside the window a thief holding the same token also gets a valid pair, and the earlier pair stays valid until its own expiry. Log every grace-window use (session id only) so it is visible, and record an ADR that amends the single-use rule.
 5. Test: a retry inside the window succeeds and the new pair works; a replay after the window revokes the session; expired and revoked sessions stay invalid; two concurrent retries do not create two live chains.
 

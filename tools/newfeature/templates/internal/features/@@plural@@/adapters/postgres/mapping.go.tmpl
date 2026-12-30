@@ -1,0 +1,57 @@
+package postgres
+
+import (
+	"example.com/go-backend/internal/features/@@plural@@/domain"
+	"example.com/go-backend/internal/features/@@plural@@/ports"
+	@@plural@@db "example.com/go-backend/internal/gen/db/@@plural@@"
+)
+
+func @@singular@@FromRow(r @@plural@@db.@@Singular@@) *domain.@@Singular@@ {
+	return domain.Rehydrate@@Singular@@(domain.@@Singular@@Snapshot{
+		ID:         r.ID,
+		OwnerID:    r.OwnerID,
+		Title:      r.Title,
+		Body:       r.Body,
+		ArchivedAt: r.ArchivedAt,
+		CreatedAt:  r.CreatedAt,
+		UpdatedAt:  r.UpdatedAt,
+		Version:    int(r.Version),
+	})
+}
+
+func viewFromRow(r @@plural@@db.@@Singular@@) ports.@@Singular@@View {
+	return ports.@@Singular@@View{
+		ID:         r.ID,
+		OwnerID:    r.OwnerID,
+		Title:      r.Title,
+		Body:       r.Body,
+		Archived:   r.ArchivedAt != nil,
+		ArchivedAt: r.ArchivedAt,
+		CreatedAt:  r.CreatedAt,
+		UpdatedAt:  r.UpdatedAt,
+		Version:    int(r.Version),
+	}
+}
+
+func createParams(n *domain.@@Singular@@) @@plural@@db.Create@@Singular@@Params {
+	return @@plural@@db.Create@@Singular@@Params{
+		ID:         n.ID(),
+		OwnerID:    n.OwnerID(),
+		Title:      n.Title(),
+		Body:       n.Body(),
+		ArchivedAt: n.ArchivedAt(),
+		CreatedAt:  n.CreatedAt(),
+		UpdatedAt:  n.UpdatedAt(),
+		Version:    int64(n.Version()),
+	}
+}
+
+func updateParams(n *domain.@@Singular@@) @@plural@@db.Update@@Singular@@Params {
+	return @@plural@@db.Update@@Singular@@Params{
+		ID:         n.ID(),
+		Title:      n.Title(),
+		Body:       n.Body(),
+		ArchivedAt: n.ArchivedAt(),
+		UpdatedAt:  n.UpdatedAt(),
+	}
+}

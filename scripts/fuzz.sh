@@ -9,7 +9,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 targets=(
-  "./internal/identity/domain FuzzParseEmail"
+  "./internal/features/identity/domain FuzzParseEmail"
+  "./internal/platform/idempotency FuzzParseKey"
   "./internal/platform/page FuzzDecodeCursor"
   "./internal/platform/httpx FuzzParseIfMatch"
   "./internal/platform/password FuzzVerifyStoredHash"

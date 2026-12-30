@@ -7,12 +7,12 @@ This walks one real request through the code, so you can see which file is which
 | 1 | The contract says what is accepted and returned. | `api/paths/notes.yaml`, `api/schemas/note.yaml` |
 | 2 | Middleware: request id, access log, recovery, rate limit, bearer-token authentication, request validation against the spec. | `internal/platform/httpx`, `internal/bootstrap/app.go` |
 | 3 | The generated strict server decodes the JSON and calls the handler. | `internal/gen/api` (generated, never edit) |
-| 4 | The **handler** (`httpapi`) reads the caller from the context, parses `If-Match` (a missing one is refused with 428), turns the request into `notes.UpdateInput` and calls the service. Mapping only. | `internal/notes/httpapi/notes.go` (`UpdateNote`) |
-| 5 | The **use case** reads the clock, then asks the repository to `Update` the note with a small pure function. | `internal/notes/service/update.go` |
-| 6 | The **entity** decides: only the owner may edit (a stranger gets "not found"), the version must match, archived notes are read-only, the title must be valid. | `internal/notes/domain/note.go` (`Edit`) |
-| 7 | The **repository** (`postgres`) opens a transaction, locks the row (`FOR NO KEY UPDATE`), loads the entity, runs the function from step 5, saves, publishes the events it returned and commits. | `internal/notes/postgres/repository.go` (`Update`), `notes.sql` |
-| 8 | The events were written to the River outbox in the same transaction; a worker delivers them to subscribers later (idempotent). | `internal/platform/events` |
-| 9 | The handler maps the saved entity to the response with an `ETag`. If anything failed, the error is returned and `httpx` maps it to a problem response in one place. | `internal/notes/httpapi/notes.go`, `internal/platform/httpx` |
+| 4 | The **handler** (`adapters/httpapi`) reads the caller from the context, parses `If-Match` (a missing one is refused with 428), turns the request into `ports.UpdateNoteCommand` and calls the inbound command port. Mapping only. | `internal/features/notes/adapters/httpapi/notes.go` (`UpdateNote`) |
+| 5 | The **command handler** (`app/command`) reads the clock, starts a transaction (`tx.Manager.WithinTx`), locks the note via `ports.NoteWriter`, invokes `n.Edit`, saves, and publishes domain events. | `internal/features/notes/app/command/update.go` |
+| 6 | The **entity** (`domain`) decides: only the owner may edit (a stranger gets "not found"), the version must match, archived notes are read-only, the title must be valid. | `internal/features/notes/domain/note.go` (`Edit`) |
+| 7 | The **postgres adapter** (`adapters/postgres`) executes `FOR NO KEY UPDATE` and `UPDATE` in the active transaction from `ctx` via sqlc. | `internal/features/notes/adapters/postgres/repository.go`, `notes.sql` |
+| 8 | The events were written to the transactional outbox in the same transaction; a worker delivers them to subscribers later (idempotent). | `internal/platform/events`, `internal/infra/river` |
+| 9 | The handler maps `ports.NoteView` to the response with an `ETag`. If anything failed, the error is returned and `httpx` maps it to a problem response in one place. | `internal/features/notes/adapters/httpapi/notes.go`, `internal/platform/httpx` |
 
 Rules of thumb while reading: the handler never holds a business rule, a use case never holds SQL, the repository never holds a business rule, and the entity never does I/O.
 

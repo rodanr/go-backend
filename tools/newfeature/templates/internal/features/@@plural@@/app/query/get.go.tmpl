@@ -1,0 +1,23 @@
+// Package query holds the read-only use cases of the @@plural@@ feature. Queries
+// read directly through narrow outbound read ports into @@Singular@@View DTOs and never
+// import app/command or mutate state.
+package query
+
+import (
+	"context"
+
+	"example.com/go-backend/internal/features/@@plural@@/ports"
+)
+
+// GetHandler returns a single @@singular@@ owned by the caller.
+type GetHandler struct {
+	reader ports.@@Singular@@Reader
+}
+
+// NewGetHandler returns a GetHandler.
+func NewGetHandler(reader ports.@@Singular@@Reader) *GetHandler { return &GetHandler{reader: reader} }
+
+// Handle implements cqrs.QueryHandler[ports.Get@@Singular@@Query, ports.@@Singular@@View].
+func (h *GetHandler) Handle(ctx context.Context, q ports.Get@@Singular@@Query) (ports.@@Singular@@View, error) {
+	return h.reader.Get(ctx, q.@@Singular@@ID, q.OwnerID)
+}

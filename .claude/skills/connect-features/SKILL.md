@@ -17,6 +17,6 @@ A feature imports another feature only through its `events` package. Everything 
 3. **Provider side.** Reuse a method the provider's `Service` already has if its signature matches. If not, add a use case to the provider (its own file, entity method for any rule) rather than reaching into its storage.
 4. **Wire** in `internal/bootstrap/wire_<consumer>.go`: pass the provider's `*Service`, or write a small adapter type in `internal/bootstrap/adapters.go` that maps the provider's types to the port. Build the provider first.
 5. **Subscriber**, in `internal/<consumer>/worker/`: `events.Subscribe` to the provider's versioned event (import only `<provider>/events`) and call a use case of the consumer. The handler must be **idempotent**: a repeated event changes nothing. Never change an existing subscriber name or event name.
-6. Register the subscriber from the consumer's `worker.Register(...)` (copy `internal/identity/worker`).
+6. Register the subscriber from the consumer's `worker.Register(...)` (copy `internal/features/identity/adapters/worker`).
 7. **Test with the real provider**: build the provider's `Service` over the same `testutil.NewDB(t)` pool and pass it (or the adapter) to the consumer. Do not hand-write a fake of a port another feature satisfies: the architecture test fails on one. Fakes are for third parties only.
 8. `make check`. If a rule or ADR changed, record it (`/write-adr`).

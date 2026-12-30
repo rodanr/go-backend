@@ -5,21 +5,23 @@ import (
 	"errors"
 	"log/slog"
 
-	"example.com/go-backend/internal/integrations/smtp"
+	"example.com/go-backend/internal/infra/smtp"
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/config"
 	"example.com/go-backend/internal/platform/mail"
+	"example.com/go-backend/internal/platform/resilience"
 )
 
-// newSender picks the delivery adapter: SMTP when configured, a log-only sender
-// in development, and a failing sender in production (jobs retry until an
-// operator configures SMTP, rather than silently dropping mail).
+// newSender picks the delivery adapter: SMTP (protected by a CircuitBreaker —
+// never stacked with Retry because River already retries mail jobs) when
+// configured, a log-only sender in development, and a failing sender in production.
 func newSender(cfg config.Config, log *slog.Logger, clk clock.Clock) mail.Sender {
 	switch {
 	case cfg.SMTPAddr != "":
+		breaker := resilience.NewCircuitBreaker(resilience.CircuitBreakerConfig{}, clk)
 		return smtp.New(smtp.Config{
 			Addr: cfg.SMTPAddr, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
-			From: cfg.SMTPFrom, RequireTLS: cfg.SMTPRequireTLS,
+			From: cfg.SMTPFrom, RequireTLS: cfg.SMTPRequireTLS, Breaker: breaker,
 		}, clk)
 	case !cfg.IsProduction():
 		return devSender{log: log}

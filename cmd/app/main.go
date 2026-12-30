@@ -20,9 +20,9 @@ import (
 	"time"
 
 	"example.com/go-backend/internal/bootstrap"
+	"example.com/go-backend/internal/infra/postgres"
 	"example.com/go-backend/internal/platform/config"
 	"example.com/go-backend/internal/platform/logging"
-	"example.com/go-backend/internal/platform/pg"
 )
 
 // version is set at build time: -ldflags "-X main.version=1.2.3".
@@ -78,9 +78,9 @@ func serve(ctx context.Context, stderr io.Writer) error {
 		return err
 	}
 
-	opts := pg.DefaultPoolOptions()
+	opts := postgres.DefaultPoolOptions()
 	opts.MaxConns = int32(cfg.DBMaxConns) //nolint:gosec // validated: a small positive count
-	pool, err := pg.Connect(ctx, cfg.DatabaseURL, opts)
+	pool, err := postgres.Connect(ctx, cfg.DatabaseURL, opts)
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func serve(ctx context.Context, stderr io.Writer) error {
 	// the job runner gets its own pool.
 	var appOpts []bootstrap.Option
 	if cfg.RunsWorkers() && cfg.DatabaseDirectURL != cfg.DatabaseURL {
-		direct, err := pg.Connect(ctx, cfg.DatabaseDirectURL, pg.PoolOptions{MaxConns: int32(cfg.JobWorkers) + 2, MaxConnLifetime: opts.MaxConnLifetime, MaxConnIdleTime: opts.MaxConnIdleTime}) //nolint:gosec // JobWorkers is a small validated count
+		direct, err := postgres.Connect(ctx, cfg.DatabaseDirectURL, postgres.PoolOptions{MaxConns: int32(cfg.JobWorkers) + 2, MaxConnLifetime: opts.MaxConnLifetime, MaxConnIdleTime: opts.MaxConnIdleTime}) //nolint:gosec // JobWorkers is a small validated count
 		if err != nil {
 			return err
 		}

@@ -12,9 +12,9 @@ import (
 // Paths are relative to the project root; "notes" and "note" are replaced by
 // sentinels in both paths and content.
 var referenceFiles = []string{
-	"internal/notes",        // the whole feature directory
-	"api/paths/notes.yaml",  // contract paths
-	"api/schemas/note.yaml", // contract schemas
+	"internal/features/notes", // the whole feature directory
+	"api/paths/notes.yaml",    // contract paths
+	"api/schemas/note.yaml",   // contract schemas
 	"db/migrations/00005_notes.sql",
 }
 
@@ -24,7 +24,7 @@ var toSentinels = strings.NewReplacer(
 )
 
 // Sync regenerates the embedded templates from the reference feature. Run it
-// (`make newfeature-sync`) after changing internal/notes.
+// (`make newfeature-sync`) after changing internal/features/notes.
 func Sync(root string) error {
 	dst := filepath.Join(root, "tools", "newfeature", "templates")
 	if err := os.RemoveAll(dst); err != nil {

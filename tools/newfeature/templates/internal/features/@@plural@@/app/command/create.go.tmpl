@@ -1,0 +1,50 @@
+package command
+
+import (
+	"context"
+
+	"example.com/go-backend/internal/features/@@plural@@/domain"
+	"example.com/go-backend/internal/features/@@plural@@/ports"
+	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/events"
+	"example.com/go-backend/internal/platform/ids"
+	"example.com/go-backend/internal/platform/tx"
+)
+
+// CreateHandler creates a new @@singular@@ and publishes @@Singular@@Created in one transaction.
+type CreateHandler struct {
+	writer ports.@@Singular@@Writer
+	txMgr  tx.Manager
+	events events.Publisher
+	clock  clock.Clock
+}
+
+// NewCreateHandler returns a CreateHandler.
+func NewCreateHandler(writer ports.@@Singular@@Writer, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *CreateHandler {
+	return &CreateHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
+}
+
+// Handle implements cqrs.CommandResultHandler[ports.Create@@Singular@@Command, ports.@@Singular@@View].
+func (h *CreateHandler) Handle(ctx context.Context, cmd ports.Create@@Singular@@Command) (ports.@@Singular@@View, error) {
+	now := h.clock.Now()
+	id := ids.New()
+	var view ports.@@Singular@@View
+	err := h.txMgr.WithinTx(ctx, func(txCtx context.Context) error {
+		n, err := domain.New@@Singular@@(id, cmd.OwnerID, cmd.Title, cmd.Body, now)
+		if err != nil {
+			return err
+		}
+		if err := h.writer.Create(txCtx, n); err != nil {
+			return err
+		}
+		if err := publishDomainEvents(txCtx, h.events, n.PullEvents()); err != nil {
+			return err
+		}
+		view = viewOf(n)
+		return nil
+	})
+	if err != nil {
+		return ports.@@Singular@@View{}, err
+	}
+	return view, nil
+}

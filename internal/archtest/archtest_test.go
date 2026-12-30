@@ -85,6 +85,22 @@ func TestRulesOnSyntheticPackages(t *testing.T) {
 		{"cmd may import bootstrap", archtest.Package{ImportPath: mod + "/cmd/app", Imports: []string{in("bootstrap")}}, ""},
 		{"apiclient is test-only", archtest.Package{ImportPath: in("bootstrap"), Imports: []string{in("gen/apiclient")}}, "test-only"},
 		{"apiclient allowed from tests", archtest.Package{ImportPath: in("bootstrap"), XTestImports: []string{in("gen/apiclient")}}, ""},
+		// Hexagonal + CQRS feature rules (internal/features/<m>).
+		{"hex domain is pure", archtest.Package{ImportPath: in("features/notes/domain"), Imports: []string{in("platform/errs"), in("platform/ids")}}, ""},
+		{"hex domain must not import ports", archtest.Package{ImportPath: in("features/notes/domain"), Imports: []string{in("features/notes/ports")}}, "domain package may import only"},
+		{"hex ports may import domain, events and cqrs", archtest.Package{ImportPath: in("features/notes/ports"), Imports: []string{in("features/notes/domain"), in("features/notes/events"), in("platform/cqrs")}}, ""},
+		{"hex ports must not import app/command", archtest.Package{ImportPath: in("features/notes/ports"), Imports: []string{in("features/notes/app/command")}}, "ports package may import only"},
+		{"hex app/command must not import app/query", archtest.Package{ImportPath: in("features/notes/app/command"), Imports: []string{in("features/notes/app/query")}}, "app/command must not import app/query"},
+		{"hex app/query must not import app/command", archtest.Package{ImportPath: in("features/notes/app/query"), Imports: []string{in("features/notes/app/command")}}, "app/query must not import app/command"},
+		{"hex app/command must not import infra", archtest.Package{ImportPath: in("features/notes/app/command"), Imports: []string{in("infra/postgres")}}, "app/command must not import infra"},
+		{"hex adapters/postgres must not import app/command", archtest.Package{ImportPath: in("features/notes/adapters/postgres"), Imports: []string{in("features/notes/app/command")}}, "adapters/postgres must not import app"},
+		{"hex adapters/httpapi may import only ports and gen/api", archtest.Package{ImportPath: in("features/notes/adapters/httpapi"), Imports: []string{in("features/notes/ports"), in("gen/api")}}, ""},
+		{"hex adapters/httpapi must not import domain", archtest.Package{ImportPath: in("features/notes/adapters/httpapi"), Imports: []string{in("features/notes/domain")}}, "adapters/httpapi may import only its own ports"},
+		{"hex adapters/httpapi must not import adapters/postgres", archtest.Package{ImportPath: in("features/notes/adapters/httpapi"), Imports: []string{in("features/notes/adapters/postgres")}}, "adapters/httpapi may import only its own ports"},
+		{"platform must not import infra", archtest.Package{ImportPath: in("platform/events"), Imports: []string{in("infra/river")}}, "platform packages must not import"},
+		{"platform must not import pgx", archtest.Package{ImportPath: in("platform/tx"), Imports: []string{"github.com/jackc/pgx/v5"}}, "technology-agnostic"},
+		{"platform must not import river", archtest.Package{ImportPath: in("platform/jobs"), Imports: []string{"github.com/riverqueue/river"}}, "technology-agnostic"},
+		{"infra must not import features", archtest.Package{ImportPath: in("infra/postgres"), Imports: []string{in("features/notes/domain")}}, "infra adapters must not import"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

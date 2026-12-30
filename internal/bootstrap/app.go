@@ -16,12 +16,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"example.com/go-backend/db/migrations"
+	identityhttp "example.com/go-backend/internal/features/identity/adapters/httpapi"
+	noteshttp "example.com/go-backend/internal/features/notes/adapters/httpapi"
 	"example.com/go-backend/internal/gen/api"
-	identityhttp "example.com/go-backend/internal/identity/httpapi"
-	noteshttp "example.com/go-backend/internal/notes/httpapi"
+	infraotel "example.com/go-backend/internal/infra/otel"
+	"example.com/go-backend/internal/infra/postgres"
+	"example.com/go-backend/internal/infra/river"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/config"
+	"example.com/go-backend/internal/platform/cqrs"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/events"
 	"example.com/go-backend/internal/platform/health"
@@ -30,8 +34,8 @@ import (
 	"example.com/go-backend/internal/platform/lifecycle"
 	"example.com/go-backend/internal/platform/mail"
 	"example.com/go-backend/internal/platform/metrics"
-	"example.com/go-backend/internal/platform/pg"
 	"example.com/go-backend/internal/platform/ratelimit"
+	"example.com/go-backend/internal/platform/tx"
 	"example.com/go-backend/internal/platform/webhook"
 )
 
@@ -52,7 +56,7 @@ type App struct {
 	// metrics serves /metrics on its own listener (METRICS_ADDR), if configured.
 	metrics http.Handler
 	admin   *Admin
-	runner  *jobs.Runner
+	runner  *river.Runner
 }
 
 // Option customises New. Production wiring uses the defaults; tests and
@@ -104,7 +108,9 @@ type deps struct {
 	publisher events.Publisher
 	clock     clock.Clock
 	limiter   ratelimit.Limiter
-	jobClient *jobs.Client
+	jobClient jobs.Enqueuer
+	txMgr     tx.Manager
+	cqrs      cqrs.Decorators
 	evReg     *events.Registry
 	jobReg    *jobs.Registry
 }
@@ -137,16 +143,18 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	// Metrics: what the operator watches. The handler is served on its own listener
 	// (see Run), never on the public mux.
 	httpMetrics := metrics.NewHTTP()
+	cqrsMetrics := metrics.NewCQRS()
 	registry := metrics.NewRegistry()
 	registry.Register(httpMetrics)
+	registry.Register(cqrsMetrics)
 	registry.Register(metrics.NewRuntime(o.clock.Now()))
-	registry.Register(metrics.NewPool(pool))
-	registry.Register(metrics.NewJobs(pool))
+	registry.Register(postgres.NewPoolMetrics(pool))
+	registry.Register(river.NewJobsMetrics(pool, o.clock))
 
 	hh := health.New(log, readyzTimeout)
 	hh.Add("database", func(ctx context.Context) error { return pool.Ping(ctx) })
 	hh.Add("migrations", func(ctx context.Context) error {
-		return pg.MigrationsCurrent(ctx, pool, migrations.FS)
+		return postgres.MigrationsCurrent(ctx, pool, migrations.FS)
 	})
 
 	resp := httpx.NewResponder(log)
@@ -156,7 +164,9 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	// queue must exist before the workers that depend on them are registered.
 	evReg := events.NewRegistry()
 	jobReg := jobs.NewRegistry()
-	jobClient := jobs.NewClient()
+	jobClient := river.NewClient()
+	txMgr := postgres.NewTxManager(pool)
+	webhookStore := postgres.NewWebhookStore(pool)
 	if o.publisher == nil {
 		o.publisher = events.NewOutbox(evReg, jobClient)
 	}
@@ -167,31 +177,35 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		o.jobsPool = pool
 	}
 
-	// One limiter, shared by every instance through Postgres.
-	limiter := ratelimit.NewPostgres(pool, o.clock)
-	ratelimit.RegisterJobs(jobReg, pool, o.clock)
+	// One limiter and idempotency store, shared by every instance through Postgres.
+	limiter := postgres.NewRateLimiter(pool, o.clock)
+	postgres.RegisterRateLimitJobs(jobReg, pool, o.clock)
+	idempotencyStore := postgres.NewIdempotencyStore(pool)
+	postgres.RegisterIdempotencyJobs(jobReg, idempotencyStore, o.clock)
 
 	// Features: one wire_<feature>.go each, called here explicitly.
 	d := deps{
 		cfg: cfg, log: log, pool: pool, publisher: o.publisher, clock: o.clock,
-		limiter: limiter, jobClient: jobClient, evReg: evReg, jobReg: jobReg,
+		limiter: limiter, jobClient: jobClient, txMgr: txMgr,
+		cqrs:  cqrs.Decorators{Log: log, Metrics: cqrsMetrics, Tracer: infraotel.NewTracer(nil, "app"), Clock: o.clock},
+		evReg: evReg, jobReg: jobReg,
 	}
-	identitySvc, identityHandler := wireIdentity(d)
+	identityCmds, identityAuthn, identityHandler := wireIdentity(d)
 	if o.authn == nil {
-		o.authn = identitySvc // bearer tokens are resolved by the identity feature
+		o.authn = identityAuthn // bearer tokens are resolved by the identity feature
 	}
 	handlers := apiHandlers{identityAPI: identityHandler, notesAPI: wireNotes(d)}
 
 	events.RegisterWorker(jobReg, evReg)
 	mail.RegisterWorker(jobReg, o.sender)
 	if o.webhooks != nil {
-		o.webhooks.RegisterJobs(jobReg, pool, log)
+		o.webhooks.RegisterJobs(jobReg, webhookStore, log)
 	}
 	workers := 0
 	if cfg.RunsWorkers() {
 		workers = cfg.JobWorkers
 	}
-	runner, err := jobs.New(o.jobsPool, jobClient, jobReg, jobs.Config{Log: log, Workers: workers, PollInterval: o.jobPoll})
+	runner, err := river.New(o.jobsPool, jobClient, jobReg, river.Config{Log: log, Workers: workers, PollInterval: o.jobPoll})
 	if err != nil {
 		return nil, err
 	}
@@ -223,9 +237,14 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 
 	trust := httpx.ProxyTrust{Header: cfg.TrustedProxyHeader, Hops: cfg.TrustedProxyHops}
 
+	idempotentRoutes := map[string]bool{
+		"POST /v1/notes": true,
+	}
+	idempotentAPI := httpx.Idempotency(idempotencyStore, o.clock, cfg.RequestTimeout+30*time.Second, idempotentRoutes, resp)(apiMux)
+
 	mux := http.NewServeMux()
 	hh.Register(mux)
-	mux.Handle("/v1/", httpx.Chain(apiMux,
+	mux.Handle("/v1/", httpx.Chain(idempotentAPI,
 		httpx.RouteFrom(apiMux),           // so the access log names the real route, also for requests rejected below
 		httpx.Timeout(cfg.RequestTimeout), // outermost: bounds every step below, including the database calls
 		// Cheapest checks first: throttle per client IP before any token lookup or
@@ -233,13 +252,13 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		httpx.OnPrefix("/v1/auth/", httpx.RateLimit(limiter, "auth", cfg.AuthRateLimit, time.Minute, trust, resp)),
 		httpx.RateLimit(limiter, "api", cfg.APIRateLimit, time.Minute, trust, resp),
 		authctx.Middleware(), // installs the principal holder before validation and authentication
-		httpx.ValidateAndAuthenticate(spec, o.authn, resp), // security first, then the contract
+		httpx.ValidateAndAuthenticate(spec, o.authn, resp), // security first, then the contract, then idempotency
 	))
 	if o.webhooks != nil {
 		// Outside the OpenAPI contract: signatures are verified over the raw body.
 		// Same request deadline as the API; unknown providers get a problem too.
 		hooks := http.NewServeMux()
-		o.webhooks.Mount(hooks, pool, jobClient, resp, log)
+		o.webhooks.Mount(hooks, txMgr, webhookStore, jobClient, resp, log)
 		hooks.HandleFunc("/", resp.NotFound)
 		mux.Handle("/webhooks/", httpx.Chain(hooks, httpx.RouteFrom(hooks), httpx.Timeout(cfg.RequestTimeout)))
 	}
@@ -247,6 +266,7 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 
 	handler := httpx.Chain(mux,
 		httpx.RequestIDMiddleware(),
+		infraotel.HTTPMiddleware("http"),
 		httpx.AccessLog(log, httpMetrics),
 		httpx.Recover(log, resp),
 		httpx.SecurityHeaders(cfg.IsProduction()),
@@ -263,7 +283,7 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		httpx.SecurityHeaders(cfg.IsProduction()),
 	)
 
-	return &App{cfg: cfg, log: log, health: hh, handler: handler, probes: probes, metrics: registry.Handler(), admin: &Admin{svc: identitySvc}, runner: runner}, nil
+	return &App{cfg: cfg, log: log, health: hh, handler: handler, probes: probes, metrics: registry.Handler(), admin: &Admin{identity: identityCmds, jobs: river.NewInspector(pool)}, runner: runner}, nil
 }
 
 // Jobs returns the background job runner as a lifecycle service, for tests that
@@ -321,7 +341,7 @@ func (a *App) Run(ctx context.Context) error {
 // Migrate applies pending database migrations as the schema owner.
 func Migrate(ctx context.Context, schemaOwnerURL string, log *slog.Logger) error {
 	log.InfoContext(ctx, "applying migrations")
-	if err := pg.Migrate(ctx, schemaOwnerURL, migrations.FS); err != nil {
+	if err := postgres.Migrate(ctx, schemaOwnerURL, migrations.FS); err != nil {
 		return err
 	}
 	log.InfoContext(ctx, "migrations applied")

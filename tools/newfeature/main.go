@@ -1,11 +1,13 @@
 // Command newfeature scaffolds a business feature with the shape of the reference
-// feature (internal/notes): the domain package (entity and Repository interface),
+// feature (internal/features/notes): the domain, ports, app/{command,query},
+// adapters/{httpapi,postgres,worker}, and events packages, plus SQL, OpenAPI,
+// and bootstrap wiring.
 // the service package (Service and use cases), and its events, postgres and httpapi
 // packages, a README, a migration, sqlc queries, OpenAPI paths and tests.
 //
 //	go run ./tools/newfeature --name projects --singular project          # preview
 //	go run ./tools/newfeature --name projects --singular project --apply  # write
-//	go run ./tools/newfeature sync                                         # refresh templates from internal/notes
+//	go run ./tools/newfeature sync                                         # refresh templates from internal/features/notes
 //
 // It writes the files, appends the sqlc entry and adds the paths and tag to
 // api/openapi.yaml; it then prints the few lines to add to internal/bootstrap,
@@ -35,7 +37,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintln(stderr, "newfeature:", err)
 			return 1
 		}
-		_, _ = fmt.Fprintln(stdout, "templates refreshed from internal/notes")
+		_, _ = fmt.Fprintln(stdout, "templates refreshed from internal/features/notes")
 		return 0
 	}
 
@@ -66,8 +68,8 @@ func Scaffold(root string, n Names, apply bool, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if _, err := os.Stat(filepath.Join(root, "internal", n.Plural)); err == nil {
-		return fmt.Errorf("internal/%s already exists", n.Plural)
+	if _, err := os.Stat(filepath.Join(root, "internal", "features", n.Plural)); err == nil {
+		return fmt.Errorf("internal/features/%s already exists", n.Plural)
 	}
 	number, err := NextMigrationNumber(root)
 	if err != nil {
@@ -78,10 +80,10 @@ func Scaffold(root string, n Names, apply bool, out io.Writer) error {
 		return err
 	}
 	if len(files) == 0 {
-		return fmt.Errorf("no templates are embedded: run `go run ./tools/newfeature sync` from a checkout that has internal/notes")
+		return fmt.Errorf("no templates are embedded: run `go run ./tools/newfeature sync` from a checkout that has internal/features/notes")
 	}
 
-	_, _ = fmt.Fprintf(out, "feature %s (%s) -> internal/%s, migration %05d\n", n.Plural, n.Singular, n.Plural, number)
+	_, _ = fmt.Fprintf(out, "feature %s (%s) -> internal/features/%s, migration %05d\n", n.Plural, n.Singular, n.Plural, number)
 	for _, f := range files {
 		_, _ = fmt.Fprintf(out, "  create  %s\n", f.Path)
 	}
@@ -132,40 +134,12 @@ func nextSteps(modulePath string, n Names) string {
 	return fmt.Sprintf(`
 Written. Next:
 
- 1. Edit the migration, the entity (internal/%[1]s/domain) and the use cases
-    (internal/%[1]s/service) so they describe your resource (the scaffold is the notes
-    example renamed: title/body/archive). Keep names and shapes consistent: spec,
-    SQL, entity and internal/%[1]s/httpapi must agree.
+ 1. Edit the migration, the domain (internal/features/%[1]s/domain), ports
+    (internal/features/%[1]s/ports), and commands/queries (internal/features/%[1]s/app)
+    so they describe your resource.
  2. make gen        # generates the API interface and typed SQL
- 3. Wire the feature: add internal/bootstrap/wire_%[1]s.go (copy wire_notes.go):
-
-      func wire%[4]s(d deps) *%[1]shttp.Handler {
-          svc := %[1]ssvc.NewService(%[1]spg.New(d.pool, d.publisher), d.clock)
-          %[1]sworker.Register(d.evReg, svc) // erases the user's data when an account is deleted
-          return %[1]shttp.New(svc)
-      }
-
-    with these imports:
-
-          %[1]ssvc    "%[2]s/internal/%[1]s/service"
-          %[1]shttp   "%[2]s/internal/%[1]s/httpapi"
-          %[1]spg     "%[2]s/internal/%[1]s/postgres"
-          %[1]sworker "%[2]s/internal/%[1]s/worker"
-
-    then call it from internal/bootstrap/app.go:
-
-      type apiHandlers struct {
-          ...
-          *%[1]sAPI
-      }
-      type (
-          ...
-          %[1]sAPI = %[1]shttp.Handler
-      )
-
-      handlers := apiHandlers{..., %[1]sAPI: wire%[4]s(d)}
-
-    (a missing operation is a compile error: that is the safety net)
+ 3. Wire the feature: add internal/bootstrap/wire_%[1]s.go (copy wire_notes.go)
+    and register it in internal/bootstrap/app.go (apiHandlers).
  4. make db-update  # refresh db/schema.sql
  5. Add an end-to-end test in internal/bootstrap (see e2e_test.go for %[3]s-style tests).
  6. make check

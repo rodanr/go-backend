@@ -1,6 +1,6 @@
 ---
 paths:
-  - "internal/*/postgres/**"
+  - "internal/features/*/adapters/postgres/**"
 ---
 
 # Postgres rules (`internal/<m>/postgres`)

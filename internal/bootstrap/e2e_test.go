@@ -25,7 +25,7 @@ import (
 	"example.com/go-backend/internal/bootstrap"
 	"example.com/go-backend/internal/gen/api"
 	"example.com/go-backend/internal/gen/apiclient"
-	"example.com/go-backend/internal/integrations/smtp"
+	"example.com/go-backend/internal/infra/smtp"
 	"example.com/go-backend/internal/platform/config"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
@@ -194,7 +194,7 @@ func body(s string) *string { return &s }
 
 func (e *env) createNote(token, title string) apiclient.Note {
 	e.t.Helper()
-	res, err := e.as(token).CreateNoteWithResponse(context.Background(), apiclient.NoteInput{Title: title, Body: body("text")})
+	res, err := e.as(token).CreateNoteWithResponse(context.Background(), nil, apiclient.NoteInput{Title: title, Body: body("text")})
 	if err != nil || res.JSON201 == nil {
 		e.t.Fatalf("create %q: %v (status %d: %s)", title, err, res.StatusCode(), res.Body)
 	}
@@ -234,7 +234,7 @@ func TestCreateAndGetNote(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 
-	res, err := e.as("alice-token").CreateNoteWithResponse(ctx, apiclient.NoteInput{Title: "  Plan the launch ", Body: body("steps")})
+	res, err := e.as("alice-token").CreateNoteWithResponse(ctx, nil, apiclient.NoteInput{Title: "  Plan the launch ", Body: body("steps")})
 	if err != nil || res.JSON201 == nil {
 		t.Fatalf("create: %v status=%d body=%s", err, res.StatusCode(), res.Body)
 	}
@@ -262,12 +262,12 @@ func TestValidationErrors(t *testing.T) {
 
 	// Shape and hard size limits are the contract's (400); what a value means is
 	// the domain's (422): an empty title is a rule, not a malformed request.
-	empty, _ := e.as("alice-token").CreateNoteWithResponse(ctx, apiclient.NoteInput{Title: ""})
+	empty, _ := e.as("alice-token").CreateNoteWithResponse(ctx, nil, apiclient.NoteInput{Title: ""})
 	if empty.StatusCode() != http.StatusUnprocessableEntity || problemCode(empty.ApplicationproblemJSON422) != "notes.invalid" {
 		t.Fatalf("empty title: status %d: %s", empty.StatusCode(), empty.Body)
 	}
 
-	tooLong, _ := e.as("alice-token").CreateNoteWithResponse(ctx, apiclient.NoteInput{Title: strings.Repeat("a", 201)})
+	tooLong, _ := e.as("alice-token").CreateNoteWithResponse(ctx, nil, apiclient.NoteInput{Title: strings.Repeat("a", 201)})
 	if tooLong.StatusCode() != http.StatusBadRequest || problemCode(tooLong.ApplicationproblemJSON400) != errs.CodeInvalidRequest {
 		t.Fatalf("over the hard size limit: status %d: %s", tooLong.StatusCode(), tooLong.Body)
 	}
@@ -276,12 +276,12 @@ func TestValidationErrors(t *testing.T) {
 	}
 
 	// Postgres cannot store NUL; it must be a 422, never a 500.
-	nul, _ := e.as("alice-token").CreateNoteWithResponse(ctx, apiclient.NoteInput{Title: "ok", Body: body("a\x00b")})
+	nul, _ := e.as("alice-token").CreateNoteWithResponse(ctx, nil, apiclient.NoteInput{Title: "ok", Body: body("a\x00b")})
 	if nul.StatusCode() != http.StatusUnprocessableEntity {
 		t.Fatalf("NUL in a note: status %d: %s", nul.StatusCode(), nul.Body)
 	}
 
-	blank, _ := e.as("alice-token").CreateNoteWithResponse(ctx, apiclient.NoteInput{Title: "   "})
+	blank, _ := e.as("alice-token").CreateNoteWithResponse(ctx, nil, apiclient.NoteInput{Title: "   "})
 	if blank.StatusCode() != http.StatusUnprocessableEntity || problemCode(blank.ApplicationproblemJSON422) != "notes.invalid" {
 		t.Fatalf("business rule violation: status %d: %s", blank.StatusCode(), blank.Body)
 	}

@@ -6,10 +6,10 @@ paths:
   - "internal/platform/password/**"
   - "internal/platform/mail/**"
   - "internal/platform/ratelimit/**"
-  - "internal/integrations/**"
+  - "internal/infra/**"
   - "internal/bootstrap/**"
-  - "internal/*/service/**"
-  - "internal/*/httpapi/**"
+  - "internal/features/*/app/**"
+  - "internal/features/*/adapters/httpapi/**"
   - "db/**"
 ---
 

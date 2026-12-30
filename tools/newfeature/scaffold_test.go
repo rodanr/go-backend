@@ -26,11 +26,11 @@ func projectRoot(t *testing.T) string {
 	}
 }
 
-// TestTemplatesMatchTheReferenceModule fails when internal/notes changed without
+// TestTemplatesMatchTheReferenceModule fails when internal/features/notes changed without
 // refreshing the templates: that would make new features differ from the reference.
 func TestTemplatesMatchTheReferenceModule(t *testing.T) {
 	root := projectRoot(t)
-	if _, err := os.Stat(filepath.Join(root, "internal", "notes")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "internal", "features", "notes")); err != nil {
 		t.Skip("the notes example feature was removed from this project")
 	}
 
@@ -118,9 +118,12 @@ func TestRenderUsesTheNamesEverywhere(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"internal/projects/domain/project.go", "internal/projects/domain/repository.go", "internal/projects/README.md",
-		"internal/projects/service/service.go", "internal/projects/postgres/repository.go",
-		"internal/projects/httpapi/handler.go", "internal/projects/httpapi/projects.go", "internal/projects/events/events.go",
+		"internal/features/projects/domain/project.go", "internal/features/projects/ports/inbound.go",
+		"internal/features/projects/ports/outbound.go", "internal/features/projects/README.md",
+		"internal/features/projects/app/command/create.go", "internal/features/projects/app/query/get.go",
+		"internal/features/projects/adapters/postgres/repository.go",
+		"internal/features/projects/adapters/httpapi/handler.go", "internal/features/projects/adapters/httpapi/projects.go",
+		"internal/features/projects/events/events.go",
 		"api/paths/projects.yaml", "api/schemas/project.yaml", "db/migrations/00009_projects.sql",
 	} {
 		if !have[want] {
@@ -201,16 +204,16 @@ func TestApplyWritesFilesAndPatchesSQLCAndOpenAPI(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, rel := range []string{"internal/projects/service/service.go", "db/migrations/00008_projects.sql", "api/paths/projects.yaml"} {
+	for _, rel := range []string{"internal/features/projects/app/command/create.go", "db/migrations/00008_projects.sql", "api/paths/projects.yaml"} {
 		if _, err := os.Stat(filepath.Join(tmp, rel)); err != nil {
 			t.Errorf("missing %s: %v", rel, err)
 		}
 	}
 	sqlc, _ := os.ReadFile(filepath.Join(tmp, "sqlc.yaml"))
-	if !strings.Contains(string(sqlc), "queries: internal/projects/postgres") || !strings.Contains(string(sqlc), "out: internal/gen/db/projects") {
+	if !strings.Contains(string(sqlc), "queries: internal/features/projects/adapters/postgres") || !strings.Contains(string(sqlc), "out: internal/gen/db/projects") {
 		t.Errorf("sqlc.yaml was not patched:\n%s", sqlc)
 	}
-	if strings.Index(string(sqlc), "internal/projects/postgres") > strings.Index(string(sqlc), "\nrules:\n  - name: update-needs-where") {
+	if strings.Index(string(sqlc), "internal/features/projects/adapters/postgres") > strings.Index(string(sqlc), "\nrules:\n  - name: update-needs-where") {
 		t.Error("the sqlc entry must be inserted before the top-level rules")
 	}
 	spec, _ := os.ReadFile(filepath.Join(tmp, "api", "openapi.yaml"))
@@ -227,7 +230,7 @@ func TestApplyWritesFilesAndPatchesSQLCAndOpenAPI(t *testing.T) {
 func TestScaffoldRefusesToOverwriteAnExistingModule(t *testing.T) {
 	t.Parallel()
 	tmp := fixture(t)
-	if err := os.MkdirAll(filepath.Join(tmp, "internal", "projects"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(tmp, "internal", "features", "projects"), 0o750); err != nil {
 		t.Fatal(err)
 	}
 	if err := Scaffold(tmp, Names{"projects", "project"}, true, &bytes.Buffer{}); err == nil {

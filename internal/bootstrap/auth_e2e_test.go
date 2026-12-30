@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"example.com/go-backend/internal/bootstrap"
+	identitydomain "example.com/go-backend/internal/features/identity/domain"
 	"example.com/go-backend/internal/gen/apiclient"
-	identitydomain "example.com/go-backend/internal/identity/domain"
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/testutil"

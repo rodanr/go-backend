@@ -1,14 +1,6 @@
-// Package mail queues transactional email as background jobs and defines the
-// port the delivery adapters implement.
-//
-// Sending never happens inside a request: Queue.Send only enqueues a job, which
-// takes the same time whatever the address (so response timing reveals nothing)
-// and survives a provider outage (the job retries with backoff, for as long as the token in the message lives).
-//
-// A queued job carries the rendered message, which for password resets and
-// email verification contains a single-use token. That is a deliberate, bounded
-// exception to "job args are ids only": tokens expire (one hour to one day), are
-// single use, and River deletes completed jobs after an hour and failed ones after a day.
+// Package mail defines the technology-agnostic transactional email ports:
+// Message, Sender (delivery adapter), Queue (async enqueueing), and header
+// injection validation. Concrete delivery adapters live in internal/infra/smtp.
 package mail
 
 import (
@@ -17,8 +9,6 @@ import (
 	"fmt"
 	"net/mail"
 	"strings"
-
-	"github.com/jackc/pgx/v5"
 
 	"example.com/go-backend/internal/platform/jobs"
 )
@@ -30,9 +20,18 @@ type Message struct {
 	Text    string `json:"text"`
 }
 
-// Sender delivers one message. Implementations live in internal/integrations.
+// Sender delivers one message. Implementations live in internal/infra/.
 type Sender interface {
 	Send(ctx context.Context, m Message) error
+}
+
+// Enqueuer queues messages for asynchronous delivery.
+type Enqueuer interface {
+	// Send validates and enqueues m in its own transaction (or active ctx tx).
+	Send(ctx context.Context, m Message) error
+	// SendTx validates and enqueues m strictly inside the active transaction in
+	// ctx, failing closed with tx.ErrNoActiveTransaction otherwise.
+	SendTx(ctx context.Context, m Message) error
 }
 
 // ErrInvalidMessage is returned for a message that must never be sent: a bad
@@ -65,38 +64,35 @@ type SendArgs struct {
 // Kind implements jobs.Args.
 func (SendArgs) Kind() string { return "mail.send" }
 
-// sendAttempts bounds retries of one email. With River's backoff (attempt^4
-// seconds) eight attempts span about an hour and a half, which is as long as the
-// single-use token in the message can still be used (a reset link lives one
-// hour): retrying for weeks would only keep the token in the job row.
+// sendAttempts bounds retries of one email so single-use tokens are not kept in
+// the job table longer than their validity window.
 const sendAttempts = 8
 
-// Queue enqueues messages for delivery.
+// Queue enqueues messages for delivery through a jobs.Enqueuer.
 type Queue struct {
-	client *jobs.Client
+	enqueuer jobs.Enqueuer
 }
 
-// NewQueue returns a Queue using client (which may not be bound yet).
-func NewQueue(client *jobs.Client) *Queue { return &Queue{client: client} }
+var _ Enqueuer = (*Queue)(nil)
 
-// Send validates and enqueues the message in a transaction of its own. It
-// returns as soon as the job is stored; delivery failures are retried by the
-// worker, not reported here.
+// NewQueue returns a Queue backed by enqueuer.
+func NewQueue(enqueuer jobs.Enqueuer) *Queue { return &Queue{enqueuer: enqueuer} }
+
+// Send validates and enqueues the message.
 func (q *Queue) Send(ctx context.Context, m Message) error {
 	if err := Validate(m); err != nil {
 		return err
 	}
-	return q.client.Insert(ctx, SendArgs{Message: m}, &jobs.InsertOpts{MaxAttempts: sendAttempts})
+	return q.enqueuer.Enqueue(ctx, SendArgs{Message: m}, &jobs.InsertOpts{MaxAttempts: sendAttempts})
 }
 
-// SendTx validates and enqueues the message inside tx: the job exists if and only
-// if tx commits. Use it when the email is the consequence of a change (a token
-// that was just created), so the change and the email cannot come apart.
-func (q *Queue) SendTx(ctx context.Context, tx pgx.Tx, m Message) error {
+// SendTx validates and enqueues the message strictly inside the active
+// transaction in ctx.
+func (q *Queue) SendTx(ctx context.Context, m Message) error {
 	if err := Validate(m); err != nil {
 		return err
 	}
-	return q.client.InsertTx(ctx, tx, SendArgs{Message: m}, &jobs.InsertOpts{MaxAttempts: sendAttempts})
+	return q.enqueuer.EnqueueTx(ctx, SendArgs{Message: m}, &jobs.InsertOpts{MaxAttempts: sendAttempts})
 }
 
 type worker struct{ sender Sender }

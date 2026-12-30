@@ -1,6 +1,6 @@
 ---
 paths:
-  - "internal/*/worker/**"
+  - "internal/features/*/adapters/worker/**"
 ---
 
 # Worker package rules (`internal/<m>/worker`)

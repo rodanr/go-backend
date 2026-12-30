@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/jackc/pgx/v5"
-
 	"example.com/go-backend/internal/platform/jobs"
 )
 
@@ -39,9 +37,7 @@ func NewRegistry() *Registry { return &Registry{subs: map[key][]subscriber{}} }
 // Handlers must be idempotent: delivery is at least once. Cross-feature reactions
 // subscribe to the producing feature's public events package.
 //
-// Subscribe panics on an empty name or one already registered for the event: both
-// are wiring mistakes that would otherwise drop a subscriber without a trace
-// (the delivery job is de-duplicated by name, and lookup returns the first).
+// Subscribe panics on an empty name or one already registered for the event.
 func Subscribe[T any](r *Registry, name, eventType string, version int, handler func(ctx context.Context, env Envelope, payload T) error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -81,9 +77,7 @@ func (r *Registry) find(name, eventType string, version int) (subscriber, bool) 
 	return subscriber{}, false
 }
 
-// DeliverArgs is the job that delivers one event to one subscriber. It carries
-// the event envelope: that is the one deliberate exception to "job args are ids
-// only", because the event is the message.
+// DeliverArgs is the job that delivers one event to one subscriber.
 type DeliverArgs struct {
 	Subscriber string   `json:"subscriber"`
 	Envelope   Envelope `json:"envelope"`
@@ -92,27 +86,26 @@ type DeliverArgs struct {
 // Kind implements jobs.Args.
 func (DeliverArgs) Kind() string { return "event.deliver" }
 
-// Outbox is the transactional outbox, a Publisher that turns events into delivery
-// jobs inside the caller's transaction.
+// Outbox is the transactional outbox, a Publisher that turns events into
+// delivery jobs inside the caller's active transaction (via jobs.Enqueuer.EnqueueTx).
 type Outbox struct {
-	reg    *Registry
-	client *jobs.Client
+	reg      *Registry
+	enqueuer jobs.Enqueuer
 }
 
-// NewOutbox returns an Outbox. client is the (possibly not yet bound) jobs.Client
-// the delivery jobs are inserted with.
-func NewOutbox(reg *Registry, client *jobs.Client) *Outbox {
-	return &Outbox{reg: reg, client: client}
+// NewOutbox returns an Outbox backed by enqueuer.
+func NewOutbox(reg *Registry, enqueuer jobs.Enqueuer) *Outbox {
+	return &Outbox{reg: reg, enqueuer: enqueuer}
 }
 
-// Publish implements Publisher: it inserts one delivery job per subscriber of each envelope, in tx. The
-// jobs become visible to workers only when tx commits, so a rolled-back change
-// never delivers anything. Inserting the same (event, subscriber) twice is a no-op.
-func (p *Outbox) Publish(ctx context.Context, tx pgx.Tx, envelopes ...Envelope) error {
+// Publish implements Publisher: it enqueues one delivery job per subscriber of
+// each envelope strictly inside the active transaction in ctx (failing closed
+// with tx.ErrNoActiveTransaction if no transaction is active).
+func (p *Outbox) Publish(ctx context.Context, envelopes ...Envelope) error {
 	for _, env := range envelopes {
 		for _, s := range p.reg.forEvent(env.Type, env.Version) {
 			args := DeliverArgs{Subscriber: s.name, Envelope: env}
-			if err := p.client.InsertTx(ctx, tx, args, &jobs.InsertOpts{UniqueByArgs: true}); err != nil {
+			if err := p.enqueuer.EnqueueTx(ctx, args, &jobs.InsertOpts{UniqueByArgs: true}); err != nil {
 				return fmt.Errorf("outbox %s for %s: %w", env.Type, s.name, err)
 			}
 		}
@@ -123,7 +116,7 @@ func (p *Outbox) Publish(ctx context.Context, tx pgx.Tx, envelopes ...Envelope) 
 type deliverWorker struct{ reg *Registry }
 
 // Work routes the event to its subscriber. A subscriber that no longer exists is
-// a permanent failure (retrying cannot help); handler errors retry with backoff.
+// a permanent failure; handler errors retry with backoff.
 func (w deliverWorker) Work(ctx context.Context, args DeliverArgs) error {
 	s, ok := w.reg.find(args.Subscriber, args.Envelope.Type, args.Envelope.Version)
 	if !ok {

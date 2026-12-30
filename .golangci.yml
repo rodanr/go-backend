@@ -52,12 +52,24 @@ linters:
           deny:
             - pkg: github.com/jackc/pgx/v5/pgtype
               desc: pgtype types must not leak out of <feature>/postgres/mapping.go
-        pgx-in-repository-only:
+        platform-tech-agnostic:
           list-mode: lax
-          files: ["**/internal/*/domain/*.go", "**/internal/*/service/*.go", "!**/internal/bootstrap/*.go", "!**/internal/testutil/*.go", "!**/internal/archtest/*.go", "!$test"]
+          files: ["**/internal/platform/**/*.go", "!$test"]
           deny:
             - pkg: github.com/jackc/pgx
-              desc: a feature's domain and service packages must not use pgx; database access belongs to <feature>/postgres behind the Repository interface
+              desc: internal/platform must stay tech-agnostic; put Postgres adapters in internal/infra/postgres
+            - pkg: github.com/riverqueue/river
+              desc: internal/platform must stay tech-agnostic; put River adapters in internal/infra/river
+            - pkg: go.opentelemetry.io/otel/sdk
+              desc: internal/platform must stay tech-agnostic; put OpenTelemetry SDK setup in internal/infra/otel
+        pgx-in-repository-only:
+          list-mode: lax
+          files: ["**/internal/features/*/domain/*.go", "**/internal/features/*/ports/*.go", "**/internal/features/*/app/**/*.go", "!$test"]
+          deny:
+            - pkg: github.com/jackc/pgx
+              desc: domain, ports and app packages must not use pgx; database access belongs to adapters/postgres behind outbound ports
+            - pkg: github.com/riverqueue/river
+              desc: domain, ports and app packages must not use river; job execution belongs to internal/infra/river behind platform/jobs ports
     exhaustive:
       default-signifies-exhaustive: true
     forbidigo:

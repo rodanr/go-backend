@@ -36,8 +36,8 @@ import (
 	tcpostgres "github.com/testcontainers/testcontainers-go/modules/postgres"
 
 	"example.com/go-backend/db/migrations"
+	"example.com/go-backend/internal/infra/postgres"
 	"example.com/go-backend/internal/platform/ids"
-	"example.com/go-backend/internal/platform/pg"
 )
 
 const postgresImage = "postgres:18-alpine"
@@ -85,7 +85,7 @@ func NewDB(t testing.TB) *pgxpool.Pool {
 		t.Fatalf("clone template database: %v", err)
 	}
 
-	pool, err := pg.Connect(ctx, userURL(t, setup.adminURL, "app", "app", name), pg.PoolOptions{
+	pool, err := postgres.Connect(ctx, userURL(t, setup.adminURL, "app", "app", name), postgres.PoolOptions{
 		MaxConns: 3, MaxConnLifetime: time.Hour, MaxConnIdleTime: time.Minute,
 	})
 	if err != nil {
@@ -211,7 +211,7 @@ func ensureTemplate(ctx context.Context, adminURL string) (string, error) {
 	}
 
 	ownerURL := userURLFor(adminURL, "app_owner", "app_owner", name)
-	if err := pg.Migrate(ctx, ownerURL, migrations.FS); err != nil {
+	if err := postgres.Migrate(ctx, ownerURL, migrations.FS); err != nil {
 		return fail(err)
 	}
 	return name, nil

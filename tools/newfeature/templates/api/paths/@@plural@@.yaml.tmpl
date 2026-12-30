@@ -3,6 +3,11 @@ collection:
     operationId: Create@@Singular@@
     tags: [@@plural@@]
     summary: Create a @@singular@@
+    parameters:
+      - name: Idempotency-Key
+        in: header
+        description: Optional client-generated key (1-128 visible ASCII chars) making POST retries idempotent for 24 hours.
+        schema: { type: string, minLength: 1, maxLength: 128 }
     requestBody:
       required: true
       content:
@@ -21,6 +26,7 @@ collection:
               $ref: ../schemas/@@singular@@.yaml#/@@Singular@@
       '400': { $ref: ../responses.yaml#/Problem }
       '401': { $ref: ../responses.yaml#/Problem }
+      '409': { $ref: ../responses.yaml#/Problem }
       '422': { $ref: ../responses.yaml#/Problem }
       '429': { $ref: ../responses.yaml#/Problem }
       default: { $ref: ../responses.yaml#/Problem }

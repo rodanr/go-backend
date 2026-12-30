@@ -13,7 +13,7 @@ import (
 	"strings"
 )
 
-// The templates are snapshots of the reference feature (internal/notes) with the
+// The templates are snapshots of the reference feature (internal/features/notes) with the
 // names replaced by sentinels. `newfeature sync` regenerates them from notes, and a
 // test fails when they drift, so a scaffold always has the shape of the current
 // reference implementation.
@@ -38,8 +38,8 @@ type Names struct {
 var (
 	namePattern = regexp.MustCompile(`^[a-z][a-z0-9]{2,29}$`)
 	reserved    = map[string]bool{
-		"platform": true, "gen": true, "bootstrap": true, "integrations": true, "archtest": true, "testutil": true,
-		"handler": true, "events": true, "repository": true, "service": true, "domain": true, "worker": true, "postgres": true, "httpapi": true, "internal": true, "cmd": true, "tools": true,
+		"platform": true, "infra": true, "features": true, "gen": true, "bootstrap": true, "integrations": true, "archtest": true, "testutil": true,
+		"handler": true, "events": true, "repository": true, "service": true, "domain": true, "ports": true, "app": true, "command": true, "query": true, "adapters": true, "worker": true, "postgres": true, "httpapi": true, "internal": true, "cmd": true, "tools": true,
 		"identity": true, "notes": true, "auth": true, "webhooks": true, "health": true,
 	}
 )
@@ -127,7 +127,7 @@ func NextMigrationNumber(root string) (int, error) {
 const sqlcEntry = `  - name: @@plural@@
     engine: postgresql
     schema: db/migrations
-    queries: internal/@@plural@@/postgres
+    queries: internal/features/@@plural@@/adapters/postgres
     gen:
       go:
         package: @@plural@@db

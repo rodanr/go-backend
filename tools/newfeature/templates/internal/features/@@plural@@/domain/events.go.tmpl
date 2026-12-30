@@ -1,0 +1,29 @@
+package domain
+
+import (
+	"time"
+
+	"example.com/go-backend/internal/platform/ids"
+)
+
+// Event is an internal domain event recorded by the @@Singular@@ aggregate when its
+// state changes. Command handlers pull and translate these to public integration
+// events inside the writing transaction.
+type Event interface{ isDomainEvent() }
+
+// @@Singular@@Created is recorded when a new @@Singular@@ is created.
+type @@Singular@@Created struct {
+	@@Singular@@ID  ids.ID
+	OwnerID ids.ID
+	At      time.Time
+}
+
+// @@Singular@@Archived is recorded when a @@Singular@@ is archived.
+type @@Singular@@Archived struct {
+	@@Singular@@ID  ids.ID
+	OwnerID ids.ID
+	At      time.Time
+}
+
+func (@@Singular@@Created) isDomainEvent()  {}
+func (@@Singular@@Archived) isDomainEvent() {}

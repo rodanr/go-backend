@@ -10,6 +10,7 @@ CREATE TABLE users (
     email_verified_at timestamptz,
     failed_logins     bigint      NOT NULL DEFAULT 0,
     locked_until      timestamptz,
+    deleted_at        timestamptz,
     created_at        timestamptz NOT NULL DEFAULT now(),
     updated_at        timestamptz NOT NULL DEFAULT now(),
     version           bigint      NOT NULL DEFAULT 1,
@@ -20,6 +21,7 @@ CREATE TABLE users (
     CONSTRAINT users_version_check CHECK (version >= 1)
 );
 COMMENT ON TABLE users IS 'Accounts. Referenced by other features'' tables as the only cross-feature foreign key target.';
+COMMENT ON COLUMN users.deleted_at IS 'When the account was deleted. The row stays as an anonymous tombstone (no email, no password) so ids referenced elsewhere remain valid.';
 
 -- A session is one sign-in: the family of rotating refresh tokens plus the
 -- access tokens issued from them. Revoking the session ends all of them.
@@ -94,6 +96,7 @@ CREATE TABLE invites (
     CONSTRAINT invites_pkey PRIMARY KEY (code_hash),
     CONSTRAINT invites_code_hash_check CHECK (octet_length(code_hash) = 32),
     CONSTRAINT invites_email_check CHECK (email = lower(email)),
+    CONSTRAINT invites_email_length_check CHECK (char_length(email) BETWEEN 3 AND 254),
     CONSTRAINT invites_used_by_fkey FOREIGN KEY (used_by) REFERENCES users (id) ON DELETE SET NULL
 );
 CREATE INDEX invites_used_by_idx ON invites (used_by);
@@ -119,14 +122,39 @@ CREATE INDEX auth_audit_log_user_id_occurred_at_idx ON auth_audit_log (user_id, 
 CREATE INDEX auth_audit_log_occurred_at_idx ON auth_audit_log (occurred_at);
 COMMENT ON TABLE auth_audit_log IS 'Append-only log of account security events (sign-ins, failures, password changes).';
 
--- The audit log is append-only for the runtime role: it may insert, read and (for
--- retention cleanup) delete, but never rewrite history. Default privileges granted
--- UPDATE when the table was created; take it back.
-REVOKE UPDATE ON TABLE auth_audit_log FROM app;
+-- The audit log is append-only for the runtime role: it can insert and read, and
+-- neither rewrite nor delete. Retention (one year) runs through a SECURITY DEFINER
+-- function owned by the schema owner so the runtime role cannot erase recent entries.
+REVOKE UPDATE, DELETE ON TABLE auth_audit_log FROM app;
+
+CREATE FUNCTION purge_audit_log(batch integer) RETURNS bigint
+    LANGUAGE plpgsql
+    SECURITY DEFINER
+    SET search_path = app, pg_temp
+AS $$
+DECLARE
+    removed bigint;
+BEGIN
+    IF batch < 1 OR batch > 10000 THEN
+        RAISE EXCEPTION 'batch must be between 1 and 10000';
+    END IF;
+    DELETE FROM auth_audit_log WHERE id IN (
+        SELECT x.id FROM auth_audit_log x WHERE x.occurred_at < now() - interval '1 year' LIMIT batch);
+    GET DIAGNOSTICS removed = ROW_COUNT;
+    RETURN removed;
+END;
+$$;
+REVOKE ALL ON FUNCTION purge_audit_log(integer) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION purge_audit_log(integer) TO app;
+COMMENT ON FUNCTION purge_audit_log(integer) IS 'Deletes up to batch audit rows older than one year. SECURITY DEFINER so the runtime role needs no DELETE on the table.';
 -- +goose StatementEnd
 
 -- +goose Down
 -- Forward-only: production never rolls back. This section exists so the schema
 -- can be proven buildable.
+-- +goose StatementBegin
+-- squawk-ignore ban-drop-function
+DROP FUNCTION purge_audit_log(integer);
 -- squawk-ignore ban-drop-table
 DROP TABLE auth_audit_log, invites, email_tokens, refresh_tokens, access_tokens, sessions, users;
+-- +goose StatementEnd

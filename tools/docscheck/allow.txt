@@ -6,6 +6,4 @@ docs/decisions/NNNN-short-title.md
 
 # extension recipes in docs/extending.md describe files you create when you adopt them
 docs/schema
-internal/platform/telemetry
 internal/platform/httpx/cors.go
-internal/platform/idempotency

@@ -21,8 +21,10 @@ CREATE TABLE notes (
     CONSTRAINT notes_version_check CHECK (version >= 1)
 );
 
--- Serves "list my notes, newest first" with keyset pagination on id (UUIDv7).
+-- Serves "list my notes, newest first" with keyset pagination on id (UUIDv7),
+-- plus a partial index for the default active-only list (archived_at IS NULL).
 CREATE INDEX notes_owner_id_id_idx ON notes (owner_id, id DESC);
+CREATE INDEX notes_owner_id_id_active_idx ON notes (owner_id, id DESC) WHERE archived_at IS NULL;
 
 COMMENT ON TABLE notes IS 'Reference feature: personal notes owned by one user.';
 -- +goose StatementEnd

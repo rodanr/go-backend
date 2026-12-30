@@ -1,6 +1,6 @@
 ---
 paths:
-  - "internal/*/domain/**"
+  - "internal/features/*/domain/**"
 ---
 
 # Domain package rules (`internal/<m>/domain`)

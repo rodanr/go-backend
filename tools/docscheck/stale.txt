@@ -38,13 +38,11 @@ root Service	say the Service in service/ (ADR 0017)
 top of this folder	a feature folder holds only sub-packages (ADR 0017)
 no .Service. method	a file in domain/ is pure by package, not by file (ADR 0017)
 
-# Phrasings that described the single-package layout (found by review) and the abandoned app/ name.
-at its root	say service/ or domain/ (ADR 0017)
-<m>\.<Verb>Input	use service.<Verb>Input
-(in|into) `internal/<m>`[^/]	use internal/<m>/service (use cases) or internal/<m>/domain (rules)
-<m>/readmodel\.go	write <m>/service/readmodel.go
-domain/ (and|\+) app/	the packages are domain/ and service/ (ADR 0017)
--> app\b	the use-case package is service (ADR 0017)
+# Phrasings that described the single-package layout (found by review).
+at its root	say domain/, ports/ or app/
+<m>\.<Verb>Input	use ports.<Verb>Command or ports.<Verb>Query
+(in|into) `internal/<m>`[^/]	use internal/features/<m>/domain, ports, app or adapters
+<m>/readmodel\.go	put read ports in internal/features/<m>/ports/outbound.go
 
 # --- the ten migrations were squashed into five once (ADR 0018) ---
 (00002_notes|00003_identity|00004_notes_owner_fkey|00005_river|00006_auth_audit_log|00007_webhook_events|00008_sessions_cleanup_indexes|00009_auth_audit_log_append_only|00010_rate_limits)	that migration file no longer exists: see db/migrations (ADR 0018)

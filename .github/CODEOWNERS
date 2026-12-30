@@ -4,4 +4,4 @@
 /.github/    @OWNER
 /api/        @OWNER
 # Add one line per feature as it is created, for example:
-# /internal/notes/ @OWNER
+# /internal/features/notes/ @OWNER

@@ -1,6 +1,6 @@
 // Command newfeature scaffolds a business feature with the shape of the reference
 // feature (internal/features/notes): the domain, app, app/{command,query},
-// adapters/{httpapi,postgres,worker}, and events packages, plus a README, a
+// ports/{httpapi,worker}, adapters/postgres, and events packages, plus a README, a
 // migration, sqlc queries, OpenAPI paths and tests.
 //
 //	go run ./tools/newfeature --name projects --singular project          # preview

@@ -10,9 +10,9 @@ Personal notes owned by one user.
 | `app/` | Application facade (`app.go`) grouping `Commands` and `Queries` into `Application`. |
 | `app/command/` | Write use cases (`create.go`, `update.go`, `archive.go`, `erase.go`) colocating each command struct, handler contract, narrow consumer-side persistence interface, and handler implementation. Orchestrates `domain/`, `tx.Manager`, and `events.Publisher`. |
 | `app/query/` | Read use cases (`get.go`, `list.go`) colocating each query struct, read DTO (`NoteView`), narrow read-model interface, and handler implementation. |
-| `adapters/postgres/` | Outbound persistence adapter implementing write persistence (implicitly via `domain/`) and read projections (`app/query.NoteView`) over Postgres + sqlc. Never imports `app/` or `app/command/`. |
-| `adapters/httpapi/` | Inbound HTTP adapter implementing the OpenAPI strict server over `app.Application`. Never imports `adapters/postgres/` or `domain/`. |
-| `adapters/worker/` | Inbound async adapter subscribing to cross-feature events and calling `app.Commands`. |
+| `ports/httpapi/` | Inbound HTTP port (external → us) implementing the OpenAPI strict server over `app.Application`. Never imports `adapters/postgres/` or `domain/`. |
+| `ports/worker/` | Inbound async port (external → us) subscribing to cross-feature events and calling `app.Commands`. |
+| `adapters/postgres/` | Outbound persistence adapter (us → external) implementing write persistence (via `domain/`) and read projections (`app/query.NoteView`) over Postgres + sqlc. Never imports `app/` or `app/command/`. |
 | `events/` | Public, versioned integration event contract other features may import. |
 
 ## Language
@@ -29,4 +29,4 @@ Use these words the same way in code, API, and docs.
 
 - **Calls:** nothing in other features (it only needs the owner's id from the caller).
 - **Publishes:** `notes.note_created` and `notes.note_archived` (see `events/`).
-- **Listens to:** `identity.account_deleted` (see `adapters/worker/`): a deleted user's notes are deleted in batches, idempotently.
+- **Listens to:** `identity.account_deleted` (see `ports/worker/`): a deleted user's notes are deleted in batches, idempotently.

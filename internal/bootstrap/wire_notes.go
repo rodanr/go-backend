@@ -1,12 +1,12 @@
 package bootstrap
 
 import (
-	noteshttp "example.com/go-backend/internal/features/notes/adapters/httpapi"
 	notespg "example.com/go-backend/internal/features/notes/adapters/postgres"
-	notesworker "example.com/go-backend/internal/features/notes/adapters/worker"
 	notesapp "example.com/go-backend/internal/features/notes/app"
 	notescmd "example.com/go-backend/internal/features/notes/app/command"
 	notesqry "example.com/go-backend/internal/features/notes/app/query"
+	noteshttp "example.com/go-backend/internal/features/notes/ports/httpapi"
+	notesworker "example.com/go-backend/internal/features/notes/ports/worker"
 	"example.com/go-backend/internal/platform/cqrs"
 )
 

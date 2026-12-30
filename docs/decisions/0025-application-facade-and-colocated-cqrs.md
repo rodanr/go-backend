@@ -39,10 +39,11 @@ internal/features/<m>/
     app.go            Application{Commands, Queries} facade (and optional Config).
     command/          Write use cases: command struct, handler alias, consumer-side write interfaces, handler.
     query/            Read use cases: query struct, view DTO, consumer-side read interfaces, handler.
-  adapters/
-    httpapi/          Inbound HTTP adapter; depends on app/, app/command, app/query, gen/api.
-    postgres/         Outbound DB adapter; depends on domain/, app/query (DTOs), gen/db/<m>, infra/postgres.
-    worker/           Optional inbound async adapter; depends on app/, app/command, events/.
+  ports/              Inbound entry points (external -> us):
+    httpapi/          HTTP handlers; depends on app/, app/command, app/query, gen/api.
+    worker/           Optional async job workers & event subscribers; depends on app/, app/command, events/.
+  adapters/           Outbound integrations (us -> external):
+    postgres/         Postgres repository; depends on domain/, app/query (DTOs), gen/db/<m>, infra/postgres.
   events/             Public versioned integration event contracts (stdlib + platform/ids only).
 ```
 
@@ -56,7 +57,7 @@ Key invariants enforced mechanically by `internal/archtest`:
    `app/query` never imports `app/` or `app/command`.
 3. **Inward dependencies preserved.** `adapters/postgres` implements write
    interfaces implicitly (Go structural typing) and imports only `domain/` and
-   `app/query/` (for lean read DTOs). `adapters/httpapi` and `adapters/worker`
+   `app/query/` (for lean read DTOs). `ports/httpapi` and `ports/worker`
    depend on `app.Application` / `app.Commands` and never import `domain/` or
    `adapters/postgres/`.
 4. **Short, non-stuttering names.** Inside `package command`, structs are named

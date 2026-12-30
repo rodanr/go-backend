@@ -10,9 +10,9 @@ First-party authentication, accounts, sessions, invitations, and auth audit logg
 | `app/` | Application facade (`app.go`) grouping `Commands`, `Queries`, and `Config` into `Application`. |
 | `app/command/` | Focused write use cases (signup, login, refresh, logout, verify email, password reset, change password, delete account, revoke session, admin commands, cleanup, record audit), each colocating its command struct, handler contract, and consumer-side persistence interfaces. Uses `tx.Manager`, `events.Publisher`, and `mail.Enqueuer` directly. |
 | `app/query/` | Read-only use cases (`get_me.go`, `list_sessions.go`, `authenticate.go`) colocating each query struct, view DTO (`AccountView`, `SessionView`), and narrow read-model interface. Reads project directly to view DTOs without ever loading `password_hash`. |
+| `ports/httpapi/` | Inbound HTTP port (`accounts.go`, `sessions.go`, `passwords.go`) calling `app.Application` handlers only. |
+| `ports/worker/` | Inbound async port registering periodic cleanup, password-reset worker, and audit log event subscribers over `app.Commands`. |
 | `adapters/postgres/` | Outbound persistence adapter implementing write persistence (implicitly via `domain/`) and read projections (`app/query/`) over Postgres + sqlc. Never imports `app/` or `app/command/`. |
-| `adapters/httpapi/` | Inbound HTTP adapter (`accounts.go`, `sessions.go`, `passwords.go`) calling `app.Application` handlers only. |
-| `adapters/worker/` | Inbound async adapter registering periodic cleanup, password-reset worker, and audit log event subscribers over `app.Commands`. |
 | `events/` | Public, versioned integration event contract other features may import. |
 
 ## Language

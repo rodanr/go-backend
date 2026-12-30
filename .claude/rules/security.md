@@ -9,7 +9,7 @@ paths:
   - "internal/infra/**"
   - "internal/bootstrap/**"
   - "internal/features/*/app/**"
-  - "internal/features/*/adapters/httpapi/**"
+  - "internal/features/*/ports/httpapi/**"
   - "db/**"
 ---
 

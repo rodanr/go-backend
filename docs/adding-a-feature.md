@@ -1,6 +1,6 @@
 # Adding a feature
 
-Every feature follows the Hexagonal + CQRS shape of `internal/features/notes`, the reference implementation: rules in `domain/`, an `Application{Commands, Queries}` facade in `app/app.go`, colocated commands and queries with consumer-side interfaces in `app/{command,query}/`, and swappable adapters in `adapters/{httpapi,worker,postgres}/` (ADR 0025). It is small and shows every convention, so read it first. [request-walkthrough.md](request-walkthrough.md) follows one request through it.
+Every feature follows the Hexagonal + CQRS shape of `internal/features/notes`, the reference implementation: rules in `domain/`, an `Application{Commands, Queries}` facade in `app/app.go`, colocated commands and queries with consumer-side interfaces in `app/{command,query}/`, and swappable adapters in `ports/{httpapi,worker}, adapters/postgres/` (ADR 0025). It is small and shows every convention, so read it first. [request-walkthrough.md](request-walkthrough.md) follows one request through it.
 
 The quickest way to start is the scaffolder:
 
@@ -22,10 +22,10 @@ It copies the `notes` example under your names and writes the files, a migration
 6. **Events contract** (`internal/features/<m>/events/`): versioned public event structs other features may import (stdlib + `platform/ids` only).
 7. **Use cases & facade** (`internal/features/<m>/app/app.go`, `app/command/`, `app/query/`): one file per command (colocating the command struct, handler contract, narrow consumer-side write interface, and handler orchestrating `tx.Manager.WithinTx`, `GetForUpdate`, aggregate method, `Save`, and publishing `PullEvents()`) and one file per query (colocating the query struct, view DTO, narrow read interface, and handler). Wire them into `app.Application{Commands, Queries}`. Unit-test them Docker-free with narrow fakes.
 8. **Storage** (`internal/features/<m>/adapters/postgres/`): implement write persistence (implicitly via `domain/`) and read projections (`app/query/` DTOs) plus `mapping.go`. Test against real Postgres (`testutil.NewDB`), including a concurrency test.
-9. **HTTP** (`internal/features/<m>/adapters/httpapi/`): map only. `handler.go` holds the `Handler` type accepting `app.Application`; operations go in a file named for the resource (`<plural>.go`). Add `internal/bootstrap/wire_<m>.go` (copy `wire_notes.go`) and embed the handler in `apiHandlers` in `app.go`; a missing operation is a compile error.
+9. **HTTP** (`internal/features/<m>/ports/httpapi/`): map only. `handler.go` holds the `Handler` type accepting `app.Application`; operations go in a file named for the resource (`<plural>.go`). Add `internal/bootstrap/wire_<m>.go` (copy `wire_notes.go`) and embed the handler in `apiHandlers` in `app.go`; a missing operation is a compile error.
 10. Add an end-to-end test in `internal/bootstrap` through the generated client and run `make check`.
 
-Background work (a job or an event subscriber) goes in `internal/features/<m>/adapters/worker` (see `internal/features/identity/adapters/worker`). If you need another feature's data, declare a small consumer-side interface in `internal/features/<m>/app/command/` or `app/query/` and let `bootstrap` wire an adapter in `internal/bootstrap/adapters.go`; never import another feature's packages (except its `events`). If you deviate from a convention, write an ADR.
+Background work (a job or an event subscriber) goes in `internal/features/<m>/ports/worker` (see `internal/features/identity/ports/worker`). If you need another feature's data, declare a small consumer-side interface in `internal/features/<m>/app/command/` or `app/query/` and let `bootstrap` wire an adapter in `internal/bootstrap/adapters.go`; never import another feature's packages (except its `events`). If you deviate from a convention, write an ADR.
 
 ## Feature settings (per-feature config)
 

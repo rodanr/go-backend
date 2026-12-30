@@ -19,7 +19,7 @@ import re
 p = "internal/bootstrap/app.go"
 s = open(p).read()
 mod = re.search(r'^module (\S+)', open("go.mod").read(), re.M).group(1)
-s = s.replace('\tnoteshttp "', f'\tprojectshttp "{mod}/internal/features/projects/adapters/httpapi"\n\tnoteshttp "', 1)
+s = s.replace('\tnoteshttp "', f'\tprojectshttp "{mod}/internal/features/projects/ports/httpapi"\n\tnoteshttp "', 1)
 s = s.replace("\t*notesAPI\n", "\t*notesAPI\n\t*projectsAPI\n", 1)
 s = s.replace("\tnotesAPI    = noteshttp.Handler\n", "\tnotesAPI    = noteshttp.Handler\n\tprojectsAPI = projectshttp.Handler\n", 1)
 s = s.replace("notesAPI: wireNotes(d)}", "notesAPI: wireNotes(d), projectsAPI: wireProjects(d)}", 1)
@@ -27,12 +27,12 @@ open(p, "w").write(s)
 open("internal/bootstrap/wire_projects.go", "w").write(f"""package bootstrap
 
 import (
-	projectshttp "{mod}/internal/features/projects/adapters/httpapi"
 	projectspg "{mod}/internal/features/projects/adapters/postgres"
-	projectsworker "{mod}/internal/features/projects/adapters/worker"
 	projectsapp "{mod}/internal/features/projects/app"
 	projectscmd "{mod}/internal/features/projects/app/command"
 	projectsqry "{mod}/internal/features/projects/app/query"
+	projectshttp "{mod}/internal/features/projects/ports/httpapi"
+	projectsworker "{mod}/internal/features/projects/ports/worker"
 	"{mod}/internal/platform/cqrs"
 )
 

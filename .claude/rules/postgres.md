@@ -5,7 +5,7 @@ paths:
 
 # Postgres adapter rules (`internal/features/<m>/adapters/postgres`)
 
-The outbound storage adapter: it implements the feature's consumer-side persistence interfaces declared in `app/command/` (implicitly via `domain/` types) and `app/query/` (for read DTOs) over PostgreSQL. It imports `domain/` and `app/query/`, never `app/`, `app/command/`, `adapters/httpapi`, or `adapters/worker` (ADR 0025).
+The outbound storage adapter: it implements the feature's consumer-side persistence interfaces declared in `app/command/` (implicitly via `domain/` types) and `app/query/` (for read DTOs) over PostgreSQL. It imports `domain/` and `app/query/`, never `app/`, `app/command/`, `ports/httpapi`, or `ports/worker` (ADR 0025).
 
 - This is the only package that imports `internal/gen/db/<m>`. `pgtype` appears only in `mapping.go`, the only place database rows and domain aggregates/DTOs meet (mechanical, no rules, no validation: rows are trusted).
 - `Repository` is concrete and joins any active transaction in `ctx` via `internal/infra/postgres.QuerierFromContext(ctx, r.db)`.

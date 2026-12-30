@@ -122,7 +122,7 @@ func TestRenderUsesTheNamesEverywhere(t *testing.T) {
 		"internal/features/projects/README.md",
 		"internal/features/projects/app/command/create.go", "internal/features/projects/app/query/get.go",
 		"internal/features/projects/adapters/postgres/repository.go",
-		"internal/features/projects/adapters/httpapi/handler.go", "internal/features/projects/adapters/httpapi/projects.go",
+		"internal/features/projects/ports/httpapi/handler.go", "internal/features/projects/ports/httpapi/projects.go",
 		"internal/features/projects/events/events.go",
 		"api/paths/projects.yaml", "api/schemas/project.yaml", "db/migrations/00009_projects.sql",
 	} {

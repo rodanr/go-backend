@@ -28,7 +28,7 @@ Every new backend spends its first weeks re-solving the same plumbing: folder la
 
 | Area | Built-in Foundation |
 | --- | --- |
-| **Architecture** | Hexagonal Ports & Adapters + Lightweight CQRS (`domain/`, `app/`, `app/{command,query}/`, `adapters/{httpapi,postgres,worker}/`, `events/`) enforced by `archtest` |
+| **Architecture** | Hexagonal Ports & Adapters + Lightweight CQRS (`domain/`, `app/`, `app/{command,query}/`, `ports/{httpapi,worker}, adapters/postgres/`, `events/`) enforced by `archtest` |
 | **Tech-Agnostic Core** | 100% driver-free `internal/platform/` (`tx`, `cqrs`, `httpx`, `events`, `jobs`, `resilience`, `telemetry`, `idempotency`) with swappable adapters in `internal/infra/{postgres,river,smtp,otel}` |
 | **Contract-First API & SQL** | OpenAPI 3.1 spec (`api/`) → `oapi-codegen` strict server & typed client + request validation; `sqlc` typed queries + 5 clean baseline Goose migrations |
 | **Distributed Systems** | Transactional outbox & River background jobs, `Idempotency-Key` middleware with crash-recovery leases, circuit-breaker-protected outbound delivery, and redacted DLQ inspection/replay (`app admin jobs`) |
@@ -85,7 +85,7 @@ Every business feature lives under `internal/features/<name>/` and follows one s
 ```mermaid
 flowchart LR
     Client --> httpx["platform/httpx<br/>middleware, idempotency, errors"]
-    httpx --> http["adapters/httpapi<br/>HTTP in, HTTP out"]
+    httpx --> http["ports/httpapi<br/>HTTP in, HTTP out"]
     http --> app["app/app.go<br/>Application{Commands, Queries}"]
     app --> cmd["app/command<br/>write use cases & write interfaces"]
     app --> qry["app/query<br/>read use cases, DTOs & read interfaces"]
@@ -94,7 +94,7 @@ flowchart LR
     qry -. read interface .-> pg
     pg --> db[(Postgres)]
     pg -- "same transaction" --> river[(infra/river = outbox)]
-    river --> worker["adapters/worker<br/>jobs & event subscribers"]
+    river --> worker["ports/worker<br/>jobs & event subscribers"]
     worker --> app
 ```
 
@@ -106,8 +106,8 @@ flowchart LR
 | Add a business rule or invariant | `internal/features/<m>/domain/<entity>.go` (encapsulated aggregate method) |
 | Add a write or read use case (and its consumer interface) | `internal/features/<m>/app/command/` or `internal/features/<m>/app/query/` (exposed via `app/app.go`) |
 | Change SQL, locking, or queries | `internal/features/<m>/adapters/postgres/` and its `.sql` file |
-| Map HTTP/JSON to commands or queries | `internal/features/<m>/adapters/httpapi/` |
-| Handle background jobs or domain events | Command in `app/command/`, registered in `adapters/worker/` |
+| Map HTTP/JSON to commands or queries | `internal/features/<m>/ports/httpapi/` |
+| Handle background jobs or domain events | Command in `app/command/`, registered in `ports/worker/` |
 | Swap or add infrastructure / third-party adapter | Contract in `internal/platform/` or `app/`, adapter in `internal/infra/<tech>/` |
 
 <details>
@@ -123,9 +123,9 @@ internal/
     app/                Application{Commands, Queries} facade (app.go)
       command/          Write use cases, command structs & consumer-side write interfaces
       query/            Read use cases, query structs, view DTOs & read interfaces
-    adapters/httpapi/   Inbound HTTP handlers (only importer of internal/gen/api)
+    ports/httpapi/   Inbound HTTP handlers (only importer of internal/gen/api)
     adapters/postgres/  Outbound Postgres repository (only importer of internal/gen/db/<m>)
-    adapters/worker/    Inbound job workers and event subscribers
+    ports/worker/    Inbound job workers and event subscribers
     events/             Public, versioned event contracts (only cross-feature import)
   platform/             100% tech-agnostic contracts & plumbing (zero pgx/river/smtp/otel-sdk)
   infra/                Swappable infrastructure adapters (postgres/, river/, smtp/, otel/)

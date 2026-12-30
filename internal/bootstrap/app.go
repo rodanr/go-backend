@@ -17,8 +17,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"example.com/go-backend/db/migrations"
-	identityhttp "example.com/go-backend/internal/features/identity/adapters/httpapi"
-	noteshttp "example.com/go-backend/internal/features/notes/adapters/httpapi"
+	identityhttp "example.com/go-backend/internal/features/identity/ports/httpapi"
+	noteshttp "example.com/go-backend/internal/features/notes/ports/httpapi"
 	"example.com/go-backend/internal/gen/api"
 	infraotel "example.com/go-backend/internal/infra/otel"
 	"example.com/go-backend/internal/infra/postgres"

@@ -12,7 +12,7 @@ If the thing you need has no recipe, add one here as part of the change.
 
 | Extension | Where it plugs in | Notes |
 | --- | --- | --- |
-| New feature | `make feature name=<plural> singular=<singular>` then `docs/adding-a-feature.md` | One fixed Hexagonal + CQRS shape (`domain/`, `ports/`, `app/{command,query}/`, `adapters/{httpapi,worker,postgres}/`); archtest enforces it; templates are kept identical to `internal/features/notes` by a test |
+| New feature | `make feature name=<plural> singular=<singular>` then `docs/adding-a-feature.md` | One fixed Hexagonal + CQRS shape (`domain/`, `ports/`, `app/{command,query}/`, `ports/{httpapi,worker}, adapters/postgres/`); archtest enforces it; templates are kept identical to `internal/features/notes` by a test |
 | Third-party API (Stripe, LlamaParse, ...) | Port in `internal/features/<m>/ports/`, adapter in `internal/infra/<p>` with timeouts and `fake.go`, wired in `bootstrap` | Never call from inside a transaction; use a job or event |
 | Webhook from a provider | `platform/webhook` (built): add a `Verifier` and handlers to a `webhook.Registry`, pass it with `bootstrap.WithWebhooks` | Handlers are idempotent and re-fetch provider state; see below |
 | Durable workflows / concurrency limits | Inngest behind a `Workflows` port, or River Pro if the project accepts the cost | Not in the template; free River covers jobs and the outbox |
@@ -37,7 +37,7 @@ If the thing you need has no recipe, add one here as part of the change.
 
 ### A read model inside one feature (materialized projection, only when it pays off)
 
-Every feature already separates `app/query/` (direct DTO projections via `ports/*Reader`) from `app/command/` (write aggregates). Add a dedicated materialized read table inside **one** feature only when reporting queries or search indexes genuinely diverge from the write tables: define a narrow read port in `internal/features/<m>/ports/outbound.go`, implement it in `adapters/postgres/` with its own `.sql` file, and keep the table updated via an idempotent event subscriber in `adapters/worker/`. Keep writes on `tx.Manager.WithinTx`; the read side never changes aggregate state. Record the reason in an ADR.
+Every feature already separates `app/query/` (direct DTO projections via `ports/*Reader`) from `app/command/` (write aggregates). Add a dedicated materialized read table inside **one** feature only when reporting queries or search indexes genuinely diverge from the write tables: define a narrow read port in `internal/features/<m>/ports/outbound.go`, implement it in `adapters/postgres/` with its own `.sql` file, and keep the table updated via an idempotent event subscriber in `ports/worker/`. Keep writes on `tx.Manager.WithinTx`; the read side never changes aggregate state. Record the reason in an ADR.
 
 ### Extracting a feature into its own service
 
@@ -53,11 +53,11 @@ Features interact only through events and small consumer-side interfaces, so a f
 
 ### A new event subscriber
 
-Import the producing feature's public `events` package, then in the feature's `adapters/worker` package: `events.Subscribe(reg, "<feature>.<purpose>", events.TypeX, 1, func(ctx, env, payload events.XV1) error {...})`, called from `worker.Register`, which `bootstrap` invokes before building the job runner. Handlers must be idempotent (delivery is at least once) and call an inbound command port in `ports.Commands`; use the event id as the idempotency key.
+Import the producing feature's public `events` package, then in the feature's `ports/worker` package: `events.Subscribe(reg, "<feature>.<purpose>", events.TypeX, 1, func(ctx, env, payload events.XV1) error {...})`, called from `worker.Register`, which `bootstrap` invokes before building the job runner. Handlers must be idempotent (delivery is at least once) and call an inbound command port in `ports.Commands`; use the event id as the idempotency key.
 
 ### A new background job
 
-Define args (ids only) with a stable `Kind()`, implement `jobs.Worker[Args]`, register it with `jobs.Register` (and `jobs.RegisterPeriodic` for housekeeping) in the feature's `adapters/worker` package, and enqueue with `jobs.Enqueuer.EnqueueTx` inside the `tx.Manager.WithinTx` closure that makes the job necessary.
+Define args (ids only) with a stable `Kind()`, implement `jobs.Worker[Args]`, register it with `jobs.Register` (and `jobs.RegisterPeriodic` for housekeeping) in the feature's `ports/worker` package, and enqueue with `jobs.Enqueuer.EnqueueTx` inside the `tx.Manager.WithinTx` closure that makes the job necessary.
 
 ### Upgrading River
 

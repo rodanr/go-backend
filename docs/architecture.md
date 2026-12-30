@@ -10,7 +10,7 @@ Unfamiliar word? See the [glossary](glossary.md).
 api/                     the HTTP contract (openapi.yaml, paths/, schemas/) and its tooling (redocly.yaml, codegen/)
 cmd/app/                 the binary: serve | migrate | healthcheck | version | admin
 db/                      everything database: the migrations folder (goose SQL, forward-only, embedded in the binary), schema.sql (snapshot of the migrated schema), init-roles.sql (role bootstrap)
-internal/features/<m>/   business features, one folder each: domain/, app/, app/{command,query}/, adapters/{httpapi,postgres,worker}/, events/ (plus a README)
+internal/features/<m>/   business features, one folder each: domain/, app/, app/{command,query}/, ports/{httpapi,worker}, adapters/postgres/, events/ (plus a README)
 internal/platform/       shared technology-agnostic contracts and packages (zero pgx/river/smtp/otel-sdk imports)
 internal/infra/          concrete swappable infrastructure adapters (postgres/, river/, smtp/, otel/)
 internal/bootstrap/      composition root: one wire_<feature>.go each; only cmd/ imports it
@@ -32,10 +32,11 @@ internal/features/<m>/
     app.go              Application{Commands, Queries} facade (and optional Config)
     command/            write use cases, one file per command: command struct, handler contract, consumer-side write interface, handler (decorated with platform/cqrs)
     query/              read use cases, one file per query: query struct, view DTO, consumer-side read interface, handler (no aggregate loading)
-  adapters/
-    postgres/           implements write persistence (via domain/) and read projections (via app/query/ DTOs) over Postgres; the only importer of internal/gen/db/<m>
-    httpapi/            inbound HTTP adapter (handler.go + one file per resource) calling app.Application; the only importer of internal/gen/api
+  ports/
+    httpapi/            inbound HTTP port (external -> us; handler.go + one file per resource) calling app.Application; the only importer of internal/gen/api
     worker/             (optional) inbound job workers and event subscribers calling app.Commands
+  adapters/
+    postgres/           outbound DB adapter (us -> external) implementing write persistence (via domain/) and read projections (via app/query/ DTOs) over Postgres; the only importer of internal/gen/db/<m>
   events/               public, versioned event contract (the only thing other features may import)
 ```
 
@@ -50,17 +51,17 @@ Bootstrap (`internal/bootstrap/wire_<m>.go`) wires adapters, command/query handl
 | add a write use case (and its consumer interface) | `internal/features/<m>/app/command/<cmd>.go` (exposed via `app/app.go`) |
 | add a read use case (and its view DTO / read interface) | `internal/features/<m>/app/query/<query>.go` (exposed via `app/app.go`) |
 | change SQL, saving or locking | `internal/features/<m>/adapters/postgres/` and its `.sql` file |
-| map JSON/HTTP to commands/queries | `internal/features/<m>/adapters/httpapi/` |
+| map JSON/HTTP to commands/queries | `internal/features/<m>/ports/httpapi/` |
 | add concrete infrastructure (DB, queue, mailer, tracing) | a tech-agnostic contract in `internal/platform/`, the adapter in `internal/infra/<tech>/` |
 | read another feature's data | a consumer-side interface in `internal/features/<m>/app/{command,query}/`, wired in `internal/bootstrap/` |
-| background work | the command in `internal/features/<m>/app/command`, the registration in `internal/features/<m>/adapters/worker` |
+| background work | the command in `internal/features/<m>/app/command`, the registration in `internal/features/<m>/ports/worker` |
 
-A quick way to decide: if the code is a **rule**, it belongs in `domain/`. If it is a **write orchestration**, it belongs in `app/command/`; a **read**, in `app/query/` (both grouped in `app/app.go`). **SQL** goes in `adapters/postgres/`, and **JSON or HTTP** goes in `adapters/httpapi/`.
+A quick way to decide: if the code is a **rule**, it belongs in `domain/`. If it is a **write orchestration**, it belongs in `app/command/`; a **read**, in `app/query/` (both grouped in `app/app.go`). **SQL** goes in `adapters/postgres/`, and **JSON or HTTP** goes in `ports/httpapi/`.
 
 ```mermaid
 flowchart LR
     Client --> httpx["platform/httpx<br/>middleware, idempotency, errors"]
-    httpx --> http["adapters/httpapi<br/>map DTO to command/query"]
+    httpx --> http["ports/httpapi<br/>map DTO to command/query"]
     http --> app["app/app.go<br/>Application{Commands, Queries}"]
     app --> cmd["app/command<br/>write use cases & write interfaces"]
     app --> qry["app/query<br/>read use cases, DTOs & read interfaces"]
@@ -69,15 +70,15 @@ flowchart LR
     qry -. read interface .-> pgpkg
     pgpkg --> db[(Postgres)]
     pgpkg -- "same transaction" --> outbox[(infra/river = outbox)]
-    outbox --> worker["adapters/worker<br/>jobs, subscribers"]
+    outbox --> worker["ports/worker<br/>jobs, subscribers"]
     worker --> app
 ```
 
-Three kinds of types never mix: database rows (`adapters/postgres`), the aggregate (`domain`) and API types (`adapters/httpapi`). Dependencies point inward: `adapters/httpapi` and `adapters/worker` depend on `app/`, `app/command/`, and `app/query/` (never `domain/` or `adapters/postgres/`), `adapters/postgres` imports `domain/` and `app/query/` (for read DTOs, never `app/` or `app/command/`), `app/command` depends on `domain/`, and `domain/` depends on nothing outside the standard library, `errs`, `ids` and its own `events`.
+Three kinds of types never mix: database rows (`adapters/postgres`), the aggregate (`domain`) and API types (`ports/httpapi`). Dependencies point inward: `ports/httpapi` and `ports/worker` depend on `app/`, `app/command/`, and `app/query/` (never `domain/` or `adapters/postgres/`), `adapters/postgres` imports `domain/` and `app/query/` (for read DTOs, never `app/` or `app/command/`), `app/command` depends on `domain/`, and `domain/` depends on nothing outside the standard library, `errs`, `ids` and its own `events`.
 
 ### HTTP handlers
 
-Each feature's handlers live in `internal/features/<m>/adapters/httpapi/` and only map JSON to and from `app.Application` command/query handlers; failures are returned as `*errs.Error`, never written by the handler. `internal/bootstrap/app.go` combines every feature's handlers into the one generated `api.StrictServerInterface` (a missing operation is a compile error) and mounts it under `/v1/` with the middleware chain from `platform/httpx` (including OpenTelemetry tracing and idempotency support). `handler.go` holds only the `Handler` type, its constructor and shared helpers; the operations live in one file per resource (`notes.go`; `identity` has `accounts.go`, `sessions.go` and `passwords.go`).
+Each feature's handlers live in `internal/features/<m>/ports/httpapi/` and only map JSON to and from `app.Application` command/query handlers; failures are returned as `*errs.Error`, never written by the handler. `internal/bootstrap/app.go` combines every feature's handlers into the one generated `api.StrictServerInterface` (a missing operation is a compile error) and mounts it under `/v1/` with the middleware chain from `platform/httpx` (including OpenTelemetry tracing and idempotency support). `handler.go` holds only the `Handler` type, its constructor and shared helpers; the operations live in one file per resource (`notes.go`; `identity` has `accounts.go`, `sessions.go` and `passwords.go`).
 
 ### Rules the build enforces
 
@@ -86,13 +87,13 @@ Each feature's handlers live in `internal/features/<m>/adapters/httpapi/` and on
 - `domain` imports only the standard library, `errs` and `ids`: no clock, no database, no HTTP, no third-party library;
 - `app` (`app/app.go`) imports only its own `app/command`, `app/query`, and pure platform types;
 - `app/command` and `app/query` never import each other or `app`, import no `net/http`, SQL, `internal/infra`, or generated code, and `app/query` never hydrates write aggregates or imports write repositories;
-- `adapters/postgres` is the only importer of `internal/gen/db/<m>`, never imports `app` or `app/command`, and `adapters/httpapi` is the only importer of `internal/gen/api`;
-- `adapters/postgres`, `adapters/httpapi` and `adapters/worker` never import each other, and no feature imports another feature's code except its `events`;
+- `adapters/postgres` is the only importer of `internal/gen/db/<m>`, never imports `app` or `app/command`, and `ports/httpapi` is the only importer of `internal/gen/api`;
+- `adapters/postgres`, `ports/httpapi` and `ports/worker` never import each other, and no feature imports another feature's code except its `events`;
 - `internal/platform` is 100% technology-agnostic (zero `pgx`, `river`, `smtp`, or `otel/sdk` imports — [ADR 0023](decisions/0023-tech-agnostic-platform-and-infra-separation.md)) and never imports a feature or `internal/infra`;
 - only `cmd/` imports `internal/bootstrap`;
 - aggregates are encapsulated: state fields in `domain` are unexported, and nobody constructs an aggregate with a struct literal or overwrites it outside `domain` (use `New<Entity>` / `Rehydrate<Entity>`).
 
-What imports cannot see (for example business rules creeping into `adapters/httpapi` or SQL) is covered by the `architecture-reviewer` agent.
+What imports cannot see (for example business rules creeping into `ports/httpapi` or SQL) is covered by the `architecture-reviewer` agent.
 
 ### Growing
 
@@ -105,7 +106,7 @@ One principle covers every case: **a feature imports another feature only throug
 | Situation | Do | Don't |
 | --- | --- | --- |
 | Use another feature's logic or data during a request | A consumer-side interface in the consumer's `app/command/` or `app/query/`, using only the consumer's own or standard-library types. Bootstrap wires the provider's query/command handler or a small adapter in `internal/bootstrap/adapters.go`. | Import the provider; move the logic into `platform` |
-| React to something that happened elsewhere | Subscribe to the provider's versioned event in the consumer's `adapters/worker/`. The handler must be safe to run twice and calls a command port. | Have the provider call the consumer |
+| React to something that happened elsewhere | Subscribe to the provider's versioned event in the consumer's `ports/worker/`. The handler must be safe to run twice and calls a command port. | Have the provider call the consumer |
 | Two features' data must change together | Events: let it settle shortly after, and add a compensating use case for failures. If it truly must be one transaction, the two belong to one feature (merge them, or make them sub-features of one, ADR 0014). | Pass a `pgx.Tx` through a port |
 | Show data from several features together | A batch port `Xs(ctx, ids []ids.ID) (map[ids.ID]X, error)` (one call, not one per row), or a read model fed by events (see `docs/extending.md`) | A SQL join on another feature's tables |
 | The same pure helper is needed in two places | No business meaning: `platform`, with a short ADR. A business rule: one feature owns it and the others use a port. A little duplication is fine. | `shared`, `common`, `utils` (the architecture test bans these names) |
@@ -139,10 +140,10 @@ func (u notesUsers) IsVerified(ctx context.Context, id ids.ID) (bool, error) {
 }
 ```
 
-A subscriber in the consumer's `adapters/worker/`, reacting to the provider's event and calling its own command handler:
+A subscriber in the consumer's `ports/worker/`, reacting to the provider's event and calling its own command handler:
 
 ```go
-// internal/features/notes/adapters/worker/worker.go
+// internal/features/notes/ports/worker/worker.go
 events.Subscribe(evReg, "notes.welcome", idevents.TypeUserRegistered, 1,
 	func(ctx context.Context, _ events.Envelope, e idevents.UserRegisteredV1) error {
 		return cmds.CreateWelcome.Handle(ctx, command.CreateWelcome{UserID: e.UserID}) // idempotent

@@ -68,8 +68,8 @@ linters:
             - "**/internal/features/*/domain/*.go"
             - "**/internal/features/*/app/*.go"
             - "**/internal/features/*/app/**/*.go"
-            - "**/internal/features/*/adapters/httpapi/*.go"
-            - "**/internal/features/*/adapters/worker/*.go"
+            - "**/internal/features/*/ports/httpapi/*.go"
+            - "**/internal/features/*/ports/worker/*.go"
             - "**/internal/features/*/events/*.go"
             - "!$test"
           deny:

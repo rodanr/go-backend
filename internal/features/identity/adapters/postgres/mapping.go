@@ -1,8 +1,8 @@
 package postgres
 
 import (
+	"example.com/go-backend/internal/features/identity/app/query"
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 	identitydb "example.com/go-backend/internal/gen/db/identity"
 )
 
@@ -21,8 +21,8 @@ func userFromRow(r identitydb.User) *domain.User {
 	})
 }
 
-func accountFromRow(r identitydb.GetAccountByIDRow) ports.AccountView {
-	return ports.AccountView{
+func accountFromRow(r identitydb.GetAccountByIDRow) query.AccountView {
+	return query.AccountView{
 		ID:            r.ID,
 		Email:         r.Email,
 		EmailVerified: r.EmailVerifiedAt != nil,

@@ -28,7 +28,7 @@ Every new backend spends its first weeks re-solving the same plumbing: folder la
 
 | Area | Built-in Foundation |
 | --- | --- |
-| **Architecture** | Hexagonal Ports & Adapters + Lightweight CQRS (`domain/`, `ports/`, `app/{command,query}/`, `adapters/{httpapi,postgres,worker}/`, `events/`) enforced by `archtest` |
+| **Architecture** | Hexagonal Ports & Adapters + Lightweight CQRS (`domain/`, `app/`, `app/{command,query}/`, `adapters/{httpapi,postgres,worker}/`, `events/`) enforced by `archtest` |
 | **Tech-Agnostic Core** | 100% driver-free `internal/platform/` (`tx`, `cqrs`, `httpx`, `events`, `jobs`, `resilience`, `telemetry`, `idempotency`) with swappable adapters in `internal/infra/{postgres,river,smtp,otel}` |
 | **Contract-First API & SQL** | OpenAPI 3.1 spec (`api/`) → `oapi-codegen` strict server & typed client + request validation; `sqlc` typed queries + 5 clean baseline Goose migrations |
 | **Distributed Systems** | Transactional outbox & River background jobs, `Idempotency-Key` middleware with crash-recovery leases, circuit-breaker-protected outbound delivery, and redacted DLQ inspection/replay (`app admin jobs`) |
@@ -80,22 +80,22 @@ Run `make doctor` to verify your local environment, or `make help` to list every
 
 ## Architecture
 
-Every business feature lives under `internal/features/<name>/` and follows one strict inward-pointing dependency graph ([ADR 0022](docs/decisions/0022-hexagonal-ports-and-cqrs-feature-layout.md), [ADR 0023](docs/decisions/0023-tech-agnostic-platform-and-infra-separation.md)):
+Every business feature lives under `internal/features/<name>/` and follows one strict inward-pointing dependency graph ([ADR 0023](docs/decisions/0023-tech-agnostic-platform-and-infra-separation.md), [ADR 0025](docs/decisions/0025-application-facade-and-colocated-cqrs.md)):
 
 ```mermaid
 flowchart LR
     Client --> httpx["platform/httpx<br/>middleware, idempotency, errors"]
     httpx --> http["adapters/httpapi<br/>HTTP in, HTTP out"]
-    http --> ports["ports<br/>commands, queries, DTOs"]
-    ports --> cmd["app/command<br/>write use cases"]
-    ports --> qry["app/query<br/>read use cases"]
+    http --> app["app/app.go<br/>Application{Commands, Queries}"]
+    app --> cmd["app/command<br/>write use cases & write interfaces"]
+    app --> qry["app/query<br/>read use cases, DTOs & read interfaces"]
     cmd --> domain["domain<br/>pure aggregates & rules"]
-    cmd -. write port .-> pg["adapters/postgres<br/>SQL & transactional outbox"]
-    qry -. read port .-> pg
+    cmd -. write interface .-> pg["adapters/postgres<br/>SQL & transactional outbox"]
+    qry -. read interface .-> pg
     pg --> db[(Postgres)]
     pg -- "same transaction" --> river[(infra/river = outbox)]
     river --> worker["adapters/worker<br/>jobs & event subscribers"]
-    worker --> ports
+    worker --> app
 ```
 
 ### Where do I write what?
@@ -104,12 +104,11 @@ flowchart LR
 | --- | --- |
 | Change the HTTP contract | `api/*.yaml`, then run `make gen` |
 | Add a business rule or invariant | `internal/features/<m>/domain/<entity>.go` (encapsulated aggregate method) |
-| Define a command, query, DTO, or outbound port | `internal/features/<m>/ports/` |
-| Add a write or read use case | `internal/features/<m>/app/command/` or `internal/features/<m>/app/query/` |
+| Add a write or read use case (and its consumer interface) | `internal/features/<m>/app/command/` or `internal/features/<m>/app/query/` (exposed via `app/app.go`) |
 | Change SQL, locking, or queries | `internal/features/<m>/adapters/postgres/` and its `.sql` file |
 | Map HTTP/JSON to commands or queries | `internal/features/<m>/adapters/httpapi/` |
 | Handle background jobs or domain events | Command in `app/command/`, registered in `adapters/worker/` |
-| Swap or add infrastructure / third-party adapter | Contract in `internal/platform/` or `ports/`, adapter in `internal/infra/<tech>/` |
+| Swap or add infrastructure / third-party adapter | Contract in `internal/platform/` or `app/`, adapter in `internal/infra/<tech>/` |
 
 <details>
 <summary>Project directory layout</summary>
@@ -121,9 +120,9 @@ db/                     5 baseline migrations (Goose), schema.sql snapshot, init
 internal/
   features/<m>/         Isolated business features (notes, identity, ...)
     domain/             Pure aggregates, value objects, errors, domain events
-    ports/              Inbound command/query contracts + DTOs, segregated outbound ports
-    app/command/        Write use cases (tx.Manager.WithinTx + CQRS decorators)
-    app/query/          Read use cases projecting directly to DTOs
+    app/                Application{Commands, Queries} facade (app.go)
+      command/          Write use cases, command structs & consumer-side write interfaces
+      query/            Read use cases, query structs, view DTOs & read interfaces
     adapters/httpapi/   Inbound HTTP handlers (only importer of internal/gen/api)
     adapters/postgres/  Outbound Postgres repository (only importer of internal/gen/db/<m>)
     adapters/worker/    Inbound job workers and event subscribers

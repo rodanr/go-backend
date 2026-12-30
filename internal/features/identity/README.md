@@ -6,13 +6,13 @@ First-party authentication, accounts, sessions, invitations, and auth audit logg
 
 | Folder | What lives there |
 | --- | --- |
-| `domain/` | Pure business rules: encapsulated `User` aggregate (`user.go`), `Email` value object (`email.go`), `PasswordPolicy` (`password_policy.go`), token prefixes (`token_prefixes.go`), domain events (`events.go`), and error codes (`errors.go`). Zero I/O. |
-| `ports/` | Explicit Hexagonal boundary (zero implementations): inbound command/query contracts & view DTOs (`inbound.go`) and segregated outbound ports (`outbound.go`: `UserRepository`, `SessionStore`, `EmailTokenStore`, `InviteStore`, `AuditRecorder`, `Cleaner`, `AccountReader`, `SessionReader`, `TokenAuthenticator`, `PasswordHasher`). |
-| `app/command/` | Focused write use cases (signup, login, refresh, logout, verify email, password reset, change password, delete account, revoke session, admin commands, cleanup, record audit). Uses `tx.Manager`, `events.Publisher`, and `mail.Enqueuer` directly — never `QueueMail` on a repository. |
-| `app/query/` | Read-only use cases (`get_me.go`, `list_sessions.go`, `authenticate.go`). Reads project directly to view DTOs without ever loading `password_hash`. |
-| `adapters/postgres/` | Outbound persistence adapter implementing write, atomic single-use, and read ports over Postgres + sqlc. Never imports `app/`. |
-| `adapters/httpapi/` | Inbound HTTP adapter (`accounts.go`, `sessions.go`, `passwords.go`) calling inbound `ports/` handlers only. |
-| `adapters/worker/` | Inbound async adapter registering periodic cleanup, password-reset worker, and audit log event subscribers. |
+| `domain/` | Pure business rules: encapsulated `User` aggregate (`user.go`), `Email` value object (`email.go`), `PasswordPolicy` (`password_policy.go`), token prefixes (`token_prefixes.go`), value types (`types.go`), domain events (`events.go`), and error codes (`errors.go`). Zero I/O. |
+| `app/` | Application facade (`app.go`) grouping `Commands`, `Queries`, and `Config` into `Application`. |
+| `app/command/` | Focused write use cases (signup, login, refresh, logout, verify email, password reset, change password, delete account, revoke session, admin commands, cleanup, record audit), each colocating its command struct, handler contract, and consumer-side persistence interfaces. Uses `tx.Manager`, `events.Publisher`, and `mail.Enqueuer` directly. |
+| `app/query/` | Read-only use cases (`get_me.go`, `list_sessions.go`, `authenticate.go`) colocating each query struct, view DTO (`AccountView`, `SessionView`), and narrow read-model interface. Reads project directly to view DTOs without ever loading `password_hash`. |
+| `adapters/postgres/` | Outbound persistence adapter implementing write persistence (implicitly via `domain/`) and read projections (`app/query/`) over Postgres + sqlc. Never imports `app/` or `app/command/`. |
+| `adapters/httpapi/` | Inbound HTTP adapter (`accounts.go`, `sessions.go`, `passwords.go`) calling `app.Application` handlers only. |
+| `adapters/worker/` | Inbound async adapter registering periodic cleanup, password-reset worker, and audit log event subscribers over `app.Commands`. |
 | `events/` | Public, versioned integration event contract other features may import. |
 
 ## Language

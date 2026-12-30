@@ -1,0 +1,28 @@
+// Package app is the application facade of the @@plural@@ feature, grouping every
+// inbound write command and read query handler into one Application struct.
+package app
+
+import (
+	"example.com/go-backend/internal/features/@@plural@@/app/command"
+	"example.com/go-backend/internal/features/@@plural@@/app/query"
+)
+
+// Application exposes all inbound write and read capabilities of the @@plural@@ feature.
+type Application struct {
+	Commands Commands
+	Queries  Queries
+}
+
+// Commands holds the write command handlers of the @@plural@@ feature.
+type Commands struct {
+	Create     command.Create@@Singular@@Handler
+	Update     command.Update@@Singular@@Handler
+	Archive    command.Archive@@Singular@@Handler
+	EraseOwner command.EraseOwner@@Plural@@Handler
+}
+
+// Queries holds the read query handlers of the @@plural@@ feature.
+type Queries struct {
+	Get  query.Get@@Singular@@Handler
+	List query.List@@Plural@@Handler
+}

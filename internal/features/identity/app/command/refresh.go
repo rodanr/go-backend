@@ -5,46 +5,54 @@ import (
 	"log/slog"
 
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/cqrs"
 	"example.com/go-backend/internal/platform/token"
 )
 
+// RefreshSession rotates a single-use refresh token.
+type RefreshSession struct {
+	RefreshToken string
+}
+
+// RefreshHandlerContract is the decorated handler contract for RefreshSession.
+type RefreshHandlerContract = cqrs.CommandResultHandler[RefreshSession, SessionTokens]
+
 // RefreshHandler rotates a single-use refresh token.
 type RefreshHandler struct {
-	sessions ports.SessionStore
+	sessions SessionStore
 	clock    clock.Clock
 	log      *slog.Logger
-	cfg      ports.Config
+	cfg      Config
 }
 
 // NewRefreshHandler returns a RefreshHandler.
-func NewRefreshHandler(sessions ports.SessionStore, clk clock.Clock, log *slog.Logger, cfg ports.Config) *RefreshHandler {
+func NewRefreshHandler(sessions SessionStore, clk clock.Clock, log *slog.Logger, cfg Config) *RefreshHandler {
 	return &RefreshHandler{sessions: sessions, clock: clk, log: log, cfg: cfg}
 }
 
-// Handle implements cqrs.CommandResultHandler[ports.RefreshSessionCommand, ports.SessionTokens].
-func (h *RefreshHandler) Handle(ctx context.Context, cmd ports.RefreshSessionCommand) (ports.SessionTokens, error) {
+// Handle implements RefreshHandlerContract.
+func (h *RefreshHandler) Handle(ctx context.Context, cmd RefreshSession) (SessionTokens, error) {
 	if !token.WellFormed(cmd.RefreshToken, domain.TokenPrefixRefresh) {
-		return ports.SessionTokens{}, domain.ErrInvalidRefresh
+		return SessionTokens{}, domain.ErrInvalidRefresh
 	}
 	now := h.clock.Now()
 	sess, tokens, err := newSessionTokens(h.cfg, now)
 	if err != nil {
-		return ports.SessionTokens{}, err
+		return SessionTokens{}, err
 	}
 
 	res, err := h.sessions.RotateRefresh(ctx, token.Hash(cmd.RefreshToken), tokens, now, now.Add(-h.cfg.MaxSessionAge))
 	if err != nil {
-		return ports.SessionTokens{}, err
+		return SessionTokens{}, err
 	}
 	switch res.Outcome {
-	case ports.Rotated:
+	case domain.Rotated:
 		return sess, nil
-	case ports.Reused:
+	case domain.Reused:
 		h.log.WarnContext(ctx, "refresh token reuse detected; session revoked", "session_id", res.SessionID)
-		return ports.SessionTokens{}, domain.ErrInvalidRefresh
+		return SessionTokens{}, domain.ErrInvalidRefresh
 	default:
-		return ports.SessionTokens{}, domain.ErrInvalidRefresh
+		return SessionTokens{}, domain.ErrInvalidRefresh
 	}
 }

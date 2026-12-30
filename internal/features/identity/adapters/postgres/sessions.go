@@ -8,14 +8,15 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"example.com/go-backend/internal/features/identity/ports"
+	"example.com/go-backend/internal/features/identity/app/query"
+	"example.com/go-backend/internal/features/identity/domain"
 	identitydb "example.com/go-backend/internal/gen/db/identity"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
 )
 
 // StartSession creates a session for the user with its first token pair.
-func (r *Repository) StartSession(ctx context.Context, userID, sessionID ids.ID, t ports.Tokens, now time.Time) error {
+func (r *Repository) StartSession(ctx context.Context, userID, sessionID ids.ID, t domain.Tokens, now time.Time) error {
 	return r.inTx(ctx, func(tx pgx.Tx) error {
 		q := identitydb.New(tx)
 		if err := q.CreateSession(ctx, identitydb.CreateSessionParams{ID: sessionID, UserID: userID, CreatedAt: now}); err != nil {
@@ -25,7 +26,7 @@ func (r *Repository) StartSession(ctx context.Context, userID, sessionID ids.ID,
 	})
 }
 
-func insertTokens(ctx context.Context, q *identitydb.Queries, sessionID ids.ID, t ports.Tokens, now time.Time) error {
+func insertTokens(ctx context.Context, q *identitydb.Queries, sessionID ids.ID, t domain.Tokens, now time.Time) error {
 	if err := q.CreateAccessToken(ctx, identitydb.CreateAccessTokenParams{
 		TokenHash: t.AccessHash, SessionID: sessionID, ExpiresAt: t.AccessExpires, CreatedAt: now,
 	}); err != nil {
@@ -41,8 +42,8 @@ func insertTokens(ctx context.Context, q *identitydb.Queries, sessionID ids.ID, 
 
 // RotateRefresh exchanges a refresh token for a new pair atomically, revoking
 // the entire session on reuse detection.
-func (r *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, next ports.Tokens, now, oldestSession time.Time) (ports.RotateResult, error) {
-	var res ports.RotateResult
+func (r *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, next domain.Tokens, now, oldestSession time.Time) (domain.RotateResult, error) {
+	var res domain.RotateResult
 	err := r.inTx(ctx, func(tx pgx.Tx) error {
 		q := identitydb.New(tx)
 		row, err := q.UseRefreshToken(ctx, identitydb.UseRefreshTokenParams{Now: &now, TokenHash: presentedHash, OldestSession: oldestSession})
@@ -51,7 +52,7 @@ func (r *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, ne
 			if err := insertTokens(ctx, q, row.SessionID, next, now); err != nil {
 				return err
 			}
-			res = ports.RotateResult{Outcome: ports.Rotated, UserID: row.UserID, SessionID: row.SessionID}
+			res = domain.RotateResult{Outcome: domain.Rotated, UserID: row.UserID, SessionID: row.SessionID}
 			return nil
 		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("use refresh token: %w", err)
@@ -59,7 +60,7 @@ func (r *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, ne
 
 		state, err := q.GetRefreshTokenState(ctx, presentedHash)
 		if errors.Is(err, pgx.ErrNoRows) {
-			res = ports.RotateResult{Outcome: ports.Invalid}
+			res = domain.RotateResult{Outcome: domain.Invalid}
 			return nil
 		}
 		if err != nil {
@@ -69,14 +70,14 @@ func (r *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, ne
 			if err := q.RevokeSession(ctx, &now, state.SessionID); err != nil {
 				return fmt.Errorf("revoke session after reuse: %w", err)
 			}
-			res = ports.RotateResult{Outcome: ports.Reused, SessionID: state.SessionID}
+			res = domain.RotateResult{Outcome: domain.Reused, SessionID: state.SessionID}
 			return nil
 		}
-		res = ports.RotateResult{Outcome: ports.Invalid}
+		res = domain.RotateResult{Outcome: domain.Invalid}
 		return nil
 	})
 	if err != nil {
-		return ports.RotateResult{}, err
+		return domain.RotateResult{}, err
 	}
 	return res, nil
 }
@@ -115,16 +116,16 @@ func (r *Repository) RevokeAllSessions(ctx context.Context, userID ids.ID, now t
 }
 
 // ListSessions returns the user's sessions that can still be refreshed.
-func (r *Repository) ListSessions(ctx context.Context, userID ids.ID, now, oldestSession time.Time, limit int) ([]ports.SessionInfo, error) {
+func (r *Repository) ListSessions(ctx context.Context, userID ids.ID, now, oldestSession time.Time, limit int) ([]query.SessionInfo, error) {
 	rows, err := r.queries(ctx).ListUserSessions(ctx, identitydb.ListUserSessionsParams{
 		UserID: userID, OldestSession: oldestSession, Now: now, RowLimit: int32(limit), //nolint:gosec // callers pass a small constant
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list sessions: %w", err)
 	}
-	out := make([]ports.SessionInfo, len(rows))
+	out := make([]query.SessionInfo, len(rows))
 	for i, row := range rows {
-		out[i] = ports.SessionInfo{ID: row.ID, CreatedAt: row.CreatedAt}
+		out[i] = query.SessionInfo{ID: row.ID, CreatedAt: row.CreatedAt}
 	}
 	return out, nil
 }

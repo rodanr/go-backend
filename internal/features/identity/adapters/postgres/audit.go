@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 
-	"example.com/go-backend/internal/features/identity/ports"
+	"example.com/go-backend/internal/features/identity/domain"
 	identitydb "example.com/go-backend/internal/gen/db/identity"
 	"example.com/go-backend/internal/platform/ids"
 )
 
 // RecordAudit appends an idempotent audit entry.
-func (r *Repository) RecordAudit(ctx context.Context, e ports.AuditEntry) error {
+func (r *Repository) RecordAudit(ctx context.Context, e domain.AuditEntry) error {
 	details := e.Details
 	if len(details) == 0 {
 		details = []byte("{}")
@@ -31,9 +31,9 @@ const (
 )
 
 // Cleanup deletes expired tokens, invites, revoked sessions and old audit rows in batches.
-func (r *Repository) Cleanup(ctx context.Context, c ports.CleanupCutoffs) (ports.CleanupResult, error) {
+func (r *Repository) Cleanup(ctx context.Context, c domain.CleanupCutoffs) (domain.CleanupResult, error) {
 	q := r.queries(ctx)
-	var res ports.CleanupResult
+	var res domain.CleanupResult
 	steps := []struct {
 		name string
 		into *int64

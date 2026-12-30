@@ -1,17 +1,31 @@
-// Package command holds the write use cases of the notes feature. Each handler
-// orchestrates domain rules, narrow outbound ports, tx.Manager, and
-// events.Publisher without knowing anything about HTTP, SQL, or Postgres.
+// Package command holds the write use cases of the notes feature. Each file
+// colocates its command struct, handler contract, narrow consumer-side
+// persistence interface, and handler implementation.
 package command
 
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"example.com/go-backend/internal/features/notes/domain"
 	notesevents "example.com/go-backend/internal/features/notes/events"
-	"example.com/go-backend/internal/features/notes/ports"
 	"example.com/go-backend/internal/platform/events"
+	"example.com/go-backend/internal/platform/ids"
 )
+
+// NoteView is the write-command result DTO returned by CreateNote and UpdateNote.
+type NoteView struct {
+	ID         ids.ID
+	OwnerID    ids.ID
+	Title      string
+	Body       string
+	Archived   bool
+	ArchivedAt *time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	Version    int
+}
 
 func publishDomainEvents(ctx context.Context, pub events.Publisher, evs []domain.Event) error {
 	if len(evs) == 0 {
@@ -46,8 +60,8 @@ func toEnvelope(e domain.Event) (events.Envelope, error) {
 	}
 }
 
-func viewOf(n *domain.Note) ports.NoteView {
-	return ports.NoteView{
+func viewOf(n *domain.Note) NoteView {
+	return NoteView{
 		ID:         n.ID(),
 		OwnerID:    n.OwnerID(),
 		Title:      n.Title(),

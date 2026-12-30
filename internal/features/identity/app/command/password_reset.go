@@ -6,10 +6,11 @@ import (
 	"time"
 
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/cqrs"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/events"
+	"example.com/go-backend/internal/platform/ids"
 	"example.com/go-backend/internal/platform/jobs"
 	"example.com/go-backend/internal/platform/mail"
 	"example.com/go-backend/internal/platform/ratelimit"
@@ -22,11 +23,21 @@ const (
 	resetRequestWindow    = time.Hour
 )
 
+// ChangePassword replaces the caller's password and revokes all sessions.
+type ChangePassword struct {
+	UserID          ids.ID
+	CurrentPassword string
+	NewPassword     string
+}
+
+// ChangePasswordHandlerContract is the decorated handler contract for ChangePassword.
+type ChangePasswordHandlerContract = cqrs.CommandHandler[ChangePassword]
+
 // ChangePasswordHandler replaces the caller's password and revokes all sessions.
 type ChangePasswordHandler struct {
-	users    ports.UserRepository
-	sessions ports.SessionStore
-	hasher   ports.PasswordHasher
+	users    UserRepository
+	sessions SessionStore
+	hasher   PasswordHasher
 	txMgr    tx.Manager
 	events   events.Publisher
 	clock    clock.Clock
@@ -34,14 +45,14 @@ type ChangePasswordHandler struct {
 
 // NewChangePasswordHandler returns a ChangePasswordHandler.
 func NewChangePasswordHandler(
-	users ports.UserRepository, sessions ports.SessionStore, hasher ports.PasswordHasher,
+	users UserRepository, sessions SessionStore, hasher PasswordHasher,
 	txMgr tx.Manager, pub events.Publisher, clk clock.Clock,
 ) *ChangePasswordHandler {
 	return &ChangePasswordHandler{users: users, sessions: sessions, hasher: hasher, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements cqrs.CommandHandler[ports.ChangePasswordCommand].
-func (h *ChangePasswordHandler) Handle(ctx context.Context, cmd ports.ChangePasswordCommand) error {
+// Handle implements ChangePasswordHandlerContract.
+func (h *ChangePasswordHandler) Handle(ctx context.Context, cmd ChangePassword) error {
 	user, err := h.users.FindByID(ctx, cmd.UserID)
 	if err != nil {
 		return err
@@ -88,6 +99,14 @@ func (h *ChangePasswordHandler) Handle(ctx context.Context, cmd ports.ChangePass
 	})
 }
 
+// RequestPasswordReset queues a password reset job.
+type RequestPasswordReset struct {
+	Email string
+}
+
+// RequestPasswordResetHandlerContract is the decorated handler contract for RequestPasswordReset.
+type RequestPasswordResetHandlerContract = cqrs.CommandHandler[RequestPasswordReset]
+
 // RequestPasswordResetHandler accepts a password reset request and enqueues a worker job.
 type RequestPasswordResetHandler struct {
 	limits ratelimit.Limiter
@@ -99,8 +118,8 @@ func NewRequestPasswordResetHandler(limits ratelimit.Limiter, enqueuer jobs.Enqu
 	return &RequestPasswordResetHandler{limits: limits, jobs: enqueuer}
 }
 
-// Handle implements cqrs.CommandHandler[ports.RequestPasswordResetCommand].
-func (h *RequestPasswordResetHandler) Handle(ctx context.Context, cmd ports.RequestPasswordResetCommand) error {
+// Handle implements RequestPasswordResetHandlerContract.
+func (h *RequestPasswordResetHandler) Handle(ctx context.Context, cmd RequestPasswordReset) error {
 	email, err := domain.ParseEmail(cmd.Email)
 	if err != nil {
 		return nil //nolint:nilerr // anti-enumeration: malformed looks identical to unknown
@@ -112,29 +131,37 @@ func (h *RequestPasswordResetHandler) Handle(ctx context.Context, cmd ports.Requ
 	if !allowed {
 		return nil
 	}
-	return h.jobs.Enqueue(ctx, ports.PasswordResetJobArgs{Email: email.String()}, &jobs.InsertOpts{Queue: jobs.QueueCritical})
+	return h.jobs.Enqueue(ctx, PasswordResetJobArgs{Email: email.String()}, &jobs.InsertOpts{Queue: jobs.QueueCritical})
 }
+
+// HandlePasswordReset executes the queued password reset job.
+type HandlePasswordReset struct {
+	Email string
+}
+
+// HandlePasswordResetHandlerContract is the decorated handler contract for HandlePasswordReset.
+type HandlePasswordResetHandlerContract = cqrs.CommandHandler[HandlePasswordReset]
 
 // HandlePasswordResetHandler executes the queued password reset job.
 type HandlePasswordResetHandler struct {
-	users  ports.UserRepository
-	tokens ports.EmailTokenStore
+	users  UserRepository
+	tokens EmailTokenStore
 	txMgr  tx.Manager
 	mail   mail.Enqueuer
 	clock  clock.Clock
-	cfg    ports.Config
+	cfg    Config
 }
 
 // NewHandlePasswordResetHandler returns a HandlePasswordResetHandler.
 func NewHandlePasswordResetHandler(
-	users ports.UserRepository, tokens ports.EmailTokenStore, txMgr tx.Manager,
-	mailer mail.Enqueuer, clk clock.Clock, cfg ports.Config,
+	users UserRepository, tokens EmailTokenStore, txMgr tx.Manager,
+	mailer mail.Enqueuer, clk clock.Clock, cfg Config,
 ) *HandlePasswordResetHandler {
 	return &HandlePasswordResetHandler{users: users, tokens: tokens, txMgr: txMgr, mail: mailer, clock: clk, cfg: cfg}
 }
 
-// Handle implements cqrs.CommandHandler[ports.HandlePasswordResetCommand].
-func (h *HandlePasswordResetHandler) Handle(ctx context.Context, cmd ports.HandlePasswordResetCommand) error {
+// Handle implements HandlePasswordResetHandlerContract.
+func (h *HandlePasswordResetHandler) Handle(ctx context.Context, cmd HandlePasswordReset) error {
 	email, err := domain.ParseEmail(cmd.Email)
 	if err != nil {
 		return jobs.Cancel(err)
@@ -165,19 +192,28 @@ func (h *HandlePasswordResetHandler) Handle(ctx context.Context, cmd ports.Handl
 		if u.Deleted() {
 			return nil
 		}
-		if err := h.tokens.CreateEmailToken(txCtx, u.ID(), ports.PurposeResetPassword, hash, now.Add(h.cfg.ResetTTL), now); err != nil {
+		if err := h.tokens.CreateEmailToken(txCtx, u.ID(), domain.PurposeResetPassword, hash, now.Add(h.cfg.ResetTTL), now); err != nil {
 			return err
 		}
 		return h.mail.SendTx(txCtx, passwordResetMail(h.cfg.PublicURL, email, plain))
 	})
 }
 
+// ConfirmPasswordReset applies a password reset token.
+type ConfirmPasswordReset struct {
+	Token       string
+	NewPassword string
+}
+
+// ConfirmPasswordResetHandlerContract is the decorated handler contract for ConfirmPasswordReset.
+type ConfirmPasswordResetHandlerContract = cqrs.CommandHandler[ConfirmPasswordReset]
+
 // ConfirmPasswordResetHandler applies a password reset token and revokes all sessions.
 type ConfirmPasswordResetHandler struct {
-	users    ports.UserRepository
-	tokens   ports.EmailTokenStore
-	sessions ports.SessionStore
-	hasher   ports.PasswordHasher
+	users    UserRepository
+	tokens   EmailTokenStore
+	sessions SessionStore
+	hasher   PasswordHasher
 	txMgr    tx.Manager
 	events   events.Publisher
 	clock    clock.Clock
@@ -185,8 +221,8 @@ type ConfirmPasswordResetHandler struct {
 
 // NewConfirmPasswordResetHandler returns a ConfirmPasswordResetHandler.
 func NewConfirmPasswordResetHandler(
-	users ports.UserRepository, tokens ports.EmailTokenStore, sessions ports.SessionStore,
-	hasher ports.PasswordHasher, txMgr tx.Manager, pub events.Publisher, clk clock.Clock,
+	users UserRepository, tokens EmailTokenStore, sessions SessionStore,
+	hasher PasswordHasher, txMgr tx.Manager, pub events.Publisher, clk clock.Clock,
 ) *ConfirmPasswordResetHandler {
 	return &ConfirmPasswordResetHandler{
 		users: users, tokens: tokens, sessions: sessions,
@@ -194,8 +230,8 @@ func NewConfirmPasswordResetHandler(
 	}
 }
 
-// Handle implements cqrs.CommandHandler[ports.ConfirmPasswordResetCommand].
-func (h *ConfirmPasswordResetHandler) Handle(ctx context.Context, cmd ports.ConfirmPasswordResetCommand) error {
+// Handle implements ConfirmPasswordResetHandlerContract.
+func (h *ConfirmPasswordResetHandler) Handle(ctx context.Context, cmd ConfirmPasswordReset) error {
 	if !token.WellFormed(cmd.Token, domain.TokenPrefixEmail) {
 		return domain.ErrInvalidToken
 	}
@@ -209,7 +245,7 @@ func (h *ConfirmPasswordResetHandler) Handle(ctx context.Context, cmd ports.Conf
 
 	now := h.clock.Now()
 	resetHash := token.Hash(cmd.Token)
-	userID, err := h.tokens.PeekEmailToken(ctx, resetHash, ports.PurposeResetPassword, now)
+	userID, err := h.tokens.PeekEmailToken(ctx, resetHash, domain.PurposeResetPassword, now)
 	if err != nil {
 		return err
 	}
@@ -232,7 +268,7 @@ func (h *ConfirmPasswordResetHandler) Handle(ctx context.Context, cmd ports.Conf
 		if err := publishDomainEvents(txCtx, h.events, u.PullEvents()); err != nil {
 			return err
 		}
-		used, err := h.tokens.ConsumeEmailToken(txCtx, resetHash, ports.PurposeResetPassword, now)
+		used, err := h.tokens.ConsumeEmailToken(txCtx, resetHash, domain.PurposeResetPassword, now)
 		if err != nil {
 			return err
 		}

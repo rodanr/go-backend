@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"example.com/go-backend/internal/features/notes/adapters/postgres"
+	"example.com/go-backend/internal/features/notes/app/query"
 	"example.com/go-backend/internal/features/notes/domain"
-	"example.com/go-backend/internal/features/notes/ports"
 	pg "example.com/go-backend/internal/infra/postgres"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
@@ -63,11 +63,11 @@ func TestCreateGetUpdateAndListRoundTrip(t *testing.T) {
 		t.Fatalf("WithinTx archive: %v", err)
 	}
 
-	active, err := repo.List(ctx, ports.ListParams{OwnerID: owner, Limit: 10})
+	active, err := repo.List(ctx, query.ListParams{OwnerID: owner, Limit: 10})
 	if err != nil || len(active) != 0 {
 		t.Fatalf("active list = (%+v, %v), want empty", active, err)
 	}
-	all, err := repo.List(ctx, ports.ListParams{OwnerID: owner, IncludeArchived: true, Limit: 10})
+	all, err := repo.List(ctx, query.ListParams{OwnerID: owner, IncludeArchived: true, Limit: 10})
 	if err != nil || len(all) != 1 || !all[0].Archived {
 		t.Fatalf("all list = (%+v, %v), want 1 archived", all, err)
 	}

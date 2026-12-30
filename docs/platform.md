@@ -11,7 +11,7 @@
 | Security | `password`, `token`, `ratelimit` | argon2id hashing, opaque tokens, rate-limiter contract |
 | Runtime & Errors | `config`, `lifecycle`, `health`, `clock`, `errs` | Environment config, ordered shutdown, `/livez` and `/readyz`, injectable clock, error kinds and stable codes |
 
-Features reach infrastructure and third parties through small interfaces in `internal/features/<m>/ports/` or `internal/platform/`, with concrete adapters in `internal/infra/<tech>/` wired in `internal/bootstrap/`.
+Features reach infrastructure and third parties through small consumer-side interfaces in `internal/features/<m>/app/` or `internal/platform/`, with concrete adapters in `internal/infra/<tech>/` wired in `internal/bootstrap/`.
 
 ## Behaviour worth knowing
 

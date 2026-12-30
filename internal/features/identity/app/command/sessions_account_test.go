@@ -5,13 +5,13 @@ import (
 	"testing"
 	"time"
 
+	"example.com/go-backend/internal/features/identity/app/command"
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
 )
 
-func principalOf(t *testing.T, e *env, sess ports.SessionTokens) ids.ID {
+func principalOf(t *testing.T, e *env, sess command.SessionTokens) ids.ID {
 	t.Helper()
 	p, err := e.svc.Authenticate(context.Background(), sess.AccessToken)
 	if err != nil {
@@ -113,7 +113,7 @@ func TestDeletingAnAccountErasesItsPersonalDataAndEndsEverything(t *testing.T) {
 	other := mustLogin(t, e, "yan@example.com")
 	user, _ := e.svc.Authenticate(ctx, sess.AccessToken)
 
-	if err := e.svc.DeleteAccount(ctx, user.UserID, ports.DeleteAccountCommand{Password: goodPassword}); err != nil {
+	if err := e.svc.DeleteAccount(ctx, user.UserID, command.DeleteAccount{Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -147,11 +147,11 @@ func TestDeletingAnAccountNeedsThePasswordAndGuessesCountTowardTheLockout(t *tes
 	user, _ := e.svc.Authenticate(ctx, sess.AccessToken)
 
 	for range 5 {
-		if err := e.svc.DeleteAccount(ctx, user.UserID, ports.DeleteAccountCommand{Password: "not the password at all"}); code(err) != domain.CodeWrongPassword {
+		if err := e.svc.DeleteAccount(ctx, user.UserID, command.DeleteAccount{Password: "not the password at all"}); code(err) != domain.CodeWrongPassword {
 			t.Fatalf("wrong password: %v", code(err))
 		}
 	}
-	if err := e.svc.DeleteAccount(ctx, user.UserID, ports.DeleteAccountCommand{Password: goodPassword}); code(err) != domain.CodeWrongPassword {
+	if err := e.svc.DeleteAccount(ctx, user.UserID, command.DeleteAccount{Password: goodPassword}); code(err) != domain.CodeWrongPassword {
 		t.Fatalf("a locked account must refuse even the right password: %v", code(err))
 	}
 	if !e.authenticated(sess) {
@@ -163,14 +163,14 @@ func TestDeletingAnAccountInvalidatesItsPendingEmailLinks(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, true)
 	ctx := context.Background()
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "abe@example.com", Password: goodPassword}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "abe@example.com", Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 	link := e.mail.lastToken(t, "abe@example.com")
 	email, _ := domain.ParseEmail("abe@example.com")
 	u, _ := e.repo.FindByEmail(ctx, email)
 
-	if err := e.svc.DeleteAccount(ctx, u.ID(), ports.DeleteAccountCommand{Password: goodPassword}); err != nil {
+	if err := e.svc.DeleteAccount(ctx, u.ID(), command.DeleteAccount{Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 

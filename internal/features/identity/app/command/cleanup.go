@@ -5,8 +5,9 @@ import (
 	"log/slog"
 	"time"
 
-	"example.com/go-backend/internal/features/identity/ports"
+	"example.com/go-backend/internal/features/identity/domain"
 	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/cqrs"
 )
 
 const (
@@ -14,22 +15,28 @@ const (
 	sessionRetention = 30 * 24 * time.Hour
 )
 
+// Cleanup purges expired tokens, invites, revoked sessions and old audit rows.
+type Cleanup struct{}
+
+// CleanupHandlerContract is the decorated handler contract for Cleanup.
+type CleanupHandlerContract = cqrs.CommandHandler[Cleanup]
+
 // CleanupHandler deletes expired tokens, invites, revoked sessions and old audit entries.
 type CleanupHandler struct {
-	cleaner ports.Cleaner
+	cleaner Cleaner
 	clock   clock.Clock
 	log     *slog.Logger
 }
 
 // NewCleanupHandler returns a CleanupHandler.
-func NewCleanupHandler(cleaner ports.Cleaner, clk clock.Clock, log *slog.Logger) *CleanupHandler {
+func NewCleanupHandler(cleaner Cleaner, clk clock.Clock, log *slog.Logger) *CleanupHandler {
 	return &CleanupHandler{cleaner: cleaner, clock: clk, log: log}
 }
 
-// Handle implements cqrs.CommandHandler[ports.CleanupCommand].
-func (h *CleanupHandler) Handle(ctx context.Context, _ ports.CleanupCommand) error {
+// Handle implements CleanupHandlerContract.
+func (h *CleanupHandler) Handle(ctx context.Context, _ Cleanup) error {
 	now := h.clock.Now()
-	res, err := h.cleaner.Cleanup(ctx, ports.CleanupCutoffs{
+	res, err := h.cleaner.Cleanup(ctx, domain.CleanupCutoffs{
 		Tokens:  now.Add(-tokenRetention),
 		Session: now.Add(-sessionRetention),
 	})

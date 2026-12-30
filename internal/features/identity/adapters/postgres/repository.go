@@ -1,7 +1,7 @@
 // Package postgres is the outbound PostgreSQL adapter of the identity feature.
-// It implements the segregated write, atomic single-use, and direct read ports
-// declared in internal/features/identity/ports using sqlc-generated queries.
-// It joins any active ctx transaction automatically and never imports app/.
+// It implements write persistence implicitly (without importing app/command)
+// and read projections returning app/query DTOs using sqlc-generated queries.
+// It joins any active ctx transaction automatically.
 package postgres
 
 import (
@@ -11,8 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"example.com/go-backend/internal/features/identity/app/query"
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 	identitydb "example.com/go-backend/internal/gen/db/identity"
 	pg "example.com/go-backend/internal/infra/postgres"
 	"example.com/go-backend/internal/platform/errs"
@@ -26,22 +26,16 @@ type DB interface {
 	pg.Beginner
 }
 
-// Repository implements identity's outbound persistence ports over PostgreSQL.
+// Repository implements identity's persistence interfaces over PostgreSQL.
 type Repository struct {
 	db  pg.Querier
 	run pg.Runner
 }
 
 var (
-	_ ports.UserRepository     = (*Repository)(nil)
-	_ ports.SessionStore       = (*Repository)(nil)
-	_ ports.EmailTokenStore    = (*Repository)(nil)
-	_ ports.InviteStore        = (*Repository)(nil)
-	_ ports.AuditRecorder      = (*Repository)(nil)
-	_ ports.Cleaner            = (*Repository)(nil)
-	_ ports.AccountReader      = (*Repository)(nil)
-	_ ports.SessionReader      = (*Repository)(nil)
-	_ ports.TokenAuthenticator = (*Repository)(nil)
+	_ query.AccountReader      = (*Repository)(nil)
+	_ query.SessionReader      = (*Repository)(nil)
+	_ query.TokenAuthenticator = (*Repository)(nil)
 )
 
 // New returns a Repository backed by db.
@@ -121,14 +115,14 @@ func (r *Repository) FindByID(ctx context.Context, id ids.ID) (*domain.User, err
 	return userFromRow(row), nil
 }
 
-// GetAccount implements ports.AccountReader without ever selecting password_hash.
-func (r *Repository) GetAccount(ctx context.Context, userID ids.ID) (ports.AccountView, error) {
+// GetAccount implements query.AccountReader without ever selecting password_hash.
+func (r *Repository) GetAccount(ctx context.Context, userID ids.ID) (query.AccountView, error) {
 	row, err := r.queries(ctx).GetAccountByID(ctx, userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ports.AccountView{}, errs.ErrNotFound
+		return query.AccountView{}, errs.ErrNotFound
 	}
 	if err != nil {
-		return ports.AccountView{}, fmt.Errorf("get account %s: %w", userID, err)
+		return query.AccountView{}, fmt.Errorf("get account %s: %w", userID, err)
 	}
 	return accountFromRow(row), nil
 }

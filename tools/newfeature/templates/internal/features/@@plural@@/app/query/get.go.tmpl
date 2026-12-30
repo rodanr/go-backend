@@ -1,23 +1,52 @@
-// Package query holds the read-only use cases of the @@plural@@ feature. Queries
-// read directly through narrow outbound read ports into @@Singular@@View DTOs and never
-// import app/command or mutate state.
+// Package query holds the read-only use cases of the @@plural@@ feature. Each file
+// colocates its query struct, read DTO, narrow read-model interface, and
+// handler implementation without importing app/command or mutating state.
 package query
 
 import (
 	"context"
+	"time"
 
-	"example.com/go-backend/internal/features/@@plural@@/ports"
+	"example.com/go-backend/internal/platform/cqrs"
+	"example.com/go-backend/internal/platform/ids"
 )
+
+// @@Singular@@View is the read-model projection DTO of a @@singular@@.
+type @@Singular@@View struct {
+	ID         ids.ID
+	OwnerID    ids.ID
+	Title      string
+	Body       string
+	Archived   bool
+	ArchivedAt *time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	Version    int
+}
+
+// Get@@Singular@@ fetches a single @@singular@@ owned by OwnerID.
+type Get@@Singular@@ struct {
+	OwnerID ids.ID
+	@@Singular@@ID  ids.ID
+}
+
+// Get@@Singular@@Handler is the decorated handler contract for Get@@Singular@@.
+type Get@@Singular@@Handler = cqrs.QueryHandler[Get@@Singular@@, @@Singular@@View]
+
+// @@Singular@@Getter reads a single @@Singular@@View projection.
+type @@Singular@@Getter interface {
+	Get(ctx context.Context, id, ownerID ids.ID) (@@Singular@@View, error)
+}
 
 // GetHandler returns a single @@singular@@ owned by the caller.
 type GetHandler struct {
-	reader ports.@@Singular@@Reader
+	reader @@Singular@@Getter
 }
 
 // NewGetHandler returns a GetHandler.
-func NewGetHandler(reader ports.@@Singular@@Reader) *GetHandler { return &GetHandler{reader: reader} }
+func NewGetHandler(reader @@Singular@@Getter) *GetHandler { return &GetHandler{reader: reader} }
 
-// Handle implements cqrs.QueryHandler[ports.Get@@Singular@@Query, ports.@@Singular@@View].
-func (h *GetHandler) Handle(ctx context.Context, q ports.Get@@Singular@@Query) (ports.@@Singular@@View, error) {
+// Handle implements Get@@Singular@@Handler.
+func (h *GetHandler) Handle(ctx context.Context, q Get@@Singular@@) (@@Singular@@View, error) {
 	return h.reader.Get(ctx, q.@@Singular@@ID, q.OwnerID)
 }

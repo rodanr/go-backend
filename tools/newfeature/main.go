@@ -1,5 +1,5 @@
 // Command newfeature scaffolds a business feature with the shape of the reference
-// feature (internal/features/notes): the domain, ports, app/{command,query},
+// feature (internal/features/notes): the domain, app, app/{command,query},
 // adapters/{httpapi,postgres,worker}, and events packages, plus a README, a
 // migration, sqlc queries, OpenAPI paths and tests.
 //
@@ -132,9 +132,9 @@ func nextSteps(modulePath string, n Names) string {
 	return fmt.Sprintf(`
 Written. Next:
 
- 1. Edit the migration, the domain (internal/features/%[1]s/domain), ports
-    (internal/features/%[1]s/ports), and commands/queries (internal/features/%[1]s/app)
-    so they describe your resource.
+ 1. Edit the migration, the domain (internal/features/%[1]s/domain), and the
+    application commands/queries (internal/features/%[1]s/app) so they describe
+    your resource.
  2. make gen        # generates the API interface and typed SQL
  3. Wire the feature: add internal/bootstrap/wire_%[1]s.go (copy wire_notes.go)
     and register it in internal/bootstrap/app.go (apiHandlers).

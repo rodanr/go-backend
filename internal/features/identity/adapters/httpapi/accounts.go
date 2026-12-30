@@ -5,14 +5,15 @@ import (
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
-	"example.com/go-backend/internal/features/identity/ports"
+	"example.com/go-backend/internal/features/identity/app/command"
+	"example.com/go-backend/internal/features/identity/app/query"
 	"example.com/go-backend/internal/gen/api"
 	"example.com/go-backend/internal/platform/authctx"
 )
 
 // Signup implements POST /v1/auth/signup.
 func (h *Handler) Signup(ctx context.Context, req api.SignupRequestObject) (api.SignupResponseObject, error) {
-	if err := h.cmds.Signup.Handle(ctx, ports.SignupCommand{
+	if err := h.app.Commands.Signup.Handle(ctx, command.Signup{
 		Email:      string(req.Body.Email),
 		Password:   deref(req.Body.Password),
 		InviteCode: deref(req.Body.InviteCode),
@@ -24,7 +25,7 @@ func (h *Handler) Signup(ctx context.Context, req api.SignupRequestObject) (api.
 
 // VerifyEmail implements POST /v1/auth/verify-email.
 func (h *Handler) VerifyEmail(ctx context.Context, req api.VerifyEmailRequestObject) (api.VerifyEmailResponseObject, error) {
-	if err := h.cmds.VerifyEmail.Handle(ctx, ports.VerifyEmailCommand{
+	if err := h.app.Commands.VerifyEmail.Handle(ctx, command.VerifyEmail{
 		Token:    req.Body.Token,
 		Password: deref(req.Body.Password),
 	}); err != nil {
@@ -39,7 +40,7 @@ func (h *Handler) GetMe(ctx context.Context, _ api.GetMeRequestObject) (api.GetM
 	if err != nil {
 		return nil, err
 	}
-	acct, err := h.queries.GetMe.Handle(ctx, ports.GetMeQuery{UserID: user})
+	acct, err := h.app.Queries.GetMe.Handle(ctx, query.GetMe{UserID: user})
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +58,7 @@ func (h *Handler) DeleteAccount(ctx context.Context, req api.DeleteAccountReques
 	if err != nil {
 		return nil, err
 	}
-	if err := h.cmds.DeleteAccount.Handle(ctx, ports.DeleteAccountCommand{
+	if err := h.app.Commands.DeleteAccount.Handle(ctx, command.DeleteAccount{
 		UserID:   user,
 		Password: deref(req.Body.Password),
 	}); err != nil {

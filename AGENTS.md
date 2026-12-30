@@ -25,7 +25,7 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 ## Golden rules
 
 1. **Spec first.** Change `api/` or `*.sql`, then regenerate (`make gen`), then fix the compile errors. Never edit `internal/gen/**` (a hook blocks it).
-2. **One Hexagonal + CQRS feature shape:** every feature lives under `internal/features/<m>` with `domain/` (encapsulated aggregates, value objects, errors, domain events; pure), `ports/` (explicit inbound command/query contracts & DTOs + segregated outbound interfaces; zero implementations), `app/command/` (write use cases), `app/query/` (read use cases projecting directly to DTOs), `adapters/postgres/` (outbound DB adapter; never imports `app/`), `adapters/httpapi/` (inbound HTTP adapter; imports only `ports/`), `adapters/worker/` (optional inbound async adapter), and `events/` (public event contract). Dependencies point inward; `internal/archtest` fails the build on a wrong import and says how to fix it (ADR 0022).
+2. **One Hexagonal + CQRS feature shape:** every feature lives under `internal/features/<m>` with `domain/` (encapsulated aggregates, value objects, errors, domain events; pure), `app/` (`app.go` facade: `Application{Commands, Queries}`), `app/command/` (write use cases colocating command structs, handler contracts, and consumer-side write interfaces), `app/query/` (read use cases colocating query structs, view DTOs, and read interfaces), `adapters/postgres/` (outbound DB adapter; never imports `app/` or `app/command/`), `adapters/httpapi/` (inbound HTTP adapter; calls `app.Application`), `adapters/worker/` (optional inbound async adapter; calls `app.Commands`), and `events/` (public event contract). Dependencies point inward; `internal/archtest` fails the build on a wrong import and says how to fix it (ADR 0025).
 3. **Transactions & outbox go through `platform/tx.Manager.WithinTx`** so locking, saving, event publishing (`events.Publisher`), and transactional mail (`mail.Enqueuer.SendTx`) commit or roll back together; outbox and transactional mail fail closed outside `WithinTx` (ADR 0023).
 4. **Side effects (email, third-party calls) are jobs or events, never inline** and never inside a transaction closure. Job args are ids only (exceptions: event envelopes, queued email; ADR 0009). Event subscribers and job workers must be idempotent.
 5. **Business rules live in encapsulated entity methods**, not in `adapters/httpapi`, SQL or use cases. Use cases orchestrate; they do not decide.
@@ -38,9 +38,9 @@ Per-layer rules load automatically from `.claude/rules/` when you touch matching
 
 ## Go rules
 
-- Packages: short, lowercase, no `util`/`common`/`helpers`/`models`; no stutter (`domain.Note`, not `domain.NoteModel`). Use explicit CQRS names in `ports/` (`<Verb>Command`, `<Verb>Query`, `<Name>DTO`; ADR 0022).
+- Packages: short, lowercase, no `util`/`common`/`helpers`/`models`; no stutter (`domain.Note`, not `domain.NoteModel`; `command.Create`, not `command.CreateCommand`; `query.Get`, `query.NoteView`; ADR 0025).
 - `internal/platform` stays small, feature-free, and **100% technology-agnostic** (zero `pgx`, `river`, `smtp`, or `otel/sdk` imports); swappable infrastructure adapters live in `internal/infra/` (ADR 0023).
-- Interfaces live in `ports/` (for features) or `internal/platform/` (for shared infra capabilities), are small and segregated. Accept interfaces, return concrete types.
+- Interfaces live next to their consumer in `app/command/` or `app/query/` (for features) or `internal/platform/` (for shared infra capabilities), and are small and segregated. Accept interfaces, return concrete types.
 - `ctx` is the first parameter and is never stored in a struct.
 - Time comes from `clock.Clock`; IDs from `ids.New()`; logging is `log/slog` with `*Context` methods and snake_case keys. Never log secrets.
 - No globals, no `init()`, no goroutines outside `internal/platform`, no DI framework.

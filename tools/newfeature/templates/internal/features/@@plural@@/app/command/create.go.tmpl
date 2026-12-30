@@ -4,31 +4,46 @@ import (
 	"context"
 
 	"example.com/go-backend/internal/features/@@plural@@/domain"
-	"example.com/go-backend/internal/features/@@plural@@/ports"
 	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/cqrs"
 	"example.com/go-backend/internal/platform/events"
 	"example.com/go-backend/internal/platform/ids"
 	"example.com/go-backend/internal/platform/tx"
 )
 
+// Create@@Singular@@ creates a new @@singular@@ owned by OwnerID.
+type Create@@Singular@@ struct {
+	OwnerID ids.ID
+	Title   string
+	Body    string
+}
+
+// Create@@Singular@@Handler is the decorated handler contract for Create@@Singular@@.
+type Create@@Singular@@Handler = cqrs.CommandResultHandler[Create@@Singular@@, @@Singular@@View]
+
+// @@Singular@@Creator persists a newly created @@singular@@ aggregate.
+type @@Singular@@Creator interface {
+	Create(ctx context.Context, n *domain.@@Singular@@) error
+}
+
 // CreateHandler creates a new @@singular@@ and publishes @@Singular@@Created in one transaction.
 type CreateHandler struct {
-	writer ports.@@Singular@@Writer
+	writer @@Singular@@Creator
 	txMgr  tx.Manager
 	events events.Publisher
 	clock  clock.Clock
 }
 
 // NewCreateHandler returns a CreateHandler.
-func NewCreateHandler(writer ports.@@Singular@@Writer, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *CreateHandler {
+func NewCreateHandler(writer @@Singular@@Creator, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *CreateHandler {
 	return &CreateHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements cqrs.CommandResultHandler[ports.Create@@Singular@@Command, ports.@@Singular@@View].
-func (h *CreateHandler) Handle(ctx context.Context, cmd ports.Create@@Singular@@Command) (ports.@@Singular@@View, error) {
+// Handle implements Create@@Singular@@Handler.
+func (h *CreateHandler) Handle(ctx context.Context, cmd Create@@Singular@@) (@@Singular@@View, error) {
 	now := h.clock.Now()
 	id := ids.New()
-	var view ports.@@Singular@@View
+	var view @@Singular@@View
 	err := h.txMgr.WithinTx(ctx, func(txCtx context.Context) error {
 		n, err := domain.New@@Singular@@(id, cmd.OwnerID, cmd.Title, cmd.Body, now)
 		if err != nil {
@@ -44,7 +59,7 @@ func (h *CreateHandler) Handle(ctx context.Context, cmd ports.Create@@Singular@@
 		return nil
 	})
 	if err != nil {
-		return ports.@@Singular@@View{}, err
+		return @@Singular@@View{}, err
 	}
 	return view, nil
 }

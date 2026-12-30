@@ -4,7 +4,8 @@ import (
 	"context"
 	"time"
 
-	"example.com/go-backend/internal/features/identity/ports"
+	"example.com/go-backend/internal/features/identity/app"
+	"example.com/go-backend/internal/features/identity/app/command"
 	"example.com/go-backend/internal/platform/jobs"
 )
 
@@ -16,20 +17,20 @@ type CleanupArgs struct{}
 // Kind implements jobs.Args.
 func (CleanupArgs) Kind() string { return "identity.cleanup" }
 
-type cleanupWorker struct{ cmds ports.Commands }
+type cleanupWorker struct{ cmds app.Commands }
 
 func (w cleanupWorker) Work(ctx context.Context, _ CleanupArgs) error {
-	return w.cmds.Cleanup.Handle(ctx, ports.CleanupCommand{})
+	return w.cmds.Cleanup.Handle(ctx, command.Cleanup{})
 }
 
-type passwordResetWorker struct{ cmds ports.Commands }
+type passwordResetWorker struct{ cmds app.Commands }
 
-func (w passwordResetWorker) Work(ctx context.Context, a ports.PasswordResetJobArgs) error {
-	return w.cmds.HandlePasswordReset.Handle(ctx, ports.HandlePasswordResetCommand(a))
+func (w passwordResetWorker) Work(ctx context.Context, a command.PasswordResetJobArgs) error {
+	return w.cmds.HandlePasswordReset.Handle(ctx, command.HandlePasswordReset(a))
 }
 
-func registerJobs(reg *jobs.Registry, cmds ports.Commands) {
+func registerJobs(reg *jobs.Registry, cmds app.Commands) {
 	jobs.Register[CleanupArgs](reg, cleanupWorker{cmds: cmds})
-	jobs.Register[ports.PasswordResetJobArgs](reg, passwordResetWorker{cmds: cmds})
+	jobs.Register[command.PasswordResetJobArgs](reg, passwordResetWorker{cmds: cmds})
 	jobs.RegisterPeriodic(reg, cleanupInterval, func() CleanupArgs { return CleanupArgs{} })
 }

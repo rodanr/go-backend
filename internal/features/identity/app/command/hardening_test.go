@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"example.com/go-backend/internal/features/identity/app/command"
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 	"example.com/go-backend/internal/testutil"
 )
 
@@ -20,7 +20,7 @@ func TestEventsCarryNoPersonalData(t *testing.T) {
 	ctx := context.Background()
 	e.register(t, "private.person@example.com")
 	invite, _, _ := e.svc.CreateInvite(ctx, "second.person@example.com")
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "second.person@example.com", Password: goodPassword, InviteCode: invite}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "second.person@example.com", Password: goodPassword, InviteCode: invite}); err != nil {
 		t.Fatal(err)
 	}
 	mustLogin(t, e, "private.person@example.com")
@@ -71,7 +71,7 @@ func TestRepeatedSignupsForOneAddressAreThrottled(t *testing.T) {
 	ctx := context.Background()
 
 	for i := range 6 {
-		err := e.svc.Signup(ctx, ports.SignupCommand{Email: "target@example.com", Password: fmt.Sprintf("attacker password %d", i)})
+		err := e.svc.Signup(ctx, command.Signup{Email: "target@example.com", Password: fmt.Sprintf("attacker password %d", i)})
 		if err != nil {
 			t.Fatalf("attempt %d: a throttled signup must look like any other: %v", i, err)
 		}
@@ -87,11 +87,11 @@ func TestInvalidInputDoesNotUseUpTheSignupBudget(t *testing.T) {
 	ctx := context.Background()
 
 	for range 5 {
-		if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "typo@example.com", Password: "short"}); code(err) != domain.CodeWeakPassword {
+		if err := e.svc.Signup(ctx, command.Signup{Email: "typo@example.com", Password: "short"}); code(err) != domain.CodeWeakPassword {
 			t.Fatalf("weak password: %v", code(err))
 		}
 	}
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "typo@example.com", Password: goodPassword}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "typo@example.com", Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 	if len(e.mail.all()) != 1 {
@@ -105,7 +105,7 @@ func TestRepeatSignupClearsTheLockoutOfAPendingAccount(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, true)
 	ctx := context.Background()
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "pat@example.com", Password: goodPassword}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "pat@example.com", Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 	for range 5 {
@@ -116,7 +116,7 @@ func TestRepeatSignupClearsTheLockoutOfAPendingAccount(t *testing.T) {
 		t.Fatal("precondition: five failures must lock the account")
 	}
 
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "pat@example.com", Password: "a fresh password chosen later"}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "pat@example.com", Password: "a fresh password chosen later"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -132,7 +132,7 @@ func TestVerifyEmailPasswordGuessesCountTowardsTheLockout(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, true)
 	ctx := context.Background()
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "quinn@example.com", Password: goodPassword}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "quinn@example.com", Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 	link := e.mail.lastToken(t, "quinn@example.com")
@@ -158,23 +158,23 @@ func TestAnInviteCompletesAnAccountLeftUnverifiedByOpenSignup(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, true)
 	ctx := context.Background()
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "rae@example.com", Password: "the original password"}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "rae@example.com", Password: "the original password"}); err != nil {
 		t.Fatal(err)
 	}
-	inviteOnly := e.serviceWith(func(c *ports.Config) { c.OpenSignup = false })
+	inviteOnly := e.serviceWith(func(c *command.Config) { c.OpenSignup = false })
 	code, _, err := inviteOnly.CreateInvite(ctx, "rae@example.com")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if err := inviteOnly.Signup(ctx, ports.SignupCommand{Email: "rae@example.com", Password: goodPassword, InviteCode: code}); err != nil {
+	if err := inviteOnly.Signup(ctx, command.Signup{Email: "rae@example.com", Password: goodPassword, InviteCode: code}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := inviteOnly.Login(ctx, ports.LoginCommand{Email: "rae@example.com", Password: goodPassword}); err != nil {
+	if _, err := inviteOnly.Login(ctx, command.Login{Email: "rae@example.com", Password: goodPassword}); err != nil {
 		t.Fatalf("the invitation proves the address: the account must be usable with the new password: %v", err)
 	}
-	if _, err := inviteOnly.Login(ctx, ports.LoginCommand{Email: "rae@example.com", Password: "the original password"}); err == nil {
+	if _, err := inviteOnly.Login(ctx, command.Login{Email: "rae@example.com", Password: "the original password"}); err == nil {
 		t.Fatal("the pending password must be replaced")
 	}
 }
@@ -186,7 +186,7 @@ func TestAnInviteDoesNotTakeOverAVerifiedAccount(t *testing.T) {
 	e.register(t, "sol@example.com")
 	invite, _, _ := e.svc.CreateInvite(ctx, "sol@example.com")
 
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "sol@example.com", Password: "an attacker chosen password", InviteCode: invite}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "sol@example.com", Password: "an attacker chosen password", InviteCode: invite}); err != nil {
 		t.Fatalf("must look like success: %v", err)
 	}
 	if _, err := e.login(t, "sol@example.com", "an attacker chosen password"); err == nil {

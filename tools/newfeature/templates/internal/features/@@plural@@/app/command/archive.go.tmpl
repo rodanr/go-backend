@@ -3,27 +3,37 @@ package command
 import (
 	"context"
 
-	"example.com/go-backend/internal/features/@@plural@@/ports"
 	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/cqrs"
 	"example.com/go-backend/internal/platform/events"
+	"example.com/go-backend/internal/platform/ids"
 	"example.com/go-backend/internal/platform/tx"
 )
 
+// Archive@@Singular@@ archives a @@singular@@.
+type Archive@@Singular@@ struct {
+	ActorID ids.ID
+	@@Singular@@ID  ids.ID
+}
+
+// Archive@@Singular@@Handler is the decorated handler contract for Archive@@Singular@@.
+type Archive@@Singular@@Handler = cqrs.CommandHandler[Archive@@Singular@@]
+
 // ArchiveHandler archives a @@singular@@ and publishes @@Singular@@Archived in one transaction.
 type ArchiveHandler struct {
-	writer ports.@@Singular@@Writer
+	writer @@Singular@@Updater
 	txMgr  tx.Manager
 	events events.Publisher
 	clock  clock.Clock
 }
 
 // NewArchiveHandler returns an ArchiveHandler.
-func NewArchiveHandler(writer ports.@@Singular@@Writer, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *ArchiveHandler {
+func NewArchiveHandler(writer @@Singular@@Updater, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *ArchiveHandler {
 	return &ArchiveHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements cqrs.CommandHandler[ports.Archive@@Singular@@Command].
-func (h *ArchiveHandler) Handle(ctx context.Context, cmd ports.Archive@@Singular@@Command) error {
+// Handle implements Archive@@Singular@@Handler.
+func (h *ArchiveHandler) Handle(ctx context.Context, cmd Archive@@Singular@@) error {
 	now := h.clock.Now()
 	return h.txMgr.WithinTx(ctx, func(txCtx context.Context) error {
 		n, err := h.writer.GetForUpdate(txCtx, cmd.@@Singular@@ID)

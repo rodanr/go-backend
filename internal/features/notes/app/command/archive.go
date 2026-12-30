@@ -3,27 +3,37 @@ package command
 import (
 	"context"
 
-	"example.com/go-backend/internal/features/notes/ports"
 	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/cqrs"
 	"example.com/go-backend/internal/platform/events"
+	"example.com/go-backend/internal/platform/ids"
 	"example.com/go-backend/internal/platform/tx"
 )
 
+// ArchiveNote archives a note.
+type ArchiveNote struct {
+	ActorID ids.ID
+	NoteID  ids.ID
+}
+
+// ArchiveNoteHandler is the decorated handler contract for ArchiveNote.
+type ArchiveNoteHandler = cqrs.CommandHandler[ArchiveNote]
+
 // ArchiveHandler archives a note and publishes NoteArchived in one transaction.
 type ArchiveHandler struct {
-	writer ports.NoteWriter
+	writer NoteUpdater
 	txMgr  tx.Manager
 	events events.Publisher
 	clock  clock.Clock
 }
 
 // NewArchiveHandler returns an ArchiveHandler.
-func NewArchiveHandler(writer ports.NoteWriter, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *ArchiveHandler {
+func NewArchiveHandler(writer NoteUpdater, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *ArchiveHandler {
 	return &ArchiveHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements cqrs.CommandHandler[ports.ArchiveNoteCommand].
-func (h *ArchiveHandler) Handle(ctx context.Context, cmd ports.ArchiveNoteCommand) error {
+// Handle implements ArchiveNoteHandler.
+func (h *ArchiveHandler) Handle(ctx context.Context, cmd ArchiveNote) error {
 	now := h.clock.Now()
 	return h.txMgr.WithinTx(ctx, func(txCtx context.Context) error {
 		n, err := h.writer.GetForUpdate(txCtx, cmd.NoteID)

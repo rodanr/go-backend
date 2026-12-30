@@ -30,26 +30,28 @@ import (
 	projectshttp "{mod}/internal/features/projects/adapters/httpapi"
 	projectspg "{mod}/internal/features/projects/adapters/postgres"
 	projectsworker "{mod}/internal/features/projects/adapters/worker"
+	projectsapp "{mod}/internal/features/projects/app"
 	projectscmd "{mod}/internal/features/projects/app/command"
 	projectsqry "{mod}/internal/features/projects/app/query"
-	projectsports "{mod}/internal/features/projects/ports"
 	"{mod}/internal/platform/cqrs"
 )
 
 func wireProjects(d deps) *projectshttp.Handler {{
 	repo := projectspg.New(d.pool)
-	cmds := projectsports.Commands{{
-		Create:     cqrs.DecorateCommandResult("projects.create", projectscmd.NewCreateHandler(repo, d.txMgr, d.publisher, d.clock), d.cqrs),
-		Update:     cqrs.DecorateCommandResult("projects.update", projectscmd.NewUpdateHandler(repo, d.txMgr, d.publisher, d.clock), d.cqrs),
-		Archive:    cqrs.DecorateCommand("projects.archive", projectscmd.NewArchiveHandler(repo, d.txMgr, d.publisher, d.clock), d.cqrs),
-		EraseOwner: cqrs.DecorateCommand("projects.erase_owner", projectscmd.NewEraseOwnerHandler(repo), d.cqrs),
+	application := projectsapp.Application{{
+		Commands: projectsapp.Commands{{
+			Create:     cqrs.DecorateCommandResult("projects.create", projectscmd.NewCreateHandler(repo, d.txMgr, d.publisher, d.clock), d.cqrs),
+			Update:     cqrs.DecorateCommandResult("projects.update", projectscmd.NewUpdateHandler(repo, d.txMgr, d.publisher, d.clock), d.cqrs),
+			Archive:    cqrs.DecorateCommand("projects.archive", projectscmd.NewArchiveHandler(repo, d.txMgr, d.publisher, d.clock), d.cqrs),
+			EraseOwner: cqrs.DecorateCommand("projects.erase_owner", projectscmd.NewEraseOwnerHandler(repo), d.cqrs),
+		}},
+		Queries: projectsapp.Queries{{
+			Get:  cqrs.DecorateQuery("projects.get", projectsqry.NewGetHandler(repo), d.cqrs),
+			List: cqrs.DecorateQuery("projects.list", projectsqry.NewListHandler(repo), d.cqrs),
+		}},
 	}}
-	queries := projectsports.Queries{{
-		Get:  cqrs.DecorateQuery("projects.get", projectsqry.NewGetHandler(repo), d.cqrs),
-		List: cqrs.DecorateQuery("projects.list", projectsqry.NewListHandler(repo), d.cqrs),
-	}}
-	projectsworker.Register(d.evReg, cmds)
-	return projectshttp.New(cmds, queries)
+	projectsworker.Register(d.evReg, application.Commands)
+	return projectshttp.New(application)
 }}
 """)
 PY

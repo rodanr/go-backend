@@ -5,7 +5,8 @@ import (
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
-	"example.com/go-backend/internal/features/identity/ports"
+	"example.com/go-backend/internal/features/identity/app/command"
+	"example.com/go-backend/internal/features/identity/app/query"
 	"example.com/go-backend/internal/gen/api"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/errs"
@@ -14,7 +15,7 @@ import (
 
 // Login implements POST /v1/auth/login.
 func (h *Handler) Login(ctx context.Context, req api.LoginRequestObject) (api.LoginResponseObject, error) {
-	sess, err := h.cmds.Login.Handle(ctx, ports.LoginCommand{
+	sess, err := h.app.Commands.Login.Handle(ctx, command.Login{
 		Email:    req.Body.Email,
 		Password: deref(req.Body.Password),
 	})
@@ -26,7 +27,7 @@ func (h *Handler) Login(ctx context.Context, req api.LoginRequestObject) (api.Lo
 
 // RefreshSession implements POST /v1/auth/refresh.
 func (h *Handler) RefreshSession(ctx context.Context, req api.RefreshSessionRequestObject) (api.RefreshSessionResponseObject, error) {
-	sess, err := h.cmds.Refresh.Handle(ctx, ports.RefreshSessionCommand{RefreshToken: req.Body.RefreshToken})
+	sess, err := h.app.Commands.Refresh.Handle(ctx, command.RefreshSession{RefreshToken: req.Body.RefreshToken})
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +40,7 @@ func (h *Handler) Logout(ctx context.Context, _ api.LogoutRequestObject) (api.Lo
 	if !ok {
 		return nil, errs.ErrUnauthenticated
 	}
-	if err := h.cmds.Logout.Handle(ctx, ports.LogoutCommand{SessionID: p.SessionID}); err != nil {
+	if err := h.app.Commands.Logout.Handle(ctx, command.Logout{SessionID: p.SessionID}); err != nil {
 		return nil, err
 	}
 	return api.Logout204Response{}, nil
@@ -51,13 +52,13 @@ func (h *Handler) LogoutAll(ctx context.Context, _ api.LogoutAllRequestObject) (
 	if err != nil {
 		return nil, err
 	}
-	if err := h.cmds.LogoutAll.Handle(ctx, ports.LogoutAllCommand{UserID: user}); err != nil {
+	if err := h.app.Commands.LogoutAll.Handle(ctx, command.LogoutAll{UserID: user}); err != nil {
 		return nil, err
 	}
 	return api.LogoutAll204Response{}, nil
 }
 
-func toTokenPair(s ports.SessionTokens) api.TokenPair {
+func toTokenPair(s command.SessionTokens) api.TokenPair {
 	return api.TokenPair{
 		TokenType:        api.Bearer,
 		AccessToken:      s.AccessToken,
@@ -73,7 +74,7 @@ func (h *Handler) ListSessions(ctx context.Context, _ api.ListSessionsRequestObj
 	if !ok {
 		return nil, errs.ErrUnauthenticated
 	}
-	sessions, err := h.queries.ListSessions.Handle(ctx, ports.ListSessionsQuery{
+	sessions, err := h.app.Queries.ListSessions.Handle(ctx, query.ListSessions{
 		UserID:           p.UserID,
 		CurrentSessionID: p.SessionID,
 	})
@@ -98,7 +99,7 @@ func (h *Handler) RevokeSession(ctx context.Context, req api.RevokeSessionReques
 	if err != nil {
 		return nil, err
 	}
-	if err := h.cmds.RevokeSession.Handle(ctx, ports.RevokeSessionCommand{
+	if err := h.app.Commands.RevokeSession.Handle(ctx, command.RevokeSession{
 		UserID:    user,
 		SessionID: ids.ID(req.Id),
 	}); err != nil {

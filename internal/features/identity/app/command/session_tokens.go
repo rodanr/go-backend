@@ -12,7 +12,6 @@ import (
 
 	"example.com/go-backend/internal/features/identity/domain"
 	idevents "example.com/go-backend/internal/features/identity/events"
-	"example.com/go-backend/internal/features/identity/ports"
 	"example.com/go-backend/internal/platform/events"
 	"example.com/go-backend/internal/platform/mail"
 	"example.com/go-backend/internal/platform/token"
@@ -55,20 +54,20 @@ func toEnvelope(e domain.Event) (events.Envelope, error) {
 	}
 }
 
-func newSessionTokens(cfg ports.Config, now time.Time) (ports.SessionTokens, ports.Tokens, error) {
+func newSessionTokens(cfg Config, now time.Time) (SessionTokens, domain.Tokens, error) {
 	access, accessHash, err := token.New(domain.TokenPrefixAccess)
 	if err != nil {
-		return ports.SessionTokens{}, ports.Tokens{}, err
+		return SessionTokens{}, domain.Tokens{}, err
 	}
 	refresh, refreshHash, err := token.New(domain.TokenPrefixRefresh)
 	if err != nil {
-		return ports.SessionTokens{}, ports.Tokens{}, err
+		return SessionTokens{}, domain.Tokens{}, err
 	}
-	sess := ports.SessionTokens{
+	sess := SessionTokens{
 		AccessToken: access, AccessExpires: now.Add(cfg.AccessTTL),
 		RefreshToken: refresh, RefreshExpires: now.Add(cfg.RefreshTTL),
 	}
-	return sess, ports.Tokens{
+	return sess, domain.Tokens{
 		AccessHash: accessHash, AccessExpires: sess.AccessExpires,
 		RefreshHash: refreshHash, RefreshExpires: sess.RefreshExpires,
 	}, nil

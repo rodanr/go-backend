@@ -9,7 +9,6 @@ import (
 
 	"example.com/go-backend/internal/features/@@plural@@/app/command"
 	"example.com/go-backend/internal/features/@@plural@@/domain"
-	"example.com/go-backend/internal/features/@@plural@@/ports"
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
@@ -63,7 +62,7 @@ func TestCreateUpdateArchiveCommandsWithoutDocker(t *testing.T) {
 	update := command.NewUpdateHandler(store, tx.Noop{}, rec, clk)
 	archive := command.NewArchiveHandler(store, tx.Noop{}, rec, clk)
 
-	created, err := create.Handle(ctx, ports.Create@@Singular@@Command{OwnerID: owner, Title: "First", Body: "hello"})
+	created, err := create.Handle(ctx, command.Create@@Singular@@{OwnerID: owner, Title: "First", Body: "hello"})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -72,14 +71,14 @@ func TestCreateUpdateArchiveCommandsWithoutDocker(t *testing.T) {
 	}
 
 	clk.Advance(time.Minute)
-	updated, err := update.Handle(ctx, ports.Update@@Singular@@Command{
+	updated, err := update.Handle(ctx, command.Update@@Singular@@{
 		ActorID: owner, @@Singular@@ID: created.ID, Title: "Edited", Body: "world", IfVersion: 1,
 	})
 	if err != nil || updated.Version != 2 || updated.Title != "Edited" {
 		t.Fatalf("Update = (%+v, %v)", updated, err)
 	}
 
-	if err := archive.Handle(ctx, ports.Archive@@Singular@@Command{ActorID: owner, @@Singular@@ID: created.ID}); err != nil {
+	if err := archive.Handle(ctx, command.Archive@@Singular@@{ActorID: owner, @@Singular@@ID: created.ID}); err != nil {
 		t.Fatalf("Archive: %v", err)
 	}
 	if types := rec.Types(); len(types) != 2 || types[0] != "@@plural@@.@@singular@@_created" || types[1] != "@@plural@@.@@singular@@_archived" {
@@ -88,7 +87,7 @@ func TestCreateUpdateArchiveCommandsWithoutDocker(t *testing.T) {
 
 	// Publish failure propagates out of the command.
 	rec.FailWith(errors.New("outbox down"))
-	if _, err := create.Handle(ctx, ports.Create@@Singular@@Command{OwnerID: owner, Title: "Fail"}); err == nil {
+	if _, err := create.Handle(ctx, command.Create@@Singular@@{OwnerID: owner, Title: "Fail"}); err == nil {
 		t.Fatal("expected publish error")
 	}
 }
@@ -110,7 +109,7 @@ func TestEraseOwnerLoopsUntilExhausted(t *testing.T) {
 
 	d := &fakeDeleter{remaining: 1200}
 	h := command.NewEraseOwnerHandler(d)
-	if err := h.Handle(context.Background(), ports.EraseOwner@@Plural@@Command{OwnerID: ids.New()}); err != nil {
+	if err := h.Handle(context.Background(), command.EraseOwner@@Plural@@{OwnerID: ids.New()}); err != nil {
 		t.Fatalf("Handle: %v", err)
 	}
 	if d.remaining != 0 || d.calls != 3 {
@@ -130,11 +129,11 @@ func TestEventsCarryNoUserContent(t *testing.T) {
 	create := command.NewCreateHandler(store, tx.Noop{}, rec, clk)
 	archive := command.NewArchiveHandler(store, tx.Noop{}, rec, clk)
 
-	n, err := create.Handle(ctx, ports.Create@@Singular@@Command{OwnerID: owner, Title: "secret-title-xyz", Body: "secret-body-xyz"})
+	n, err := create.Handle(ctx, command.Create@@Singular@@{OwnerID: owner, Title: "secret-title-xyz", Body: "secret-body-xyz"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := archive.Handle(ctx, ports.Archive@@Singular@@Command{ActorID: owner, @@Singular@@ID: n.ID}); err != nil {
+	if err := archive.Handle(ctx, command.Archive@@Singular@@{ActorID: owner, @@Singular@@ID: n.ID}); err != nil {
 		t.Fatal(err)
 	}
 	for _, payload := range rec.Payloads() {

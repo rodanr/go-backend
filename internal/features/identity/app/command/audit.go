@@ -3,23 +3,38 @@ package command
 import (
 	"context"
 	"encoding/json"
+	"time"
 
-	"example.com/go-backend/internal/features/identity/ports"
+	"example.com/go-backend/internal/features/identity/domain"
+	"example.com/go-backend/internal/platform/cqrs"
+	"example.com/go-backend/internal/platform/ids"
 	"example.com/go-backend/internal/platform/jobs"
 )
 
+// RecordAudit appends one idempotent auth audit log row.
+type RecordAudit struct {
+	EventID    ids.ID
+	UserID     ids.ID
+	EventType  string
+	OccurredAt time.Time
+	Details    map[string]any
+}
+
+// RecordAuditHandlerContract is the decorated handler contract for RecordAudit.
+type RecordAuditHandlerContract = cqrs.CommandHandler[RecordAudit]
+
 // RecordAuditHandler appends one idempotent auth audit log row.
 type RecordAuditHandler struct {
-	audit ports.AuditRecorder
+	audit AuditRecorder
 }
 
 // NewRecordAuditHandler returns a RecordAuditHandler.
-func NewRecordAuditHandler(audit ports.AuditRecorder) *RecordAuditHandler {
+func NewRecordAuditHandler(audit AuditRecorder) *RecordAuditHandler {
 	return &RecordAuditHandler{audit: audit}
 }
 
-// Handle implements cqrs.CommandHandler[ports.RecordAuditCommand].
-func (h *RecordAuditHandler) Handle(ctx context.Context, cmd ports.RecordAuditCommand) error {
+// Handle implements RecordAuditHandlerContract.
+func (h *RecordAuditHandler) Handle(ctx context.Context, cmd RecordAudit) error {
 	var raw []byte
 	if cmd.Details != nil {
 		var err error
@@ -28,7 +43,7 @@ func (h *RecordAuditHandler) Handle(ctx context.Context, cmd ports.RecordAuditCo
 		}
 	}
 	uid := cmd.UserID
-	return h.audit.RecordAudit(ctx, ports.AuditEntry{
+	return h.audit.RecordAudit(ctx, domain.AuditEntry{
 		EventID:    cmd.EventID,
 		UserID:     &uid,
 		EventType:  cmd.EventType,

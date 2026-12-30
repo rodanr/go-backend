@@ -39,17 +39,17 @@ top of this folder	a feature folder holds only sub-packages (ADR 0017)
 no .Service. method	a file in domain/ is pure by package, not by file (ADR 0017)
 
 # Phrasings that described the single-package layout (found by review).
-at its root	say domain/, ports/ or app/
-<m>\.<Verb>Input	use ports.<Verb>Command or ports.<Verb>Query
-(in|into) `internal/<m>`[^/]	use internal/features/<m>/domain, ports, app or adapters
-<m>/readmodel\.go	put read ports in internal/features/<m>/ports/outbound.go
+at its root	say domain/ or app/
+<m>\.<Verb>Input	use command.<Verb> or query.<Verb>
+(in|into) `internal/<m>`[^/]	use internal/features/<m>/domain, app or adapters
+<m>/readmodel\.go	put read interfaces in internal/features/<m>/app/query/
 
 # --- the ten migrations were squashed into five once (ADR 0018) ---
 (00002_notes|00003_identity|00004_notes_owner_fkey|00005_river|00006_auth_audit_log|00007_webhook_events|00008_sessions_cleanup_indexes|00009_auth_audit_log_append_only|00010_rate_limits)	that migration file no longer exists: see db/migrations (ADR 0018)
 
-# --- ADR 0022 & ADR 0023: Hexagonal features under internal/features/<m> and tech-agnostic platform ---
-internal/(<m>|<plural>|notes|identity)/(domain|service|postgres|httpapi|worker)\b	features live under internal/features/<m>/{domain,ports,app,adapters} (ADR 0022)
-domain/repository\.go	outbound persistence interfaces live in ports/outbound.go (ADR 0022)
-Repository\.Update	write commands orchestrate tx.Manager.WithinTx + GetForUpdate + Save (ADR 0022)
+# --- ADR 0023 & ADR 0025: Hexagonal features under internal/features/<m> and tech-agnostic platform ---
+internal/(<m>|<plural>|notes|identity)/(domain|service|postgres|httpapi|worker)\b	features live under internal/features/<m>/{domain,app,adapters} (ADR 0025)
+domain/repository\.go	consumer-side persistence interfaces live in app/command/ and app/query/ (ADR 0025)
+Repository\.Update	write commands orchestrate tx.Manager.WithinTx + GetForUpdate + Save (ADR 0025)
 platform/pg\b	use internal/infra/postgres and internal/platform/tx (ADR 0023)
 \bintegrations/	infrastructure and third-party adapters live in internal/infra/ (ADR 0023)

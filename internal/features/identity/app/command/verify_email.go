@@ -4,19 +4,28 @@ import (
 	"context"
 
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/cqrs"
 	"example.com/go-backend/internal/platform/events"
 	"example.com/go-backend/internal/platform/token"
 	"example.com/go-backend/internal/platform/tx"
 )
 
+// VerifyEmail confirms an address with the emailed token and signup password.
+type VerifyEmail struct {
+	Token    string
+	Password string
+}
+
+// VerifyEmailHandlerContract is the decorated handler contract for VerifyEmail.
+type VerifyEmailHandlerContract = cqrs.CommandHandler[VerifyEmail]
+
 // VerifyEmailHandler confirms an email address using the emailed token and the
 // signup password.
 type VerifyEmailHandler struct {
-	users  ports.UserRepository
-	tokens ports.EmailTokenStore
-	hasher ports.PasswordHasher
+	users  UserRepository
+	tokens EmailTokenStore
+	hasher PasswordHasher
 	txMgr  tx.Manager
 	events events.Publisher
 	clock  clock.Clock
@@ -24,21 +33,21 @@ type VerifyEmailHandler struct {
 
 // NewVerifyEmailHandler returns a VerifyEmailHandler.
 func NewVerifyEmailHandler(
-	users ports.UserRepository, tokens ports.EmailTokenStore, hasher ports.PasswordHasher,
+	users UserRepository, tokens EmailTokenStore, hasher PasswordHasher,
 	txMgr tx.Manager, pub events.Publisher, clk clock.Clock,
 ) *VerifyEmailHandler {
 	return &VerifyEmailHandler{users: users, tokens: tokens, hasher: hasher, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements cqrs.CommandHandler[ports.VerifyEmailCommand].
-func (h *VerifyEmailHandler) Handle(ctx context.Context, cmd ports.VerifyEmailCommand) error {
+// Handle implements VerifyEmailHandlerContract.
+func (h *VerifyEmailHandler) Handle(ctx context.Context, cmd VerifyEmail) error {
 	if !token.WellFormed(cmd.Token, domain.TokenPrefixEmail) {
 		return domain.ErrInvalidToken
 	}
 	now := h.clock.Now()
 	hash := token.Hash(cmd.Token)
 
-	userID, err := h.tokens.PeekEmailToken(ctx, hash, ports.PurposeVerifyEmail, now)
+	userID, err := h.tokens.PeekEmailToken(ctx, hash, domain.PurposeVerifyEmail, now)
 	if err != nil {
 		return err
 	}
@@ -78,7 +87,7 @@ func (h *VerifyEmailHandler) Handle(ctx context.Context, cmd ports.VerifyEmailCo
 		if err := publishDomainEvents(txCtx, h.events, u.PullEvents()); err != nil {
 			return err
 		}
-		used, err := h.tokens.ConsumeEmailToken(txCtx, hash, ports.PurposeVerifyEmail, now)
+		used, err := h.tokens.ConsumeEmailToken(txCtx, hash, domain.PurposeVerifyEmail, now)
 		if err != nil {
 			return err
 		}

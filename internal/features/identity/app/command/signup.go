@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/cqrs"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/events"
 	"example.com/go-backend/internal/platform/ids"
@@ -23,26 +23,36 @@ const (
 	signupWindow    = time.Hour
 )
 
+// Signup registers a new account.
+type Signup struct {
+	Email      string
+	Password   string
+	InviteCode string
+}
+
+// SignupHandlerContract is the decorated handler contract for Signup.
+type SignupHandlerContract = cqrs.CommandHandler[Signup]
+
 // SignupHandler registers an account with anti-enumeration guarantees.
 type SignupHandler struct {
-	users   ports.UserRepository
-	invites ports.InviteStore
-	tokens  ports.EmailTokenStore
-	hasher  ports.PasswordHasher
+	users   UserRepository
+	invites InviteStore
+	tokens  EmailTokenStore
+	hasher  PasswordHasher
 	limits  ratelimit.Limiter
 	txMgr   tx.Manager
 	events  events.Publisher
 	mail    mail.Enqueuer
 	clock   clock.Clock
 	log     *slog.Logger
-	cfg     ports.Config
+	cfg     Config
 }
 
 // NewSignupHandler returns a SignupHandler.
 func NewSignupHandler(
-	users ports.UserRepository, invites ports.InviteStore, tokens ports.EmailTokenStore,
-	hasher ports.PasswordHasher, limits ratelimit.Limiter, txMgr tx.Manager,
-	pub events.Publisher, mailer mail.Enqueuer, clk clock.Clock, log *slog.Logger, cfg ports.Config,
+	users UserRepository, invites InviteStore, tokens EmailTokenStore,
+	hasher PasswordHasher, limits ratelimit.Limiter, txMgr tx.Manager,
+	pub events.Publisher, mailer mail.Enqueuer, clk clock.Clock, log *slog.Logger, cfg Config,
 ) *SignupHandler {
 	return &SignupHandler{
 		users: users, invites: invites, tokens: tokens, hasher: hasher,
@@ -50,8 +60,8 @@ func NewSignupHandler(
 	}
 }
 
-// Handle implements cqrs.CommandHandler[ports.SignupCommand].
-func (h *SignupHandler) Handle(ctx context.Context, cmd ports.SignupCommand) error {
+// Handle implements SignupHandlerContract.
+func (h *SignupHandler) Handle(ctx context.Context, cmd Signup) error {
 	email, err := domain.ParseEmail(cmd.Email)
 	if err != nil {
 		return err
@@ -116,7 +126,7 @@ func (h *SignupHandler) Handle(ctx context.Context, cmd ports.SignupCommand) err
 		if err != nil {
 			return err
 		}
-		if err := h.tokens.CreateEmailToken(txCtx, u.ID(), ports.PurposeVerifyEmail, tokHash, now.Add(h.cfg.VerifyEmailTTL), now); err != nil {
+		if err := h.tokens.CreateEmailToken(txCtx, u.ID(), domain.PurposeVerifyEmail, tokHash, now.Add(h.cfg.VerifyEmailTTL), now); err != nil {
 			return err
 		}
 		return h.mail.SendTx(txCtx, verificationMail(h.cfg.PublicURL, email, plain))
@@ -161,7 +171,7 @@ func (h *SignupHandler) refreshPendingSignup(ctx context.Context, email domain.E
 		if _, err := h.users.Save(txCtx, u); err != nil {
 			return err
 		}
-		if err := h.tokens.CreateEmailToken(txCtx, u.ID(), ports.PurposeVerifyEmail, tokHash, now.Add(h.cfg.VerifyEmailTTL), now); err != nil {
+		if err := h.tokens.CreateEmailToken(txCtx, u.ID(), domain.PurposeVerifyEmail, tokHash, now.Add(h.cfg.VerifyEmailTTL), now); err != nil {
 			return err
 		}
 		return h.mail.SendTx(txCtx, verificationMail(h.cfg.PublicURL, email, plain))

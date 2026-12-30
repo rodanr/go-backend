@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"example.com/go-backend/internal/features/identity/app/command"
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/testutil"
 )
@@ -16,10 +16,10 @@ func TestInviteOnlySignupFlow(t *testing.T) {
 	e := newEnv(t, false)
 	ctx := context.Background()
 
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "ann@example.com", Password: goodPassword}); code(err) != domain.CodeInvalidInvite {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "ann@example.com", Password: goodPassword}); code(err) != domain.CodeInvalidInvite {
 		t.Fatalf("signup without an invite: %v", err)
 	}
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "ann@example.com", Password: goodPassword, InviteCode: "iv_nope"}); code(err) != domain.CodeInvalidInvite {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "ann@example.com", Password: goodPassword, InviteCode: "iv_nope"}); code(err) != domain.CodeInvalidInvite {
 		t.Fatalf("signup with a junk invite: %v", err)
 	}
 
@@ -27,10 +27,10 @@ func TestInviteOnlySignupFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "mallory@example.com", Password: goodPassword, InviteCode: invite}); code(err) != domain.CodeInvalidInvite {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "mallory@example.com", Password: goodPassword, InviteCode: invite}); code(err) != domain.CodeInvalidInvite {
 		t.Fatalf("an invite must be bound to its address: %v", err)
 	}
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "Ann@Example.com", Password: goodPassword, InviteCode: invite}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "Ann@Example.com", Password: goodPassword, InviteCode: invite}); err != nil {
 		t.Fatalf("valid signup: %v", err)
 	}
 
@@ -49,7 +49,7 @@ func TestOpenSignupRequiresEmailVerification(t *testing.T) {
 	e := newEnv(t, true)
 	ctx := context.Background()
 
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "bea@example.com", Password: goodPassword}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "bea@example.com", Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 	msgs := e.mail.all()
@@ -77,7 +77,7 @@ func TestSignupForAnExistingAddressIsIndistinguishableFromSuccess(t *testing.T) 
 		ctx := context.Background()
 		e.register(t, "cat@example.com")
 
-		cmd := ports.SignupCommand{Email: "cat@example.com", Password: "a different long password"}
+		cmd := command.Signup{Email: "cat@example.com", Password: "a different long password"}
 		if !open {
 			invite, _, _ := e.svc.CreateInvite(ctx, "cat@example.com")
 			cmd.InviteCode = invite
@@ -97,10 +97,10 @@ func TestSignupValidatesInputBeforeAnythingElse(t *testing.T) {
 	e := newEnv(t, true)
 	ctx := context.Background()
 
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "not-an-email", Password: goodPassword}); code(err) != domain.CodeInvalidEmail {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "not-an-email", Password: goodPassword}); code(err) != domain.CodeInvalidEmail {
 		t.Fatalf("bad email: %v", code(err))
 	}
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "dan@example.com", Password: "short"}); code(err) != domain.CodeWeakPassword {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "dan@example.com", Password: "short"}); code(err) != domain.CodeWeakPassword {
 		t.Fatalf("weak password: %v", code(err))
 	}
 	if e.hasher.hashes != 0 {
@@ -117,7 +117,7 @@ func TestSignupAndItsVerificationEmailCommitTogether(t *testing.T) {
 	ctx := context.Background()
 	testutil.OwnerExec(t, e.pool, `ALTER TABLE river_job RENAME TO river_job_gone`) // the queue is unavailable
 
-	err := e.svc.Signup(ctx, ports.SignupCommand{Email: "eve@example.com", Password: goodPassword})
+	err := e.svc.Signup(ctx, command.Signup{Email: "eve@example.com", Password: goodPassword})
 
 	if err == nil {
 		t.Fatal("a signup whose email cannot be queued must fail, not half succeed")
@@ -127,7 +127,7 @@ func TestSignupAndItsVerificationEmailCommitTogether(t *testing.T) {
 	if _, err := e.repo.FindByEmail(ctx, email); !errs.Is(err, errs.CodeNotFound) {
 		t.Fatalf("the account must not exist when its email was never queued: %v", err)
 	}
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "eve@example.com", Password: goodPassword}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "eve@example.com", Password: goodPassword}); err != nil {
 		t.Fatalf("retrying once the queue is back: %v", err)
 	}
 	if len(e.mail.all()) != 1 {
@@ -144,8 +144,8 @@ func TestInviteModeSignupDoesNotRevealRegisteredAddresses(t *testing.T) {
 	e.register(t, "taken@example.com")
 	bogus := "iv_" + strings.Repeat("A", 43) // well-formed, never issued
 
-	existing := e.svc.Signup(ctx, ports.SignupCommand{Email: "taken@example.com", Password: goodPassword, InviteCode: bogus})
-	fresh := e.svc.Signup(ctx, ports.SignupCommand{Email: "free@example.com", Password: goodPassword, InviteCode: bogus})
+	existing := e.svc.Signup(ctx, command.Signup{Email: "taken@example.com", Password: goodPassword, InviteCode: bogus})
+	fresh := e.svc.Signup(ctx, command.Signup{Email: "free@example.com", Password: goodPassword, InviteCode: bogus})
 
 	if code(existing) != domain.CodeInvalidInvite || code(fresh) != domain.CodeInvalidInvite {
 		t.Fatalf("a bad invite must fail the same way for a taken and a free address: %q vs %q", code(existing), code(fresh))
@@ -159,7 +159,7 @@ func TestSignupWithAValidInviteForATakenAddressDoesNotBurnTheInvite(t *testing.T
 	e.register(t, "dup@example.com")
 	invite, _, _ := e.svc.CreateInvite(ctx, "dup@example.com")
 
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "dup@example.com", Password: goodPassword, InviteCode: invite}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "dup@example.com", Password: goodPassword, InviteCode: invite}); err != nil {
 		t.Fatalf("looks like success: %v", err)
 	}
 	var used int
@@ -177,13 +177,13 @@ func TestRepeatSignupForAnUnverifiedAddressReplacesThePendingPasswordAndResendsT
 	ctx := context.Background()
 
 	// A squatter registers the victim's address with a password they know.
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "vic@example.com", Password: "the squatters long password"}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "vic@example.com", Password: "the squatters long password"}); err != nil {
 		t.Fatal(err)
 	}
 	first := e.mail.lastToken(t, "vic@example.com")
 
 	// The real owner signs up with their own password.
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "vic@example.com", Password: goodPassword}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "vic@example.com", Password: goodPassword}); err != nil {
 		t.Fatal(err)
 	}
 	second := e.mail.lastToken(t, "vic@example.com")
@@ -210,7 +210,7 @@ func TestRepeatSignupForAVerifiedAddressChangesNothing(t *testing.T) {
 	e.register(t, "real@example.com")
 	before := len(e.mail.all())
 
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "real@example.com", Password: "an attackers long password"}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "real@example.com", Password: "an attackers long password"}); err != nil {
 		t.Fatal(err)
 	}
 

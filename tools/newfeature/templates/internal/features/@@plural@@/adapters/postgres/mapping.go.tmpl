@@ -1,8 +1,8 @@
 package postgres
 
 import (
+	"example.com/go-backend/internal/features/@@plural@@/app/query"
 	"example.com/go-backend/internal/features/@@plural@@/domain"
-	"example.com/go-backend/internal/features/@@plural@@/ports"
 	@@plural@@db "example.com/go-backend/internal/gen/db/@@plural@@"
 )
 
@@ -19,8 +19,8 @@ func @@singular@@FromRow(r @@plural@@db.@@Singular@@) *domain.@@Singular@@ {
 	})
 }
 
-func viewFromRow(r @@plural@@db.@@Singular@@) ports.@@Singular@@View {
-	return ports.@@Singular@@View{
+func viewFromRow(r @@plural@@db.@@Singular@@) query.@@Singular@@View {
+	return query.@@Singular@@View{
 		ID:         r.ID,
 		OwnerID:    r.OwnerID,
 		Title:      r.Title,

@@ -5,7 +5,8 @@ import (
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
-	"example.com/go-backend/internal/features/@@plural@@/ports"
+	"example.com/go-backend/internal/features/@@plural@@/app/command"
+	"example.com/go-backend/internal/features/@@plural@@/app/query"
 	"example.com/go-backend/internal/gen/api"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/errs"
@@ -19,7 +20,7 @@ func (h *Handler) Create@@Singular@@(ctx context.Context, req api.Create@@Singul
 	if err != nil {
 		return nil, err
 	}
-	@@singular@@, err := h.cmds.Create.Handle(ctx, ports.Create@@Singular@@Command{
+	@@singular@@, err := h.app.Commands.Create.Handle(ctx, command.Create@@Singular@@{
 		OwnerID: owner,
 		Title:   req.Body.Title,
 		Body:    deref(req.Body.Body),
@@ -29,7 +30,7 @@ func (h *Handler) Create@@Singular@@(ctx context.Context, req api.Create@@Singul
 	}
 	etag, location := httpx.ETag(@@singular@@.Version), "/v1/@@plural@@/"+@@singular@@.ID.String()
 	return api.Create@@Singular@@201JSONResponse{
-		Body:    to@@Singular@@(@@singular@@),
+		Body:    toCommand@@Singular@@(@@singular@@),
 		Headers: api.Create@@Singular@@201ResponseHeaders{ETag: &etag, Location: &location},
 	}, nil
 }
@@ -40,7 +41,7 @@ func (h *Handler) List@@Plural@@(ctx context.Context, req api.List@@Plural@@Requ
 	if err != nil {
 		return nil, err
 	}
-	res, err := h.queries.List.Handle(ctx, ports.List@@Plural@@Query{
+	res, err := h.app.Queries.List.Handle(ctx, query.List@@Plural@@{
 		OwnerID:         owner,
 		Limit:           req.Params.Limit,
 		Cursor:          deref(req.Params.Cursor),
@@ -52,7 +53,7 @@ func (h *Handler) List@@Plural@@(ctx context.Context, req api.List@@Plural@@Requ
 
 	items := make([]api.@@Singular@@, len(res.Items))
 	for i, n := range res.Items {
-		items[i] = to@@Singular@@(n)
+		items[i] = toQuery@@Singular@@(n)
 	}
 	out := api.List@@Plural@@200JSONResponse{Items: items}
 	if res.NextCursor != "" {
@@ -67,7 +68,7 @@ func (h *Handler) Get@@Singular@@(ctx context.Context, req api.Get@@Singular@@Re
 	if err != nil {
 		return nil, err
 	}
-	@@singular@@, err := h.queries.Get.Handle(ctx, ports.Get@@Singular@@Query{
+	@@singular@@, err := h.app.Queries.Get.Handle(ctx, query.Get@@Singular@@{
 		OwnerID: owner,
 		@@Singular@@ID:  ids.ID(req.Id),
 	})
@@ -75,7 +76,7 @@ func (h *Handler) Get@@Singular@@(ctx context.Context, req api.Get@@Singular@@Re
 		return nil, err
 	}
 	etag := httpx.ETag(@@singular@@.Version)
-	return api.Get@@Singular@@200JSONResponse{Body: to@@Singular@@(@@singular@@), Headers: api.Get@@Singular@@200ResponseHeaders{ETag: &etag}}, nil
+	return api.Get@@Singular@@200JSONResponse{Body: toQuery@@Singular@@(@@singular@@), Headers: api.Get@@Singular@@200ResponseHeaders{ETag: &etag}}, nil
 }
 
 // Update@@Singular@@ implements PUT /v1/@@plural@@/{id}.
@@ -91,7 +92,7 @@ func (h *Handler) Update@@Singular@@(ctx context.Context, req api.Update@@Singul
 	if ifVersion == nil {
 		return nil, errs.ErrPreconditionRequired
 	}
-	@@singular@@, err := h.cmds.Update.Handle(ctx, ports.Update@@Singular@@Command{
+	@@singular@@, err := h.app.Commands.Update.Handle(ctx, command.Update@@Singular@@{
 		ActorID:   actor,
 		@@Singular@@ID:    ids.ID(req.Id),
 		Title:     req.Body.Title,
@@ -102,7 +103,7 @@ func (h *Handler) Update@@Singular@@(ctx context.Context, req api.Update@@Singul
 		return nil, err
 	}
 	etag := httpx.ETag(@@singular@@.Version)
-	return api.Update@@Singular@@200JSONResponse{Body: to@@Singular@@(@@singular@@), Headers: api.Update@@Singular@@200ResponseHeaders{ETag: &etag}}, nil
+	return api.Update@@Singular@@200JSONResponse{Body: toCommand@@Singular@@(@@singular@@), Headers: api.Update@@Singular@@200ResponseHeaders{ETag: &etag}}, nil
 }
 
 // Archive@@Singular@@ implements POST /v1/@@plural@@/{id}/archive.
@@ -111,7 +112,7 @@ func (h *Handler) Archive@@Singular@@(ctx context.Context, req api.Archive@@Sing
 	if err != nil {
 		return nil, err
 	}
-	if err := h.cmds.Archive.Handle(ctx, ports.Archive@@Singular@@Command{
+	if err := h.app.Commands.Archive.Handle(ctx, command.Archive@@Singular@@{
 		ActorID: actor,
 		@@Singular@@ID:  ids.ID(req.Id),
 	}); err != nil {
@@ -120,7 +121,20 @@ func (h *Handler) Archive@@Singular@@(ctx context.Context, req api.Archive@@Sing
 	return api.Archive@@Singular@@204Response{}, nil
 }
 
-func to@@Singular@@(n ports.@@Singular@@View) api.@@Singular@@ {
+func toCommand@@Singular@@(n command.@@Singular@@View) api.@@Singular@@ {
+	return api.@@Singular@@{
+		Id:         openapi_types.UUID(n.ID),
+		Title:      n.Title,
+		Body:       n.Body,
+		Archived:   n.Archived,
+		ArchivedAt: n.ArchivedAt,
+		CreatedAt:  n.CreatedAt,
+		UpdatedAt:  n.UpdatedAt,
+		Version:    n.Version,
+	}
+}
+
+func toQuery@@Singular@@(n query.@@Singular@@View) api.@@Singular@@ {
 	return api.@@Singular@@{
 		Id:         openapi_types.UUID(n.ID),
 		Title:      n.Title,

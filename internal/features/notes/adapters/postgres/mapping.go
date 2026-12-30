@@ -1,8 +1,8 @@
 package postgres
 
 import (
+	"example.com/go-backend/internal/features/notes/app/query"
 	"example.com/go-backend/internal/features/notes/domain"
-	"example.com/go-backend/internal/features/notes/ports"
 	notesdb "example.com/go-backend/internal/gen/db/notes"
 )
 
@@ -19,8 +19,8 @@ func noteFromRow(r notesdb.Note) *domain.Note {
 	})
 }
 
-func viewFromRow(r notesdb.Note) ports.NoteView {
-	return ports.NoteView{
+func viewFromRow(r notesdb.Note) query.NoteView {
+	return query.NoteView{
 		ID:         r.ID,
 		OwnerID:    r.OwnerID,
 		Title:      r.Title,

@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/cqrs"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/events"
 	"example.com/go-backend/internal/platform/ids"
@@ -20,22 +20,31 @@ const (
 	loginAttemptWindow    = 15 * time.Minute
 )
 
+// Login authenticates credentials and starts a session.
+type Login struct {
+	Email    string
+	Password string
+}
+
+// LoginHandlerContract is the decorated handler contract for Login.
+type LoginHandlerContract = cqrs.CommandResultHandler[Login, SessionTokens]
+
 // LoginHandler verifies credentials and starts a session.
 type LoginHandler struct {
-	users    ports.UserRepository
-	sessions ports.SessionStore
-	hasher   ports.PasswordHasher
+	users    UserRepository
+	sessions SessionStore
+	hasher   PasswordHasher
 	limits   ratelimit.Limiter
 	txMgr    tx.Manager
 	events   events.Publisher
 	clock    clock.Clock
-	cfg      ports.Config
+	cfg      Config
 }
 
 // NewLoginHandler returns a LoginHandler.
 func NewLoginHandler(
-	users ports.UserRepository, sessions ports.SessionStore, hasher ports.PasswordHasher,
-	limits ratelimit.Limiter, txMgr tx.Manager, pub events.Publisher, clk clock.Clock, cfg ports.Config,
+	users UserRepository, sessions SessionStore, hasher PasswordHasher,
+	limits ratelimit.Limiter, txMgr tx.Manager, pub events.Publisher, clk clock.Clock, cfg Config,
 ) *LoginHandler {
 	return &LoginHandler{
 		users: users, sessions: sessions, hasher: hasher, limits: limits,
@@ -43,8 +52,8 @@ func NewLoginHandler(
 	}
 }
 
-// Handle implements cqrs.CommandResultHandler[ports.LoginCommand, ports.SessionTokens].
-func (h *LoginHandler) Handle(ctx context.Context, cmd ports.LoginCommand) (ports.SessionTokens, error) {
+// Handle implements LoginHandlerContract.
+func (h *LoginHandler) Handle(ctx context.Context, cmd Login) (SessionTokens, error) {
 	email, parseErr := domain.ParseEmail(cmd.Email)
 	limitKey := "malformed"
 	if parseErr == nil {
@@ -52,48 +61,48 @@ func (h *LoginHandler) Handle(ctx context.Context, cmd ports.LoginCommand) (port
 	}
 	allowed, _, err := h.limits.Allow(ctx, ratelimit.KeyForEmail("login", limitKey), loginAttemptsPerEmail, loginAttemptWindow)
 	if err != nil {
-		return ports.SessionTokens{}, err
+		return SessionTokens{}, err
 	}
 	if !allowed || parseErr != nil {
 		h.hasher.DummyVerify(ctx, cmd.Password)
-		return ports.SessionTokens{}, domain.ErrInvalidCredentials
+		return SessionTokens{}, domain.ErrInvalidCredentials
 	}
 
 	user, err := h.users.FindByEmail(ctx, email)
 	if errors.Is(err, errs.ErrNotFound) || errs.Is(err, errs.CodeNotFound) {
 		h.hasher.DummyVerify(ctx, cmd.Password)
-		return ports.SessionTokens{}, domain.ErrInvalidCredentials
+		return SessionTokens{}, domain.ErrInvalidCredentials
 	}
 	if err != nil {
-		return ports.SessionTokens{}, err
+		return SessionTokens{}, err
 	}
 
 	now := h.clock.Now()
 	if user.Deleted() || !user.CanAttemptLogin(now) {
 		h.hasher.DummyVerify(ctx, cmd.Password)
-		return ports.SessionTokens{}, domain.ErrInvalidCredentials
+		return SessionTokens{}, domain.ErrInvalidCredentials
 	}
 
 	ok, needsRehash, err := h.hasher.Verify(ctx, cmd.Password, user.PasswordHash())
 	if err != nil {
-		return ports.SessionTokens{}, err
+		return SessionTokens{}, err
 	}
 	if !ok {
-		return ports.SessionTokens{}, recordFailedLogin(ctx, h.users, h.txMgr, h.events, user.ID(), now, domain.ErrInvalidCredentials)
+		return SessionTokens{}, recordFailedLogin(ctx, h.users, h.txMgr, h.events, user.ID(), now, domain.ErrInvalidCredentials)
 	}
 	if err := user.CheckCanSignIn(); err != nil {
-		return ports.SessionTokens{}, err
+		return SessionTokens{}, err
 	}
 
 	var newHash string
 	if needsRehash {
 		if newHash, err = h.hasher.Hash(ctx, cmd.Password); err != nil {
-			return ports.SessionTokens{}, err
+			return SessionTokens{}, err
 		}
 	}
 	sess, tokens, err := newSessionTokens(h.cfg, now)
 	if err != nil {
-		return ports.SessionTokens{}, err
+		return SessionTokens{}, err
 	}
 
 	sessionID := ids.New()
@@ -119,12 +128,12 @@ func (h *LoginHandler) Handle(ctx context.Context, cmd ports.LoginCommand) (port
 		return h.sessions.StartSession(txCtx, u.ID(), sessionID, tokens, now)
 	})
 	if err != nil {
-		return ports.SessionTokens{}, err
+		return SessionTokens{}, err
 	}
 	return sess, nil
 }
 
-func recordFailedLogin(ctx context.Context, users ports.UserRepository, txMgr tx.Manager, pub events.Publisher, userID ids.ID, now time.Time, retErr error) error {
+func recordFailedLogin(ctx context.Context, users UserRepository, txMgr tx.Manager, pub events.Publisher, userID ids.ID, now time.Time, retErr error) error {
 	if err := txMgr.WithinTx(ctx, func(txCtx context.Context) error {
 		u, err := users.GetByIDForUpdate(txCtx, userID)
 		if err != nil {

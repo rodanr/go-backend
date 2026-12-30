@@ -1,7 +1,7 @@
 // Package postgres is the outbound PostgreSQL adapter of the notes feature. It
-// implements ports.NoteWriter, ports.NoteReader and ports.OwnerNoteDeleter
-// using sqlc-generated queries, joining any active transaction in ctx via
-// infra/postgres.QuerierFromContext. It never imports app/.
+// implements write persistence implicitly (without importing app/command) and
+// read projections returning query.NoteView DTOs using sqlc-generated queries,
+// joining any active transaction in ctx via infra/postgres.QuerierFromContext.
 package postgres
 
 import (
@@ -11,8 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"example.com/go-backend/internal/features/notes/app/query"
 	"example.com/go-backend/internal/features/notes/domain"
-	"example.com/go-backend/internal/features/notes/ports"
 	notesdb "example.com/go-backend/internal/gen/db/notes"
 	pg "example.com/go-backend/internal/infra/postgres"
 	"example.com/go-backend/internal/platform/errs"
@@ -20,15 +20,14 @@ import (
 	"example.com/go-backend/internal/platform/tx"
 )
 
-// Repository implements the notes persistence ports over PostgreSQL.
+// Repository implements the notes persistence interfaces over PostgreSQL.
 type Repository struct {
 	db pg.Querier
 }
 
 var (
-	_ ports.NoteWriter       = (*Repository)(nil)
-	_ ports.NoteReader       = (*Repository)(nil)
-	_ ports.OwnerNoteDeleter = (*Repository)(nil)
+	_ query.NoteGetter = (*Repository)(nil)
+	_ query.NoteLister = (*Repository)(nil)
 )
 
 // New returns a Repository backed by db (typically *pgxpool.Pool).
@@ -76,19 +75,19 @@ func (r *Repository) Save(ctx context.Context, n *domain.Note) (*domain.Note, er
 }
 
 // Get returns a NoteView owned by ownerID, or errs.ErrNotFound.
-func (r *Repository) Get(ctx context.Context, id, ownerID ids.ID) (ports.NoteView, error) {
+func (r *Repository) Get(ctx context.Context, id, ownerID ids.ID) (query.NoteView, error) {
 	row, err := r.queries(ctx).GetNote(ctx, id, ownerID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ports.NoteView{}, errs.ErrNotFound
+		return query.NoteView{}, errs.ErrNotFound
 	}
 	if err != nil {
-		return ports.NoteView{}, fmt.Errorf("get note %s: %w", id, err)
+		return query.NoteView{}, fmt.Errorf("get note %s: %w", id, err)
 	}
 	return viewFromRow(row), nil
 }
 
 // List returns up to p.Limit NoteViews owned by p.OwnerID, newest first.
-func (r *Repository) List(ctx context.Context, p ports.ListParams) ([]ports.NoteView, error) {
+func (r *Repository) List(ctx context.Context, p query.ListParams) ([]query.NoteView, error) {
 	q := r.queries(ctx)
 	limit := int32(p.Limit) //nolint:gosec // Limit is clamped by page.Limit
 	var rows []notesdb.Note
@@ -101,7 +100,7 @@ func (r *Repository) List(ctx context.Context, p ports.ListParams) ([]ports.Note
 	if err != nil {
 		return nil, fmt.Errorf("list notes: %w", err)
 	}
-	out := make([]ports.NoteView, len(rows))
+	out := make([]query.NoteView, len(rows))
 	for i, row := range rows {
 		out[i] = viewFromRow(row)
 	}

@@ -8,7 +8,6 @@ import (
 
 	"example.com/go-backend/internal/features/identity/app/command"
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
@@ -84,13 +83,13 @@ func (f *fakeHasher) DummyVerify(_ context.Context, _ string) { f.dummyCalls++ }
 
 type memSessions struct{ started int }
 
-func (m *memSessions) StartSession(context.Context, ids.ID, ids.ID, ports.Tokens, time.Time) error {
+func (m *memSessions) StartSession(context.Context, ids.ID, ids.ID, domain.Tokens, time.Time) error {
 	m.started++
 	return nil
 }
 
-func (m *memSessions) RotateRefresh(context.Context, []byte, ports.Tokens, time.Time, time.Time) (ports.RotateResult, error) {
-	return ports.RotateResult{Outcome: ports.Invalid}, nil
+func (m *memSessions) RotateRefresh(context.Context, []byte, domain.Tokens, time.Time, time.Time) (domain.RotateResult, error) {
+	return domain.RotateResult{Outcome: domain.Invalid}, nil
 }
 
 func (m *memSessions) RevokeSession(context.Context, ids.ID, time.Time) error { return nil }
@@ -109,17 +108,17 @@ func TestLoginAndAdminCreateUserWithoutDocker(t *testing.T) {
 	hasher := &fakeHasher{}
 	rec := &testutil.EventRecorder{}
 	limits := ratelimit.NewMemory(clk)
-	cfg := ports.DefaultConfig()
+	cfg := command.DefaultConfig()
 
 	createAdmin := command.NewAdminCreateUserHandler(users, hasher, tx.Noop{}, rec, clk)
 	login := command.NewLoginHandler(users, sessions, hasher, limits, tx.Noop{}, rec, clk, cfg)
 
-	if _, err := createAdmin.Handle(ctx, ports.AdminCreateUserCommand{Email: "alice@example.com", Password: "correct horse battery staple"}); err != nil {
+	if _, err := createAdmin.Handle(ctx, command.AdminCreateUser{Email: "alice@example.com", Password: "correct horse battery staple"}); err != nil {
 		t.Fatalf("AdminCreateUser: %v", err)
 	}
 
 	// Unknown user burns DummyVerify and returns ErrInvalidCredentials.
-	if _, err := login.Handle(ctx, ports.LoginCommand{Email: "nobody@example.com", Password: "wrong"}); !errs.Is(err, domain.CodeInvalidCredentials) {
+	if _, err := login.Handle(ctx, command.Login{Email: "nobody@example.com", Password: "wrong"}); !errs.Is(err, domain.CodeInvalidCredentials) {
 		t.Fatalf("unknown login err = %v", err)
 	}
 	if hasher.dummyCalls != 1 {
@@ -127,7 +126,7 @@ func TestLoginAndAdminCreateUserWithoutDocker(t *testing.T) {
 	}
 
 	// Valid login succeeds and emits LoginSucceeded without personal data.
-	toks, err := login.Handle(ctx, ports.LoginCommand{Email: "alice@example.com", Password: "correct horse battery staple"})
+	toks, err := login.Handle(ctx, command.Login{Email: "alice@example.com", Password: "correct horse battery staple"})
 	if err != nil || toks.AccessToken == "" || sessions.started != 1 {
 		t.Fatalf("login = (%+v, %v), started=%d", toks, err, sessions.started)
 	}

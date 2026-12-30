@@ -5,7 +5,8 @@ import (
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
-	"example.com/go-backend/internal/features/notes/ports"
+	"example.com/go-backend/internal/features/notes/app/command"
+	"example.com/go-backend/internal/features/notes/app/query"
 	"example.com/go-backend/internal/gen/api"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/errs"
@@ -19,7 +20,7 @@ func (h *Handler) CreateNote(ctx context.Context, req api.CreateNoteRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	note, err := h.cmds.Create.Handle(ctx, ports.CreateNoteCommand{
+	note, err := h.app.Commands.Create.Handle(ctx, command.CreateNote{
 		OwnerID: owner,
 		Title:   req.Body.Title,
 		Body:    deref(req.Body.Body),
@@ -29,7 +30,7 @@ func (h *Handler) CreateNote(ctx context.Context, req api.CreateNoteRequestObjec
 	}
 	etag, location := httpx.ETag(note.Version), "/v1/notes/"+note.ID.String()
 	return api.CreateNote201JSONResponse{
-		Body:    toNote(note),
+		Body:    toCommandNote(note),
 		Headers: api.CreateNote201ResponseHeaders{ETag: &etag, Location: &location},
 	}, nil
 }
@@ -40,7 +41,7 @@ func (h *Handler) ListNotes(ctx context.Context, req api.ListNotesRequestObject)
 	if err != nil {
 		return nil, err
 	}
-	res, err := h.queries.List.Handle(ctx, ports.ListNotesQuery{
+	res, err := h.app.Queries.List.Handle(ctx, query.ListNotes{
 		OwnerID:         owner,
 		Limit:           req.Params.Limit,
 		Cursor:          deref(req.Params.Cursor),
@@ -52,7 +53,7 @@ func (h *Handler) ListNotes(ctx context.Context, req api.ListNotesRequestObject)
 
 	items := make([]api.Note, len(res.Items))
 	for i, n := range res.Items {
-		items[i] = toNote(n)
+		items[i] = toQueryNote(n)
 	}
 	out := api.ListNotes200JSONResponse{Items: items}
 	if res.NextCursor != "" {
@@ -67,7 +68,7 @@ func (h *Handler) GetNote(ctx context.Context, req api.GetNoteRequestObject) (ap
 	if err != nil {
 		return nil, err
 	}
-	note, err := h.queries.Get.Handle(ctx, ports.GetNoteQuery{
+	note, err := h.app.Queries.Get.Handle(ctx, query.GetNote{
 		OwnerID: owner,
 		NoteID:  ids.ID(req.Id),
 	})
@@ -75,7 +76,7 @@ func (h *Handler) GetNote(ctx context.Context, req api.GetNoteRequestObject) (ap
 		return nil, err
 	}
 	etag := httpx.ETag(note.Version)
-	return api.GetNote200JSONResponse{Body: toNote(note), Headers: api.GetNote200ResponseHeaders{ETag: &etag}}, nil
+	return api.GetNote200JSONResponse{Body: toQueryNote(note), Headers: api.GetNote200ResponseHeaders{ETag: &etag}}, nil
 }
 
 // UpdateNote implements PUT /v1/notes/{id}.
@@ -91,7 +92,7 @@ func (h *Handler) UpdateNote(ctx context.Context, req api.UpdateNoteRequestObjec
 	if ifVersion == nil {
 		return nil, errs.ErrPreconditionRequired
 	}
-	note, err := h.cmds.Update.Handle(ctx, ports.UpdateNoteCommand{
+	note, err := h.app.Commands.Update.Handle(ctx, command.UpdateNote{
 		ActorID:   actor,
 		NoteID:    ids.ID(req.Id),
 		Title:     req.Body.Title,
@@ -102,7 +103,7 @@ func (h *Handler) UpdateNote(ctx context.Context, req api.UpdateNoteRequestObjec
 		return nil, err
 	}
 	etag := httpx.ETag(note.Version)
-	return api.UpdateNote200JSONResponse{Body: toNote(note), Headers: api.UpdateNote200ResponseHeaders{ETag: &etag}}, nil
+	return api.UpdateNote200JSONResponse{Body: toCommandNote(note), Headers: api.UpdateNote200ResponseHeaders{ETag: &etag}}, nil
 }
 
 // ArchiveNote implements POST /v1/notes/{id}/archive.
@@ -111,7 +112,7 @@ func (h *Handler) ArchiveNote(ctx context.Context, req api.ArchiveNoteRequestObj
 	if err != nil {
 		return nil, err
 	}
-	if err := h.cmds.Archive.Handle(ctx, ports.ArchiveNoteCommand{
+	if err := h.app.Commands.Archive.Handle(ctx, command.ArchiveNote{
 		ActorID: actor,
 		NoteID:  ids.ID(req.Id),
 	}); err != nil {
@@ -120,7 +121,20 @@ func (h *Handler) ArchiveNote(ctx context.Context, req api.ArchiveNoteRequestObj
 	return api.ArchiveNote204Response{}, nil
 }
 
-func toNote(n ports.NoteView) api.Note {
+func toCommandNote(n command.NoteView) api.Note {
+	return api.Note{
+		Id:         openapi_types.UUID(n.ID),
+		Title:      n.Title,
+		Body:       n.Body,
+		Archived:   n.Archived,
+		ArchivedAt: n.ArchivedAt,
+		CreatedAt:  n.CreatedAt,
+		UpdatedAt:  n.UpdatedAt,
+		Version:    n.Version,
+	}
+}
+
+func toQueryNote(n query.NoteView) api.Note {
 	return api.Note{
 		Id:         openapi_types.UUID(n.ID),
 		Title:      n.Title,

@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"example.com/go-backend/internal/features/identity/app/command"
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 )
 
 func TestVerifyEmailRejectsJunk(t *testing.T) {
@@ -24,7 +24,7 @@ func TestVerificationRequiresTheSignupPasswordSoASquatterCannotHaveTheOwnerActiv
 	ctx := context.Background()
 
 	// A squatter registers the victim's address with a password only they know.
-	if err := e.svc.Signup(ctx, ports.SignupCommand{Email: "victim@example.com", Password: "the squatters long password"}); err != nil {
+	if err := e.svc.Signup(ctx, command.Signup{Email: "victim@example.com", Password: "the squatters long password"}); err != nil {
 		t.Fatal(err)
 	}
 	link := e.mail.lastToken(t, "victim@example.com")

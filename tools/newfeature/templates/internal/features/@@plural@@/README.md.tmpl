@@ -7,12 +7,12 @@ Personal @@plural@@ owned by one user.
 | Folder | What lives there |
 | --- | --- |
 | `domain/` | Pure business rules: encapsulated `@@Singular@@` aggregate (`@@singular@@.go`), domain events (`events.go`), and error codes (`errors.go`). Zero I/O, no database, no HTTP, no clock. |
-| `ports/` | Explicit Hexagonal boundary (zero implementations): inbound command/query contracts and view DTOs (`inbound.go`), and narrow outbound persistence ports (`outbound.go`). |
-| `app/command/` | Write use cases (`create.go`, `update.go`, `archive.go`, `erase.go`). Orchestrate `domain/`, `ports/`, `tx.Manager`, and `events.Publisher`. |
-| `app/query/` | Read use cases (`get.go`, `list.go`). Read directly through `ports.@@Singular@@Reader` into `ports.@@Singular@@View` DTOs. |
-| `adapters/postgres/` | Outbound persistence adapter implementing `ports.@@Singular@@Writer`, `ports.@@Singular@@Reader`, and `ports.Owner@@Singular@@Deleter` over Postgres + sqlc. Never imports `app/`. |
-| `adapters/httpapi/` | Inbound HTTP adapter implementing the OpenAPI strict server over `ports/` inbound handlers. Never imports `adapters/postgres/` or `domain/`. |
-| `adapters/worker/` | Inbound async adapter subscribing to cross-feature events and calling `ports/` inbound commands. |
+| `app/` | Application facade (`app.go`) grouping `Commands` and `Queries` into `Application`. |
+| `app/command/` | Write use cases (`create.go`, `update.go`, `archive.go`, `erase.go`) colocating each command struct, handler contract, narrow consumer-side persistence interface, and handler implementation. Orchestrates `domain/`, `tx.Manager`, and `events.Publisher`. |
+| `app/query/` | Read use cases (`get.go`, `list.go`) colocating each query struct, read DTO (`@@Singular@@View`), narrow read-model interface, and handler implementation. |
+| `adapters/postgres/` | Outbound persistence adapter implementing write persistence (implicitly via `domain/`) and read projections (`app/query.@@Singular@@View`) over Postgres + sqlc. Never imports `app/` or `app/command/`. |
+| `adapters/httpapi/` | Inbound HTTP adapter implementing the OpenAPI strict server over `app.Application`. Never imports `adapters/postgres/` or `domain/`. |
+| `adapters/worker/` | Inbound async adapter subscribing to cross-feature events and calling `app.Commands`. |
 | `events/` | Public, versioned integration event contract other features may import. |
 
 ## Language

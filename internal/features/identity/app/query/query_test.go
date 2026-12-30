@@ -7,7 +7,6 @@ import (
 
 	"example.com/go-backend/internal/features/identity/app/query"
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
@@ -15,19 +14,19 @@ import (
 )
 
 type stubAccountReader struct {
-	acct ports.AccountView
+	acct query.AccountView
 	err  error
 }
 
-func (s stubAccountReader) GetAccount(context.Context, ids.ID) (ports.AccountView, error) {
+func (s stubAccountReader) GetAccount(context.Context, ids.ID) (query.AccountView, error) {
 	return s.acct, s.err
 }
 
 type stubSessionReader struct {
-	rows []ports.SessionInfo
+	rows []query.SessionInfo
 }
 
-func (s stubSessionReader) ListSessions(context.Context, ids.ID, time.Time, time.Time, int) ([]ports.SessionInfo, error) {
+func (s stubSessionReader) ListSessions(context.Context, ids.ID, time.Time, time.Time, int) ([]query.SessionInfo, error) {
 	return s.rows, nil
 }
 
@@ -47,25 +46,25 @@ func TestIdentityQueriesWithoutDocker(t *testing.T) {
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 	acct, err := query.NewGetMeHandler(stubAccountReader{
-		acct: ports.AccountView{ID: uid, Email: "alice@example.com", EmailVerified: true, CreatedAt: now},
-	}).Handle(context.Background(), ports.GetMeQuery{UserID: uid})
+		acct: query.AccountView{ID: uid, Email: "alice@example.com", EmailVerified: true, CreatedAt: now},
+	}).Handle(context.Background(), query.GetMe{UserID: uid})
 	if err != nil || acct.Email != "alice@example.com" {
 		t.Fatalf("GetMe = (%+v, %v)", acct, err)
 	}
 
 	sessions, err := query.NewListSessionsHandler(stubSessionReader{
-		rows: []ports.SessionInfo{{ID: s1, CreatedAt: now}, {ID: s2, CreatedAt: now.Add(-time.Hour)}},
-	}, clock.Fixed(now), 24*time.Hour).Handle(context.Background(), ports.ListSessionsQuery{UserID: uid, CurrentSessionID: s1})
+		rows: []query.SessionInfo{{ID: s1, CreatedAt: now}, {ID: s2, CreatedAt: now.Add(-time.Hour)}},
+	}, clock.Fixed(now), 24*time.Hour).Handle(context.Background(), query.ListSessions{UserID: uid, CurrentSessionID: s1})
 	if err != nil || len(sessions) != 2 || !sessions[0].Current || sessions[1].Current {
 		t.Fatalf("ListSessions = (%+v, %v)", sessions, err)
 	}
 
 	authH := query.NewAuthenticateHandler(stubTokenAuth{uid: uid, sid: s1}, clock.Fixed(now), 90*24*time.Hour)
-	if _, err := authH.Handle(context.Background(), ports.AuthenticateQuery{AccessToken: "bad"}); !errs.Is(err, errs.CodeUnauthenticated) {
+	if _, err := authH.Handle(context.Background(), query.Authenticate{AccessToken: "bad"}); !errs.Is(err, errs.CodeUnauthenticated) {
 		t.Fatalf("malformed token err = %v, want unauthenticated", err)
 	}
 	plain, _, _ := token.New(domain.TokenPrefixAccess)
-	p, err := authH.Handle(context.Background(), ports.AuthenticateQuery{AccessToken: plain})
+	p, err := authH.Handle(context.Background(), query.Authenticate{AccessToken: plain})
 	if err != nil || p.UserID != uid || p.SessionID != s1 {
 		t.Fatalf("Authenticate = (%+v, %v)", p, err)
 	}

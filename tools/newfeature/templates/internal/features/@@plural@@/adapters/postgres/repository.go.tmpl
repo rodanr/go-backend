@@ -1,7 +1,7 @@
 // Package postgres is the outbound PostgreSQL adapter of the @@plural@@ feature. It
-// implements ports.@@Singular@@Writer, ports.@@Singular@@Reader and ports.Owner@@Singular@@Deleter
-// using sqlc-generated queries, joining any active transaction in ctx via
-// infra/postgres.QuerierFromContext. It never imports app/.
+// implements write persistence implicitly (without importing app/command) and
+// read projections returning query.@@Singular@@View DTOs using sqlc-generated queries,
+// joining any active transaction in ctx via infra/postgres.QuerierFromContext.
 package postgres
 
 import (
@@ -11,8 +11,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"example.com/go-backend/internal/features/@@plural@@/app/query"
 	"example.com/go-backend/internal/features/@@plural@@/domain"
-	"example.com/go-backend/internal/features/@@plural@@/ports"
 	@@plural@@db "example.com/go-backend/internal/gen/db/@@plural@@"
 	pg "example.com/go-backend/internal/infra/postgres"
 	"example.com/go-backend/internal/platform/errs"
@@ -20,15 +20,14 @@ import (
 	"example.com/go-backend/internal/platform/tx"
 )
 
-// Repository implements the @@plural@@ persistence ports over PostgreSQL.
+// Repository implements the @@plural@@ persistence interfaces over PostgreSQL.
 type Repository struct {
 	db pg.Querier
 }
 
 var (
-	_ ports.@@Singular@@Writer       = (*Repository)(nil)
-	_ ports.@@Singular@@Reader       = (*Repository)(nil)
-	_ ports.Owner@@Singular@@Deleter = (*Repository)(nil)
+	_ query.@@Singular@@Getter = (*Repository)(nil)
+	_ query.@@Singular@@Lister = (*Repository)(nil)
 )
 
 // New returns a Repository backed by db (typically *pgxpool.Pool).
@@ -76,19 +75,19 @@ func (r *Repository) Save(ctx context.Context, n *domain.@@Singular@@) (*domain.
 }
 
 // Get returns a @@Singular@@View owned by ownerID, or errs.ErrNotFound.
-func (r *Repository) Get(ctx context.Context, id, ownerID ids.ID) (ports.@@Singular@@View, error) {
+func (r *Repository) Get(ctx context.Context, id, ownerID ids.ID) (query.@@Singular@@View, error) {
 	row, err := r.queries(ctx).Get@@Singular@@(ctx, id, ownerID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ports.@@Singular@@View{}, errs.ErrNotFound
+		return query.@@Singular@@View{}, errs.ErrNotFound
 	}
 	if err != nil {
-		return ports.@@Singular@@View{}, fmt.Errorf("get @@singular@@ %s: %w", id, err)
+		return query.@@Singular@@View{}, fmt.Errorf("get @@singular@@ %s: %w", id, err)
 	}
 	return viewFromRow(row), nil
 }
 
 // List returns up to p.Limit @@Singular@@Views owned by p.OwnerID, newest first.
-func (r *Repository) List(ctx context.Context, p ports.ListParams) ([]ports.@@Singular@@View, error) {
+func (r *Repository) List(ctx context.Context, p query.ListParams) ([]query.@@Singular@@View, error) {
 	q := r.queries(ctx)
 	limit := int32(p.Limit) //nolint:gosec // Limit is clamped by page.Limit
 	var rows []@@plural@@db.@@Singular@@
@@ -101,7 +100,7 @@ func (r *Repository) List(ctx context.Context, p ports.ListParams) ([]ports.@@Si
 	if err != nil {
 		return nil, fmt.Errorf("list @@plural@@: %w", err)
 	}
-	out := make([]ports.@@Singular@@View, len(rows))
+	out := make([]query.@@Singular@@View, len(rows))
 	for i, row := range rows {
 		out[i] = viewFromRow(row)
 	}

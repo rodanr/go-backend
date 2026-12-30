@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"example.com/go-backend/internal/features/identity/domain"
-	"example.com/go-backend/internal/features/identity/ports"
 	identitydb "example.com/go-backend/internal/gen/db/identity"
 	"example.com/go-backend/internal/platform/ids"
 )
@@ -17,7 +16,7 @@ import (
 const emailTokenLockNamespace = 7302411
 
 // CreateEmailToken stores a single-use token and invalidates earlier unused ones.
-func (r *Repository) CreateEmailToken(ctx context.Context, userID ids.ID, purpose ports.EmailPurpose, hash []byte, expires, now time.Time) error {
+func (r *Repository) CreateEmailToken(ctx context.Context, userID ids.ID, purpose domain.EmailPurpose, hash []byte, expires, now time.Time) error {
 	return r.inTx(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1::int, hashtext($2))`, emailTokenLockNamespace, userID.String()+":"+string(purpose)); err != nil {
 			return fmt.Errorf("lock email token issuance: %w", err)
@@ -36,7 +35,7 @@ func (r *Repository) CreateEmailToken(ctx context.Context, userID ids.ID, purpos
 }
 
 // PeekEmailToken returns the user a still-valid token belongs to without consuming it.
-func (r *Repository) PeekEmailToken(ctx context.Context, hash []byte, purpose ports.EmailPurpose, now time.Time) (ids.ID, error) {
+func (r *Repository) PeekEmailToken(ctx context.Context, hash []byte, purpose domain.EmailPurpose, now time.Time) (ids.ID, error) {
 	userID, err := r.queries(ctx).PeekEmailToken(ctx, identitydb.PeekEmailTokenParams{TokenHash: hash, Purpose: string(purpose), Now: now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ids.Nil(), domain.ErrInvalidToken
@@ -48,7 +47,7 @@ func (r *Repository) PeekEmailToken(ctx context.Context, hash []byte, purpose po
 }
 
 // ConsumeEmailToken marks a token used and returns its user.
-func (r *Repository) ConsumeEmailToken(ctx context.Context, hash []byte, purpose ports.EmailPurpose, now time.Time) (ids.ID, error) {
+func (r *Repository) ConsumeEmailToken(ctx context.Context, hash []byte, purpose domain.EmailPurpose, now time.Time) (ids.ID, error) {
 	userID, err := r.queries(ctx).ConsumeEmailToken(ctx, identitydb.ConsumeEmailTokenParams{TokenHash: hash, Purpose: string(purpose), Now: &now})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ids.Nil(), domain.ErrInvalidToken

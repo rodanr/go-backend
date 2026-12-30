@@ -13,9 +13,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	identitypg "example.com/go-backend/internal/features/identity/adapters/postgres"
+	identityapp "example.com/go-backend/internal/features/identity/app"
 	"example.com/go-backend/internal/features/identity/app/command"
 	"example.com/go-backend/internal/features/identity/app/query"
-	"example.com/go-backend/internal/features/identity/ports"
 	pg "example.com/go-backend/internal/infra/postgres"
 	pgratelimit "example.com/go-backend/internal/infra/postgres/ratelimit"
 	"example.com/go-backend/internal/infra/river"
@@ -116,17 +116,17 @@ func (m *mailbox) lastTokenFor(addr string) string {
 // testFacade delegates to the new CQRS command & query handlers so the full
 // identity security test suite exercises the exact production handlers.
 type testFacade struct {
-	cmds    ports.Commands
-	queries ports.Queries
+	cmds    identityapp.Commands
+	queries identityapp.Queries
 }
 
-func newTestFacade(pool *pgxpool.Pool, repo *identitypg.Repository, hasher ports.PasswordHasher, rec *testutil.EventRecorder, jobClient jobs.Enqueuer, clk clock.Clock, cfg ports.Config) *testFacade {
+func newTestFacade(pool *pgxpool.Pool, repo *identitypg.Repository, hasher command.PasswordHasher, rec *testutil.EventRecorder, jobClient jobs.Enqueuer, clk clock.Clock, cfg command.Config) *testFacade {
 	txMgr := pg.NewTxManager(pool)
 	limits := pgratelimit.New(pool, clk)
 	mq := mail.NewQueue(jobClient)
 	log := slog.New(slog.DiscardHandler)
 	return &testFacade{
-		cmds: ports.Commands{
+		cmds: identityapp.Commands{
 			Signup:               command.NewSignupHandler(repo, repo, repo, hasher, limits, txMgr, rec, mq, clk, log, cfg),
 			VerifyEmail:          command.NewVerifyEmailHandler(repo, repo, hasher, txMgr, rec, clk),
 			Login:                command.NewLoginHandler(repo, repo, hasher, limits, txMgr, rec, clk, cfg),
@@ -146,7 +146,7 @@ func newTestFacade(pool *pgxpool.Pool, repo *identitypg.Repository, hasher ports
 			Cleanup:              command.NewCleanupHandler(repo, clk, log),
 			RecordAudit:          command.NewRecordAuditHandler(repo),
 		},
-		queries: ports.Queries{
+		queries: identityapp.Queries{
 			GetMe:        query.NewGetMeHandler(repo),
 			ListSessions: query.NewListSessionsHandler(repo, clk, cfg.MaxSessionAge),
 			Authenticate: query.NewAuthenticateHandler(repo, clk, cfg.MaxSessionAge),
@@ -154,83 +154,83 @@ func newTestFacade(pool *pgxpool.Pool, repo *identitypg.Repository, hasher ports
 	}
 }
 
-func (f *testFacade) Signup(ctx context.Context, in ports.SignupCommand) error {
+func (f *testFacade) Signup(ctx context.Context, in command.Signup) error {
 	return f.cmds.Signup.Handle(ctx, in)
 }
 
-func (f *testFacade) VerifyEmail(ctx context.Context, in ports.VerifyEmailCommand) error {
+func (f *testFacade) VerifyEmail(ctx context.Context, in command.VerifyEmail) error {
 	return f.cmds.VerifyEmail.Handle(ctx, in)
 }
 
-func (f *testFacade) Login(ctx context.Context, in ports.LoginCommand) (ports.SessionTokens, error) {
+func (f *testFacade) Login(ctx context.Context, in command.Login) (command.SessionTokens, error) {
 	return f.cmds.Login.Handle(ctx, in)
 }
 
-func (f *testFacade) Refresh(ctx context.Context, tok string) (ports.SessionTokens, error) {
-	return f.cmds.Refresh.Handle(ctx, ports.RefreshSessionCommand{RefreshToken: tok})
+func (f *testFacade) Refresh(ctx context.Context, tok string) (command.SessionTokens, error) {
+	return f.cmds.Refresh.Handle(ctx, command.RefreshSession{RefreshToken: tok})
 }
 
 func (f *testFacade) Logout(ctx context.Context, sid ids.ID) error {
-	return f.cmds.Logout.Handle(ctx, ports.LogoutCommand{SessionID: sid})
+	return f.cmds.Logout.Handle(ctx, command.Logout{SessionID: sid})
 }
 
 func (f *testFacade) LogoutAll(ctx context.Context, uid ids.ID) error {
-	return f.cmds.LogoutAll.Handle(ctx, ports.LogoutAllCommand{UserID: uid})
+	return f.cmds.LogoutAll.Handle(ctx, command.LogoutAll{UserID: uid})
 }
 
 func (f *testFacade) EndSession(ctx context.Context, uid, sid ids.ID) error {
-	return f.cmds.RevokeSession.Handle(ctx, ports.RevokeSessionCommand{UserID: uid, SessionID: sid})
+	return f.cmds.RevokeSession.Handle(ctx, command.RevokeSession{UserID: uid, SessionID: sid})
 }
 
-func (f *testFacade) ChangePassword(ctx context.Context, uid ids.ID, in ports.ChangePasswordCommand) error {
+func (f *testFacade) ChangePassword(ctx context.Context, uid ids.ID, in command.ChangePassword) error {
 	in.UserID = uid
 	return f.cmds.ChangePassword.Handle(ctx, in)
 }
 
 func (f *testFacade) RequestPasswordReset(ctx context.Context, email string) error {
-	return f.cmds.RequestPasswordReset.Handle(ctx, ports.RequestPasswordResetCommand{Email: email})
+	return f.cmds.RequestPasswordReset.Handle(ctx, command.RequestPasswordReset{Email: email})
 }
 
 func (f *testFacade) HandlePasswordReset(ctx context.Context, email string) error {
-	return f.cmds.HandlePasswordReset.Handle(ctx, ports.HandlePasswordResetCommand{Email: email})
+	return f.cmds.HandlePasswordReset.Handle(ctx, command.HandlePasswordReset{Email: email})
 }
 
-func (f *testFacade) ConfirmPasswordReset(ctx context.Context, in ports.ConfirmPasswordResetCommand) error {
+func (f *testFacade) ConfirmPasswordReset(ctx context.Context, in command.ConfirmPasswordReset) error {
 	return f.cmds.ConfirmPasswordReset.Handle(ctx, in)
 }
 
-func (f *testFacade) DeleteAccount(ctx context.Context, uid ids.ID, in ports.DeleteAccountCommand) error {
+func (f *testFacade) DeleteAccount(ctx context.Context, uid ids.ID, in command.DeleteAccount) error {
 	in.UserID = uid
 	return f.cmds.DeleteAccount.Handle(ctx, in)
 }
 
 func (f *testFacade) DeleteAccountOf(ctx context.Context, email string) error {
-	return f.cmds.AdminDeleteAccount.Handle(ctx, ports.AdminDeleteAccountCommand{Email: email})
+	return f.cmds.AdminDeleteAccount.Handle(ctx, command.AdminDeleteAccount{Email: email})
 }
 
 func (f *testFacade) CreateInvite(ctx context.Context, email string) (string, time.Time, error) {
-	r, err := f.cmds.AdminCreateInvite.Handle(ctx, ports.AdminCreateInviteCommand{Email: email})
+	r, err := f.cmds.AdminCreateInvite.Handle(ctx, command.AdminCreateInvite{Email: email})
 	return r.Code, r.Expires, err
 }
 
 func (f *testFacade) CreateUser(ctx context.Context, email, pw string) (ids.ID, error) {
-	return f.cmds.AdminCreateUser.Handle(ctx, ports.AdminCreateUserCommand{Email: email, Password: pw})
+	return f.cmds.AdminCreateUser.Handle(ctx, command.AdminCreateUser{Email: email, Password: pw})
 }
 
 func (f *testFacade) RevokeSessionsOf(ctx context.Context, email string) error {
-	return f.cmds.AdminRevokeSessions.Handle(ctx, ports.AdminRevokeSessionsCommand{Email: email})
+	return f.cmds.AdminRevokeSessions.Handle(ctx, command.AdminRevokeSessions{Email: email})
 }
 
-func (f *testFacade) Me(ctx context.Context, uid ids.ID) (ports.AccountView, error) {
-	return f.queries.GetMe.Handle(ctx, ports.GetMeQuery{UserID: uid})
+func (f *testFacade) Me(ctx context.Context, uid ids.ID) (query.AccountView, error) {
+	return f.queries.GetMe.Handle(ctx, query.GetMe{UserID: uid})
 }
 
-func (f *testFacade) Sessions(ctx context.Context, uid, cur ids.ID) ([]ports.SessionView, error) {
-	return f.queries.ListSessions.Handle(ctx, ports.ListSessionsQuery{UserID: uid, CurrentSessionID: cur})
+func (f *testFacade) Sessions(ctx context.Context, uid, cur ids.ID) ([]query.SessionView, error) {
+	return f.queries.ListSessions.Handle(ctx, query.ListSessions{UserID: uid, CurrentSessionID: cur})
 }
 
 func (f *testFacade) Authenticate(ctx context.Context, tok string) (authctx.Principal, error) {
-	return f.queries.Authenticate.Handle(ctx, ports.AuthenticateQuery{AccessToken: tok})
+	return f.queries.Authenticate.Handle(ctx, query.Authenticate{AccessToken: tok})
 }
 
 type env struct {
@@ -252,7 +252,7 @@ func newEnv(t *testing.T, open bool) *env {
 	repo := identitypg.New(pool)
 	clk := clock.NewManual(start)
 	hasher := &countingHasher{Hasher: password.NewHasher(fastParams(), 4)}
-	cfg := ports.DefaultConfig()
+	cfg := command.DefaultConfig()
 	cfg.OpenSignup = open
 	if _, err := river.New(pool, jobClient, jobs.NewRegistry(), river.Config{Log: slog.New(slog.DiscardHandler)}); err != nil {
 		t.Fatal(err)
@@ -268,9 +268,9 @@ func (e *env) register(t *testing.T, email string) {
 	}
 }
 
-func (e *env) login(t *testing.T, email, pw string) (ports.SessionTokens, error) {
+func (e *env) login(t *testing.T, email, pw string) (command.SessionTokens, error) {
 	t.Helper()
-	return e.svc.Login(context.Background(), ports.LoginCommand{Email: email, Password: pw})
+	return e.svc.Login(context.Background(), command.Login{Email: email, Password: pw})
 }
 
 func (e *env) requestReset(t *testing.T, addr string) {
@@ -284,17 +284,17 @@ func (e *env) requestReset(t *testing.T, addr string) {
 	}
 }
 
-func (e *env) authenticated(s ports.SessionTokens) bool {
+func (e *env) authenticated(s command.SessionTokens) bool {
 	_, err := e.svc.Authenticate(context.Background(), s.AccessToken)
 	return err == nil
 }
 
 func (e *env) verify(t *testing.T, tok, pw string) error {
 	t.Helper()
-	return e.svc.VerifyEmail(context.Background(), ports.VerifyEmailCommand{Token: tok, Password: pw})
+	return e.svc.VerifyEmail(context.Background(), command.VerifyEmail{Token: tok, Password: pw})
 }
 
-func mustLogin(t *testing.T, e *env, email string) ports.SessionTokens {
+func mustLogin(t *testing.T, e *env, email string) command.SessionTokens {
 	t.Helper()
 	s, err := e.login(t, email, goodPassword)
 	if err != nil {
@@ -313,8 +313,8 @@ func code(err error) string {
 	return "<non-domain error: " + err.Error() + ">"
 }
 
-func (e *env) serviceWith(mod func(*ports.Config)) *testFacade {
-	cfg := ports.DefaultConfig()
+func (e *env) serviceWith(mod func(*command.Config)) *testFacade {
+	cfg := command.DefaultConfig()
 	mod(&cfg)
 	return newTestFacade(e.pool, e.repo, e.hasher, e.rec, e.jobs, e.clock, cfg)
 }

@@ -118,8 +118,8 @@ func TestRenderUsesTheNamesEverywhere(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		"internal/features/projects/domain/project.go", "internal/features/projects/ports/inbound.go",
-		"internal/features/projects/ports/outbound.go", "internal/features/projects/README.md",
+		"internal/features/projects/domain/project.go", "internal/features/projects/app/app.go",
+		"internal/features/projects/README.md",
 		"internal/features/projects/app/command/create.go", "internal/features/projects/app/query/get.go",
 		"internal/features/projects/adapters/postgres/repository.go",
 		"internal/features/projects/adapters/httpapi/handler.go", "internal/features/projects/adapters/httpapi/projects.go",

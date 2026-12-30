@@ -66,7 +66,7 @@ linters:
           list-mode: lax
           files:
             - "**/internal/features/*/domain/*.go"
-            - "**/internal/features/*/ports/*.go"
+            - "**/internal/features/*/app/*.go"
             - "**/internal/features/*/app/**/*.go"
             - "**/internal/features/*/adapters/httpapi/*.go"
             - "**/internal/features/*/adapters/worker/*.go"
@@ -74,9 +74,9 @@ linters:
             - "!$test"
           deny:
             - pkg: github.com/jackc/pgx
-              desc: domain, ports, app, httpapi, worker and events must not use pgx; database access belongs to adapters/postgres behind outbound ports
+              desc: domain, app, httpapi, worker and events must not use pgx; database access belongs to adapters/postgres behind consumer-side interfaces
             - pkg: github.com/riverqueue/river
-              desc: domain, ports, app, httpapi, worker and events must not use river; job execution belongs to internal/infra/river behind platform/jobs ports
+              desc: domain, app, httpapi, worker and events must not use river; job execution belongs to internal/infra/river behind platform/jobs ports
     exhaustive:
       default-signifies-exhaustive: true
     forbidigo:

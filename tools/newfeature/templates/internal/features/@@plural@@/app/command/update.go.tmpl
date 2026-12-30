@@ -3,29 +3,49 @@ package command
 import (
 	"context"
 
-	"example.com/go-backend/internal/features/@@plural@@/ports"
+	"example.com/go-backend/internal/features/@@plural@@/domain"
 	"example.com/go-backend/internal/platform/clock"
+	"example.com/go-backend/internal/platform/cqrs"
 	"example.com/go-backend/internal/platform/events"
+	"example.com/go-backend/internal/platform/ids"
 	"example.com/go-backend/internal/platform/tx"
 )
 
+// Update@@Singular@@ replaces a @@singular@@'s title and body under optimistic concurrency.
+type Update@@Singular@@ struct {
+	ActorID   ids.ID
+	@@Singular@@ID    ids.ID
+	Title     string
+	Body      string
+	IfVersion int
+}
+
+// Update@@Singular@@Handler is the decorated handler contract for Update@@Singular@@.
+type Update@@Singular@@Handler = cqrs.CommandResultHandler[Update@@Singular@@, @@Singular@@View]
+
+// @@Singular@@Updater loads, locks and saves an existing @@singular@@ aggregate.
+type @@Singular@@Updater interface {
+	GetForUpdate(ctx context.Context, id ids.ID) (*domain.@@Singular@@, error)
+	Save(ctx context.Context, n *domain.@@Singular@@) (*domain.@@Singular@@, error)
+}
+
 // UpdateHandler replaces a @@singular@@'s title and body under optimistic concurrency.
 type UpdateHandler struct {
-	writer ports.@@Singular@@Writer
+	writer @@Singular@@Updater
 	txMgr  tx.Manager
 	events events.Publisher
 	clock  clock.Clock
 }
 
 // NewUpdateHandler returns an UpdateHandler.
-func NewUpdateHandler(writer ports.@@Singular@@Writer, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *UpdateHandler {
+func NewUpdateHandler(writer @@Singular@@Updater, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *UpdateHandler {
 	return &UpdateHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements cqrs.CommandResultHandler[ports.Update@@Singular@@Command, ports.@@Singular@@View].
-func (h *UpdateHandler) Handle(ctx context.Context, cmd ports.Update@@Singular@@Command) (ports.@@Singular@@View, error) {
+// Handle implements Update@@Singular@@Handler.
+func (h *UpdateHandler) Handle(ctx context.Context, cmd Update@@Singular@@) (@@Singular@@View, error) {
 	now := h.clock.Now()
-	var view ports.@@Singular@@View
+	var view @@Singular@@View
 	err := h.txMgr.WithinTx(ctx, func(txCtx context.Context) error {
 		n, err := h.writer.GetForUpdate(txCtx, cmd.@@Singular@@ID)
 		if err != nil {
@@ -45,7 +65,7 @@ func (h *UpdateHandler) Handle(ctx context.Context, cmd ports.Update@@Singular@@
 		return nil
 	})
 	if err != nil {
-		return ports.@@Singular@@View{}, err
+		return @@Singular@@View{}, err
 	}
 	return view, nil
 }

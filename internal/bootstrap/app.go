@@ -8,6 +8,7 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -26,6 +27,7 @@ import (
 	pgratelimit "example.com/go-backend/internal/infra/postgres/ratelimit"
 	pgwebhook "example.com/go-backend/internal/infra/postgres/webhook"
 	"example.com/go-backend/internal/infra/river"
+	"example.com/go-backend/internal/infra/smtp"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/config"
@@ -34,11 +36,13 @@ import (
 	"example.com/go-backend/internal/platform/events"
 	"example.com/go-backend/internal/platform/health"
 	"example.com/go-backend/internal/platform/httpx"
+	"example.com/go-backend/internal/platform/idempotency"
 	"example.com/go-backend/internal/platform/jobs"
 	"example.com/go-backend/internal/platform/lifecycle"
 	"example.com/go-backend/internal/platform/mail"
 	"example.com/go-backend/internal/platform/metrics"
 	"example.com/go-backend/internal/platform/ratelimit"
+	"example.com/go-backend/internal/platform/resilience"
 	"example.com/go-backend/internal/platform/tx"
 	"example.com/go-backend/internal/platform/webhook"
 )
@@ -144,28 +148,10 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		opt(&o)
 	}
 
-	// Metrics: what the operator watches. The handler is served on its own listener
-	// (see Run), never on the public mux.
-	httpMetrics := metrics.NewHTTP()
-	cqrsMetrics := metrics.NewCQRS()
-	registry := metrics.NewRegistry()
-	registry.Register(httpMetrics)
-	registry.Register(cqrsMetrics)
-	registry.Register(metrics.NewRuntime(o.clock.Now()))
-	registry.Register(postgres.NewPoolMetrics(pool))
-	registry.Register(river.NewJobsMetrics(pool, o.clock))
-
-	hh := health.New(log, readyzTimeout)
-	hh.Add("database", func(ctx context.Context) error { return pool.Ping(ctx) })
-	hh.Add("migrations", func(ctx context.Context) error {
-		return postgres.MigrationsCurrent(ctx, pool, migrations.FS)
-	})
-
+	registry, httpMetrics, cqrsMetrics, hh := buildObservability(log, pool, o.clock)
 	resp := httpx.NewResponder(log)
 
-	// Background plumbing. The job client is created unbound and bound when the
-	// runner is built below, because stores (which publish events) and the mail
-	// queue must exist before the workers that depend on them are registered.
+	// Background plumbing: job client is bound when the River runner is built below.
 	evReg := events.NewRegistry()
 	jobReg := jobs.NewRegistry()
 	jobClient := river.NewClient()
@@ -181,7 +167,7 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		o.jobsPool = pool
 	}
 
-	// One limiter and idempotency store, shared by every instance through Postgres.
+	// Shared Postgres capability stores and their cleanup jobs.
 	limiter := pgratelimit.New(pool, o.clock)
 	pgratelimit.RegisterJobs(jobReg, pool, o.clock)
 	idempotencyStore := pgidempotency.New(pool)
@@ -196,10 +182,11 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	}
 	identityCmds, identityAuthn, identityHandler := wireIdentity(d)
 	if o.authn == nil {
-		o.authn = identityAuthn // bearer tokens are resolved by the identity feature
+		o.authn = identityAuthn
 	}
 	handlers := apiHandlers{identityAPI: identityHandler, notesAPI: wireNotes(d)}
 
+	// Register platform workers and build the River runner.
 	events.RegisterWorker(jobReg, evReg)
 	mail.RegisterWorker(jobReg, o.sender)
 	if o.webhooks != nil {
@@ -214,13 +201,55 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		return nil, err
 	}
 
+	handler, err := buildHTTP(cfg, log, handlers, o, hh, resp, httpMetrics, limiter, idempotencyStore, txMgr, webhookStore, jobClient)
+	if err != nil {
+		return nil, err
+	}
+	probes := buildProbes(cfg, log, hh, resp, httpMetrics)
+
+	return &App{
+		cfg:     cfg,
+		log:     log,
+		health:  hh,
+		handler: handler,
+		probes:  probes,
+		metrics: registry.Handler(),
+		admin:   &Admin{identity: identityCmds, jobs: river.NewInspector(pool)},
+		runner:  runner,
+	}, nil
+}
+
+func buildObservability(log *slog.Logger, pool *pgxpool.Pool, clk clock.Clock) (*metrics.Registry, *metrics.HTTP, *metrics.CQRS, *health.Handler) {
+	httpMetrics := metrics.NewHTTP()
+	cqrsMetrics := metrics.NewCQRS()
+	registry := metrics.NewRegistry()
+	registry.Register(httpMetrics)
+	registry.Register(cqrsMetrics)
+	registry.Register(metrics.NewRuntime(clk.Now()))
+	registry.Register(postgres.NewPoolMetrics(pool))
+	registry.Register(river.NewJobsMetrics(pool, clk))
+
+	hh := health.New(log, readyzTimeout)
+	hh.Add("database", func(ctx context.Context) error { return pool.Ping(ctx) })
+	hh.Add("migrations", func(ctx context.Context) error {
+		return postgres.MigrationsCurrent(ctx, pool, migrations.FS)
+	})
+	return registry, httpMetrics, cqrsMetrics, hh
+}
+
+func buildHTTP(
+	cfg config.Config, log *slog.Logger, handlers apiHandlers, o options,
+	hh *health.Handler, resp *httpx.Responder, httpMetrics *metrics.HTTP,
+	limiter ratelimit.Limiter, idempotencyStore idempotency.Store,
+	txMgr tx.Manager, webhookStore webhook.Store, jobClient jobs.Enqueuer,
+) (http.Handler, error) {
 	spec, err := api.GetSpec()
 	if err != nil {
 		return nil, fmt.Errorf("load embedded OpenAPI spec: %w", err)
 	}
 
-	// The generated routes live on their own mux so the contract validator and
-	// authentication wrap exactly the API, never /livez, /readyz or webhooks.
+	// Generated routes live on their own mux so contract validation, auth, and
+	// idempotency wrap exactly /v1/, never /livez, /readyz, or webhooks.
 	apiMux := http.NewServeMux()
 	api.HandlerWithOptions(
 		api.NewStrictHandlerWithOptions(handlers, nil, api.StrictHTTPServerOptions{
@@ -230,8 +259,6 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		api.StdHTTPServerOptions{
 			BaseRouter: apiMux,
 			ErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-				// The binder's text names Go types and echoes the offending value; the
-				// client gets a fixed message, the log keeps the detail.
 				log.DebugContext(r.Context(), "request parameter rejected", "error", err)
 				resp.Status(w, r, http.StatusBadRequest, errs.CodeInvalidRequest, "a path or query parameter is invalid")
 			},
@@ -240,27 +267,21 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	apiMux.HandleFunc("/", resp.NotFound)
 
 	trust := httpx.ProxyTrust{Header: cfg.TrustedProxyHeader, Hops: cfg.TrustedProxyHops}
-
 	idempotentRoutes := httpx.IdempotentRoutesFromSpec(spec)
 	idempotentAPI := httpx.Idempotency(idempotencyStore, o.clock, cfg.RequestTimeout+30*time.Second, idempotentRoutes, resp)(apiMux)
-
 	tieredLimiter := ratelimit.NewTiered(ratelimit.NewMemory(o.clock), limiter)
+
 	mux := http.NewServeMux()
 	hh.Register(mux)
 	mux.Handle("/v1/", httpx.Chain(idempotentAPI,
-		httpx.RouteFrom(apiMux),           // so the access log names the real route, also for requests rejected below
-		httpx.Timeout(cfg.RequestTimeout), // outermost: bounds every step below, including the database calls
-		// Cheapest checks first: throttle per client IP before any token lookup or
-		// body parsing, tighter for the credential endpoints. Both limiters check
-		// an in-memory guard first so a single-IP flood cannot exhaust DB_MAX_CONNS.
+		httpx.RouteFrom(apiMux),
+		httpx.Timeout(cfg.RequestTimeout),
 		httpx.OnPrefix("/v1/auth/", httpx.RateLimit(tieredLimiter, "auth", cfg.AuthRateLimit, time.Minute, trust, resp)),
 		httpx.RateLimit(tieredLimiter, "api", cfg.APIRateLimit, time.Minute, trust, resp),
-		authctx.Middleware(), // installs the principal holder before validation and authentication
-		httpx.ValidateAndAuthenticate(spec, o.authn, resp), // security first, then the contract, then idempotency
+		authctx.Middleware(),
+		httpx.ValidateAndAuthenticate(spec, o.authn, resp),
 	))
 	if o.webhooks != nil {
-		// Outside the OpenAPI contract: signatures are verified over the raw body.
-		// Same request deadline as the API; unknown providers get a problem too.
 		hooks := http.NewServeMux()
 		o.webhooks.Mount(hooks, txMgr, webhookStore, jobClient, resp, log)
 		hooks.HandleFunc("/", resp.NotFound)
@@ -274,29 +295,57 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 			})
 		}
 	}
-	mux.HandleFunc("/", resp.NotFound) // lowest priority: anything unmatched
+	mux.HandleFunc("/", resp.NotFound)
 
-	handler := httpx.Chain(mux,
+	return httpx.Chain(mux,
 		httpx.RequestIDMiddleware(),
 		infraotel.HTTPMiddleware("http"),
 		httpx.AccessLog(log, httpMetrics),
 		httpx.Recover(log, resp),
 		httpx.SecurityHeaders(cfg.IsProduction()),
 		httpx.MaxBody(maxBodyBytes),
-	)
+	), nil
+}
 
+func buildProbes(cfg config.Config, log *slog.Logger, hh *health.Handler, resp *httpx.Responder, httpMetrics *metrics.HTTP) http.Handler {
 	probeMux := http.NewServeMux()
 	hh.Register(probeMux)
 	probeMux.HandleFunc("/", resp.NotFound)
-	probes := httpx.Chain(probeMux,
+	return httpx.Chain(probeMux,
 		httpx.RequestIDMiddleware(),
 		httpx.AccessLog(log, httpMetrics),
 		httpx.Recover(log, resp),
 		httpx.SecurityHeaders(cfg.IsProduction()),
 	)
-
-	return &App{cfg: cfg, log: log, health: hh, handler: handler, probes: probes, metrics: registry.Handler(), admin: &Admin{identity: identityCmds, jobs: river.NewInspector(pool)}, runner: runner}, nil
 }
+
+func newSender(cfg config.Config, log *slog.Logger, clk clock.Clock) mail.Sender {
+	switch {
+	case cfg.SMTPAddr != "":
+		breaker := resilience.NewCircuitBreaker(resilience.CircuitBreakerConfig{}, clk)
+		return smtp.New(smtp.Config{
+			Addr: cfg.SMTPAddr, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword,
+			From: cfg.SMTPFrom, RequireTLS: cfg.SMTPRequireTLS, Breaker: breaker,
+		}, clk)
+	case !cfg.IsProduction():
+		return devSender{log: log}
+	default:
+		return unconfiguredSender{}
+	}
+}
+
+type devSender struct{ log *slog.Logger }
+
+func (s devSender) Send(ctx context.Context, m mail.Message) error {
+	s.log.InfoContext(ctx, "email (development only, not sent)", "to", m.To, "subject", m.Subject, "text", m.Text)
+	return nil
+}
+
+var errNoSMTP = errors.New("SMTP is not configured: set SMTP_ADDR and SMTP_FROM")
+
+type unconfiguredSender struct{}
+
+func (unconfiguredSender) Send(context.Context, mail.Message) error { return errNoSMTP }
 
 // Jobs returns the background job runner as a lifecycle service, for tests that
 // need workers without running the whole process.

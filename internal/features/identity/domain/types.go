@@ -6,6 +6,14 @@ import (
 	"example.com/go-backend/internal/platform/ids"
 )
 
+// Token prefixes distinguish token classes before any database lookup.
+const (
+	TokenPrefixAccess  = "at_"
+	TokenPrefixRefresh = "rt_"
+	TokenPrefixEmail   = "et_"
+	TokenPrefixInvite  = "iv_"
+)
+
 // Tokens are the hashes and expiry times of one issued access/refresh pair.
 type Tokens struct {
 	AccessHash     []byte

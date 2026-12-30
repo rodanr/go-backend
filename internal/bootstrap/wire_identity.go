@@ -1,7 +1,6 @@
 package bootstrap
 
 import (
-	"context"
 	"runtime"
 
 	identitypg "example.com/go-backend/internal/features/identity/adapters/postgres"
@@ -16,14 +15,6 @@ import (
 	"example.com/go-backend/internal/platform/mail"
 	"example.com/go-backend/internal/platform/password"
 )
-
-type queryAuthenticator struct {
-	q identityqry.AuthenticateHandler
-}
-
-func (a queryAuthenticator) Authenticate(ctx context.Context, accessToken string) (authctx.Principal, error) {
-	return a.q.Handle(ctx, identityqry.Authenticate{AccessToken: accessToken})
-}
 
 // wireIdentity builds the identity feature: outbound postgres adapter ->
 // decorated CQRS command & query handlers -> app.Application -> inbound httpapi,

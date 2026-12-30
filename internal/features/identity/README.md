@@ -6,7 +6,7 @@ First-party authentication, accounts, sessions, invitations, and auth audit logg
 
 | Folder | What lives there |
 | --- | --- |
-| `domain/` | Pure business rules: encapsulated `User` aggregate (`user.go`), `Email` value object (`email.go`), `PasswordPolicy` (`password_policy.go`), token prefixes (`token_prefixes.go`), value types (`types.go`), domain events (`events.go`), and error codes (`errors.go`). Zero I/O. |
+| `domain/` | Pure business rules: encapsulated `User` aggregate (`user.go`), `Email` value object (`email.go`), `PasswordPolicy` (`password_policy.go`), value types & token prefixes (`types.go`), domain events (`events.go`), and error codes (`errors.go`). Zero I/O. |
 | `app/` | Application facade (`app.go`) grouping `Commands`, `Queries`, and `Config` into `Application`. |
 | `app/command/` | Focused write use cases (signup, login, refresh, logout, verify email, password reset, change password, delete account, revoke session, admin commands, cleanup, record audit), each colocating its command struct, handler contract, and consumer-side persistence interfaces. Uses `tx.Manager`, `events.Publisher`, and `mail.Enqueuer` directly. |
 | `app/query/` | Read-only use cases (`get_me.go`, `list_sessions.go`, `authenticate.go`) colocating each query struct, view DTO (`AccountView`, `SessionView`), and narrow read-model interface. Reads project directly to view DTOs without ever loading `password_hash`. |

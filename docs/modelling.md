@@ -11,7 +11,7 @@ This page is for when a feature's logic stops fitting in one small entity. It na
 | Aggregate | What one `tx.Manager.WithinTx` locks and saves in a single transaction. |
 | Domain event | A versioned payload in `events/`, raised via `PullEvents()` and saved with the change through the outbox. |
 | Repository | Segregated write/read interfaces in `ports/`, implemented in `adapters/postgres/`. |
-| Anti-corruption layer | A port in `ports/` plus an adapter (`internal/infra/<p>` or `internal/bootstrap/adapters.go`). |
+| Anti-corruption layer | A consumer-side interface in `app/command/` or `app/query/` plus an adapter (`internal/infra/<p>` or `internal/bootstrap/adapters.go`). |
 | Ubiquitous language | The "Language" section of the feature README. |
 
 ## Value objects

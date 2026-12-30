@@ -44,6 +44,11 @@ func Connect(ctx context.Context, url string, opts PoolOptions) (*pgxpool.Pool, 
 	}
 	cfg.MaxConns = opts.MaxConns
 	cfg.MaxConnLifetime = opts.MaxConnLifetime
+	if opts.MaxConnLifetime > 0 {
+		// Stagger connection retirement so connections opened at startup do not
+		// all expire and reconnect in a thundering herd.
+		cfg.MaxConnLifetimeJitter = min(5*time.Minute, opts.MaxConnLifetime/4)
+	}
 	cfg.MaxConnIdleTime = opts.MaxConnIdleTime
 	if opts.Tracer != nil {
 		cfg.ConnConfig.Tracer = opts.Tracer
@@ -130,28 +135,4 @@ func sleep(ctx context.Context, d time.Duration) error {
 	case <-t.C:
 		return nil
 	}
-}
-
-// Runner runs a function in the caller's transaction when one was joined with
-// WithTx, and otherwise in a new deadlock-retried transaction (InTx).
-type Runner struct {
-	begin Beginner
-	tx    pgx.Tx
-}
-
-// NewRunner returns a Runner that starts its own transactions on b.
-func NewRunner(b Beginner) Runner { return Runner{begin: b} }
-
-// WithTx returns a Runner that runs inside tx.
-func (r Runner) WithTx(tx pgx.Tx) Runner { return Runner{tx: tx} }
-
-// InTx runs fn in the joined transaction, or in a new one.
-func (r Runner) InTx(ctx context.Context, fn func(pgx.Tx) error) error {
-	if r.tx != nil {
-		return fn(r.tx)
-	}
-	if active, ok := TxFromContext(ctx); ok {
-		return fn(active)
-	}
-	return InTx(ctx, r.begin, fn)
 }

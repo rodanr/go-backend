@@ -145,39 +145,6 @@ func TestConstraintClassification(t *testing.T) {
 	}
 }
 
-func TestRunnerStartsItsOwnTransaction(t *testing.T) {
-	t.Parallel()
-
-	db := &fakeDB{}
-	if err := postgres.NewRunner(db).InTx(context.Background(), func(pgx.Tx) error { return nil }); err != nil {
-		t.Fatal(err)
-	}
-	if len(db.txs) != 1 || !db.txs[0].committed {
-		t.Fatalf("expected one committed tx: %+v", db.txs)
-	}
-}
-
-func TestRunnerJoinsTheCallersTransactionWithoutCommitting(t *testing.T) {
-	t.Parallel()
-
-	db := &fakeDB{}
-	caller := &fakeTx{}
-	var got pgx.Tx
-	err := postgres.NewRunner(db).WithTx(caller).InTx(context.Background(), func(tx pgx.Tx) error {
-		got = tx
-		return nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != pgx.Tx(caller) {
-		t.Fatal("fn must run on the caller's transaction")
-	}
-	if len(db.txs) != 0 || caller.committed || caller.rolledBack {
-		t.Fatalf("joined tx belongs to caller: began=%d committed=%v rolledBack=%v", len(db.txs), caller.committed, caller.rolledBack)
-	}
-}
-
 func TestTxManagerPropagatesAndJoinsNestedTx(t *testing.T) {
 	t.Parallel()
 

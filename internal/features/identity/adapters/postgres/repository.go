@@ -28,8 +28,7 @@ type DB interface {
 
 // Repository implements identity's persistence interfaces over PostgreSQL.
 type Repository struct {
-	db  pg.Querier
-	run pg.Runner
+	db DB
 }
 
 var (
@@ -40,7 +39,7 @@ var (
 
 // New returns a Repository backed by db.
 func New(db DB) *Repository {
-	return &Repository{db: db, run: pg.NewRunner(db)}
+	return &Repository{db: db}
 }
 
 func (r *Repository) queries(ctx context.Context) *identitydb.Queries {
@@ -48,7 +47,10 @@ func (r *Repository) queries(ctx context.Context) *identitydb.Queries {
 }
 
 func (r *Repository) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
-	return r.run.InTx(ctx, fn)
+	if active, ok := pg.TxFromContext(ctx); ok {
+		return fn(active)
+	}
+	return pg.InTx(ctx, r.db, fn)
 }
 
 // Create inserts a new user row, mapping unique email violation to domain.ErrEmailTaken.

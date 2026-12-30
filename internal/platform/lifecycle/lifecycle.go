@@ -58,6 +58,9 @@ var ErrNotStopped = errors.New("services did not stop within the grace period")
 // service that merely waits for it (the job runner) returns promptly. A service
 // must keep serving until its Stop is called.
 func Run(ctx context.Context, opts Options, services ...Service) error {
+	if opts.Log == nil {
+		opts.Log = slog.New(slog.DiscardHandler)
+	}
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
 
@@ -90,9 +93,11 @@ func Run(ctx context.Context, opts Options, services ...Service) error {
 		opts.Drain()
 	}
 	if opts.DrainDelay > 0 && runErr == nil {
+		t := time.NewTimer(opts.DrainDelay)
 		select {
-		case <-time.After(opts.DrainDelay):
+		case <-t.C:
 		case <-shutCtx.Done():
+			t.Stop()
 		}
 	}
 

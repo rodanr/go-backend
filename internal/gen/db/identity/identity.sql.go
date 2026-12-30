@@ -334,7 +334,7 @@ func (q *Queries) GetRefreshTokenState(ctx context.Context, tokenHash []byte) (G
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, password_hash, email_verified_at, failed_logins, locked_until, created_at, updated_at, version, deleted_at FROM users WHERE email = $1
+SELECT id, email, password_hash, email_verified_at, failed_logins, locked_until, deleted_at, created_at, updated_at, version FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -347,17 +347,17 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.EmailVerifiedAt,
 		&i.FailedLogins,
 		&i.LockedUntil,
+		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Version,
-		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
 
-SELECT id, email, password_hash, email_verified_at, failed_logins, locked_until, created_at, updated_at, version, deleted_at FROM users WHERE id = $1
+SELECT id, email, password_hash, email_verified_at, failed_logins, locked_until, deleted_at, created_at, updated_at, version FROM users WHERE id = $1
 `
 
 // ---------------------------------------------------------------- users
@@ -371,16 +371,16 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (User, error) {
 		&i.EmailVerifiedAt,
 		&i.FailedLogins,
 		&i.LockedUntil,
+		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Version,
-		&i.DeletedAt,
 	)
 	return i, err
 }
 
 const getUserForUpdate = `-- name: GetUserForUpdate :one
-SELECT id, email, password_hash, email_verified_at, failed_logins, locked_until, created_at, updated_at, version, deleted_at FROM users WHERE id = $1 FOR NO KEY UPDATE
+SELECT id, email, password_hash, email_verified_at, failed_logins, locked_until, deleted_at, created_at, updated_at, version FROM users WHERE id = $1 FOR NO KEY UPDATE
 `
 
 func (q *Queries) GetUserForUpdate(ctx context.Context, id uuid.UUID) (User, error) {
@@ -393,10 +393,10 @@ func (q *Queries) GetUserForUpdate(ctx context.Context, id uuid.UUID) (User, err
 		&i.EmailVerifiedAt,
 		&i.FailedLogins,
 		&i.LockedUntil,
+		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Version,
-		&i.DeletedAt,
 	)
 	return i, err
 }
@@ -587,7 +587,7 @@ SET email = $1,
     updated_at = $7,
     version = version + 1
 WHERE id = $8
-RETURNING id, email, password_hash, email_verified_at, failed_logins, locked_until, created_at, updated_at, version, deleted_at
+RETURNING id, email, password_hash, email_verified_at, failed_logins, locked_until, deleted_at, created_at, updated_at, version
 `
 
 type UpdateUserParams struct {
@@ -620,10 +620,10 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		&i.EmailVerifiedAt,
 		&i.FailedLogins,
 		&i.LockedUntil,
+		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.Version,
-		&i.DeletedAt,
 	)
 	return i, err
 }

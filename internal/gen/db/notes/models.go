@@ -90,13 +90,14 @@ type EmailToken struct {
 	CreatedAt time.Time
 }
 
+// Client idempotency keys scoped per principal with crash-recovery leases; purged after retention.
 type IdempotencyKey struct {
 	PrincipalID     uuid.UUID
 	Key             string
 	RequestHash     []byte
 	Status          string
 	LockedUntil     time.Time
-	ResponseStatus  *int32
+	ResponseStatus  *int64
 	ResponseHeaders []byte
 	ResponseBody    []byte
 	CreatedAt       time.Time
@@ -205,11 +206,11 @@ type User struct {
 	EmailVerifiedAt *time.Time
 	FailedLogins    int64
 	LockedUntil     *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
-	Version         int64
 	// When the account was deleted. The row stays as an anonymous tombstone (no email, no password) so ids referenced elsewhere remain valid.
 	DeletedAt *time.Time
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	Version   int64
 }
 
 // Deduplication and processing state of received provider webhooks (no payloads).

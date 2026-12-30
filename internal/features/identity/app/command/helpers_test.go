@@ -17,6 +17,7 @@ import (
 	"example.com/go-backend/internal/features/identity/app/query"
 	"example.com/go-backend/internal/features/identity/ports"
 	pg "example.com/go-backend/internal/infra/postgres"
+	pgratelimit "example.com/go-backend/internal/infra/postgres/ratelimit"
 	"example.com/go-backend/internal/infra/river"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/clock"
@@ -121,7 +122,7 @@ type testFacade struct {
 
 func newTestFacade(pool *pgxpool.Pool, repo *identitypg.Repository, hasher ports.PasswordHasher, rec *testutil.EventRecorder, jobClient jobs.Enqueuer, clk clock.Clock, cfg ports.Config) *testFacade {
 	txMgr := pg.NewTxManager(pool)
-	limits := pg.NewRateLimiter(pool, clk)
+	limits := pgratelimit.New(pool, clk)
 	mq := mail.NewQueue(jobClient)
 	log := slog.New(slog.DiscardHandler)
 	return &testFacade{
@@ -148,7 +149,7 @@ func newTestFacade(pool *pgxpool.Pool, repo *identitypg.Repository, hasher ports
 		queries: ports.Queries{
 			GetMe:        query.NewGetMeHandler(repo),
 			ListSessions: query.NewListSessionsHandler(repo, clk, cfg.MaxSessionAge),
-			Authenticate: query.NewAuthenticateHandler(repo, clk),
+			Authenticate: query.NewAuthenticateHandler(repo, clk, cfg.MaxSessionAge),
 		},
 	}
 }

@@ -34,6 +34,8 @@ type Config struct {
 	// Breaker, when non-nil, fast-fails sends while the SMTP relay is unhealthy.
 	// Do not stack Retry here: mail.Queue already runs inside a retrying job worker.
 	Breaker *resilience.CircuitBreaker
+	// DialContext optionally overrides TCP dialing (for example, net.Pipe in tests).
+	DialContext func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // Sender implements mail.Sender over SMTP.
@@ -75,8 +77,12 @@ func (s *Sender) deliver(ctx context.Context, host string, m mail.Message) error
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	defer cancel()
 
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(ctx, "tcp", s.cfg.Addr)
+	dial := s.cfg.DialContext
+	if dial == nil {
+		var dialer net.Dialer
+		dial = dialer.DialContext
+	}
+	conn, err := dial(ctx, "tcp", s.cfg.Addr)
 	if err != nil {
 		return fmt.Errorf("smtp: connect: %w", err)
 	}

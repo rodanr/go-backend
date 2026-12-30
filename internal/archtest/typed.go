@@ -11,25 +11,22 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// CheckEntityFieldWrites enforces that entities change only through their own
-// methods, using type information.
+// CheckEntityFieldWrites enforces aggregate encapsulation across every feature
+// under internal/features/<m>/, using Go type information.
 //
-// The entity has exported fields so the repository can load and save it, but its
-// rules (who may edit, what is valid) are only guaranteed if every change goes
-// through its methods. Use cases (service), httpapi and worker code must therefore
-// not
-//   - assign the fields of an entity, or of a struct declared in an entity file
-//     (an order line, say);
-//   - overwrite a whole entity (*p = ...);
-//   - build one with a struct literal (&Note{...}), which skips New<Entity> and
-//     its validation.
+// In ADR 0022, aggregates in domain/ keep their state fields unexported and are
+// created only via New<Entity> or Rehydrate<Entity>(<Entity>Snapshot). This
+// check guarantees that:
+//   - aggregate structs in domain/ do not expose exported state fields (except
+//     mechanical *Snapshot DTOs used for rehydration);
+//   - non-domain packages (ports, app/*, adapters/*) never construct an
+//     aggregate with a struct literal (&domain.Note{}), overwrite one (*n = ...),
+//     take the address of a protected field, or assign fields of protected
+//     domain structs.
 //
-// It resolves the type of the thing being assigned to, so an input struct that
-// merely shares a field name (in.Title = ...) is not flagged, and a child
-// entity without an ID/Version is still protected. The domain package is the
-// entity and is not scanned, and neither is postgres, whose mapping.go builds
-// entities from rows.
-func CheckEntityFieldWrites(root string) ([]Violation, error) {
+// It returns the violations and the count of protected aggregate types found so
+// callers (such as TestRepository) can assert the check is not silently a no-op.
+func CheckEntityFieldWrites(root string) ([]Violation, int, error) {
 	pkgs, err := packages.Load(&packages.Config{
 		// No NeedDeps: dependencies come from compiled export data, which keeps
 		// the check fast; only the feature's own packages are type-checked from source.
@@ -37,36 +34,64 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 		Dir:  root,
 	}, "./internal/...")
 	if err != nil {
-		return nil, fmt.Errorf("load packages: %w", err)
+		return nil, 0, fmt.Errorf("load packages: %w", err)
 	}
 	for _, p := range pkgs {
 		if len(p.Errors) > 0 {
-			return nil, fmt.Errorf("package %s does not compile: %w", p.PkgPath, p.Errors[0])
+			return nil, 0, fmt.Errorf("package %s does not compile: %w", p.PkgPath, p.Errors[0])
 		}
 	}
 
 	var out []Violation
 
-	// Pass 1: the protected types: structs declared in a domain file that
-	// declares an entity.
+	// Pass 1: identify aggregate types in internal/features/<m>/domain and verify
+	// their state fields are unexported. Mechanical *Snapshot DTOs are exempt.
 	protected := map[string]bool{} // "<pkg path>.<type name>"
+	aggregates := 0
 	for _, p := range pkgs {
-		if feature, sub := splitInternal(p.PkgPath); feature == "" || sub != "domain" {
+		feature, sub := splitFeature(p.PkgPath)
+		if feature == "" || sub != "domain" {
 			continue
 		}
 		for _, f := range p.Syntax {
-			if !declaresEntity(f) {
+			file := p.Fset.Position(f.Pos()).Filename
+			if strings.HasSuffix(file, "_test.go") {
 				continue
 			}
+			fileAggs := aggregateStructs(f)
+			if len(fileAggs) == 0 {
+				continue
+			}
+			rel, _ := filepath.Rel(filepath.Join(root, "internal"), file)
 			for _, d := range f.Decls {
 				gd, ok := d.(*ast.GenDecl)
 				if !ok || gd.Tok != token.TYPE {
 					continue
 				}
 				for _, spec := range gd.Specs {
-					if ts, ok := spec.(*ast.TypeSpec); ok {
-						if _, isStruct := ts.Type.(*ast.StructType); isStruct {
-							protected[p.PkgPath+"."+ts.Name.Name] = true
+					ts, ok := spec.(*ast.TypeSpec)
+					if !ok {
+						continue
+					}
+					st, isStruct := ts.Type.(*ast.StructType)
+					if !isStruct || strings.HasSuffix(ts.Name.Name, "Snapshot") {
+						continue
+					}
+					protected[p.PkgPath+"."+ts.Name.Name] = true
+					if !fileAggs[ts.Name.Name] {
+						continue
+					}
+					aggregates++
+					for _, fl := range st.Fields.List {
+						for _, name := range fl.Names {
+							if name.IsExported() {
+								out = append(out, Violation{
+									Package: filepath.ToSlash(rel),
+									Import:  ts.Name.Name + "." + name.Name,
+									Rule:    "domain aggregate fields must be unexported so state changes only through aggregate methods (ADR 0022)",
+									Fix:     "make " + name.Name + " unexported, expose a getter if needed, and use " + ts.Name.Name + "Snapshot + Rehydrate" + ts.Name.Name + " for persistence",
+								})
+							}
 						}
 					}
 				}
@@ -74,10 +99,11 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 		}
 	}
 
-	// Pass 2: writes to, overwrites of and literals of a protected type.
+	// Pass 2: forbid struct literals, whole-struct overwrites, field writes and
+	// field pointers of protected domain types outside domain/.
 	for _, p := range pkgs {
-		feature, sub := splitInternal(p.PkgPath)
-		if feature == "" || (sub != "service" && sub != "httpapi" && sub != "worker") {
+		feature, sub := splitFeature(p.PkgPath)
+		if feature == "" || sub == "domain" || sub == "events" {
 			continue
 		}
 		for _, f := range p.Syntax {
@@ -92,12 +118,10 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 			ast.Inspect(f, func(n ast.Node) bool {
 				if lit, ok := n.(*ast.CompositeLit); ok && isProtected(p.TypesInfo.TypeOf(lit), protected) {
 					report(lit.Pos(),
-						"do not build an entity with a struct literal outside the domain package: it skips New<Entity> and its validation",
-						"call the constructor (domain.New<Entity>), or load from storage in postgres/mapping.go; add a constructor if none fits")
+						"do not build a domain aggregate with a struct literal outside the domain package: it skips New<Entity> and Rehydrate<Entity>",
+						"call domain.New<Entity> for new aggregates or domain.Rehydrate<Entity>(domain.<Entity>Snapshot{...}) in adapters/postgres")
 					return true
 				}
-				// &entity.Field hands out a pointer through which the field can be changed
-				// without its rules: as good as an assignment.
 				if u, ok := n.(*ast.UnaryExpr); ok && u.Op == token.AND {
 					if sel := assignedSelector(u.X); sel != nil && writesProtectedField(p.TypesInfo, sel, protected) {
 						report(u.Pos(),
@@ -124,32 +148,47 @@ func CheckEntityFieldWrites(root string) ([]Violation, error) {
 						continue
 					}
 					report(sel.Pos(),
-						"do not assign entity fields outside the domain package and postgres/mapping.go",
+						"do not assign entity fields outside the domain package",
 						"change the entity through its methods (New<Entity>, Edit, Archive, ...) so its rules apply; add a method if none fits")
 				}
 				return true
 			})
 		}
 	}
-	return out, nil
+	return out, aggregates, nil
 }
 
-// splitInternal returns the feature and the sub-package ("domain", "service", ...)
-// of an import path under internal/, or "" when the path is not a feature.
-func splitInternal(pkgPath string) (feature, sub string) {
-	_, rel, ok := strings.Cut(pkgPath, "/internal/")
+// splitFeature returns the feature name and sub-package ("domain", "ports",
+// "app/command", "adapters/postgres", ...) of an import path under
+// internal/features/<feature>/, or "" when the path is not a feature package.
+func splitFeature(pkgPath string) (feature, sub string) {
+	_, rel, ok := strings.Cut(pkgPath, "/internal/features/")
 	if !ok {
 		return "", ""
 	}
 	feature, sub, _ = strings.Cut(rel, "/")
-	if !IsFeatureName(feature) {
+	if feature == "" || !IsFeatureName(feature) {
 		return "", ""
 	}
 	return feature, sub
 }
 
-// declaresEntity reports whether f declares a struct with ID and Version fields.
-func declaresEntity(f *ast.File) bool {
+// aggregateStructs returns the names of struct types in f that are aggregates:
+// non-*Snapshot structs with (id/ID and version/Version) fields, or structs
+// that declare a PullEvents method.
+func aggregateStructs(f *ast.File) map[string]bool {
+	pullEvents := map[string]bool{}
+	for _, d := range f.Decls {
+		fd, ok := d.(*ast.FuncDecl)
+		if !ok || fd.Recv == nil || len(fd.Recv.List) == 0 || fd.Name.Name != "PullEvents" {
+			continue
+		}
+		if name := recvTypeName(fd.Recv.List[0].Type); name != "" {
+			pullEvents[name] = true
+		}
+	}
+
+	out := map[string]bool{}
 	for _, d := range f.Decls {
 		gd, ok := d.(*ast.GenDecl)
 		if !ok || gd.Tok != token.TYPE {
@@ -157,25 +196,41 @@ func declaresEntity(f *ast.File) bool {
 		}
 		for _, spec := range gd.Specs {
 			ts, ok := spec.(*ast.TypeSpec)
-			if !ok {
+			if !ok || strings.HasSuffix(ts.Name.Name, "Snapshot") {
 				continue
 			}
 			st, ok := ts.Type.(*ast.StructType)
 			if !ok {
 				continue
 			}
+			if pullEvents[ts.Name.Name] {
+				out[ts.Name.Name] = true
+				continue
+			}
 			names := map[string]bool{}
 			for _, fl := range st.Fields.List {
 				for _, n := range fl.Names {
-					names[n.Name] = true
+					names[strings.ToLower(n.Name)] = true
 				}
 			}
-			if names["ID"] && names["Version"] {
-				return true
+			if names["id"] && names["version"] {
+				out[ts.Name.Name] = true
 			}
 		}
 	}
-	return false
+	return out
+}
+
+func recvTypeName(e ast.Expr) string {
+	switch t := e.(type) {
+	case *ast.StarExpr:
+		return recvTypeName(t.X)
+	case *ast.Ident:
+		return t.Name
+	case *ast.IndexExpr:
+		return recvTypeName(t.X)
+	}
+	return ""
 }
 
 // assignedSelector finds the field selector an assignment writes through:

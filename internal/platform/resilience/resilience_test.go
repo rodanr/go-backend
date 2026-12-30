@@ -123,3 +123,42 @@ func TestRetryStopsImmediatelyOnNonRetryableOrOpenCircuit(t *testing.T) {
 		t.Fatalf("err=%v attempts=%d, want ErrCircuitOpen after 1 real call", err, attempts.Load())
 	}
 }
+
+func TestCircuitBreakerPanicInHalfOpenDoesNotWedge(t *testing.T) {
+	t.Parallel()
+
+	clk := clock.NewManual(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC))
+	cb := resilience.NewCircuitBreaker(resilience.CircuitBreakerConfig{
+		FailureThreshold:  1,
+		OpenWindow:        10 * time.Second,
+		HalfOpenMaxProbes: 1,
+	}, clk)
+
+	_ = cb.Execute(context.Background(), func(context.Context) error { return errors.New("down") })
+	clk.Advance(10 * time.Second)
+
+	panicked := false
+	func() {
+		defer func() {
+			if recover() != nil {
+				panicked = true
+			}
+		}()
+		_ = cb.Execute(context.Background(), func(context.Context) error { panic("boom") })
+	}()
+	if !panicked {
+		t.Fatal("expected panic to propagate")
+	}
+	if cb.State() != resilience.StateOpen {
+		t.Fatalf("state after half-open panic = %s, want open", cb.State())
+	}
+
+	// After the next open window, a healthy probe must be allowed and close the breaker.
+	clk.Advance(10 * time.Second)
+	if err := cb.Execute(context.Background(), func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("probe after panic window = %v, want nil (breaker must not wedge)", err)
+	}
+	if cb.State() != resilience.StateClosed {
+		t.Fatalf("state after recovery = %s, want closed", cb.State())
+	}
+}

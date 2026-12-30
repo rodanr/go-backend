@@ -1,4 +1,4 @@
-package postgres_test
+package webhook_test
 
 import (
 	"context"
@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"example.com/go-backend/internal/infra/postgres"
+	pgwebhook "example.com/go-backend/internal/infra/postgres/webhook"
 	"example.com/go-backend/internal/infra/river"
 	"example.com/go-backend/internal/platform/clock"
 	"example.com/go-backend/internal/platform/httpx"
@@ -80,7 +81,7 @@ func startWebhook(t *testing.T, workers bool, handler func(context.Context, webh
 		return nil
 	})
 
-	store := postgres.NewWebhookStore(pool)
+	store := pgwebhook.New(pool)
 	txMgr := postgres.NewTxManager(pool)
 	jobReg := jobs.NewRegistry()
 	reg.RegisterJobs(jobReg, store, log)

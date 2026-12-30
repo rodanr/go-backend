@@ -16,7 +16,6 @@ import (
 )
 
 type server struct {
-	ln         net.Listener
 	mu         sync.Mutex
 	conns      int
 	cmds       []string
@@ -34,30 +33,21 @@ func newServer(t *testing.T, mute bool) *server {
 
 func newServerWith(t *testing.T, configure func(*server)) *server {
 	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &server{ln: ln, done: make(chan struct{})}
+	s := &server{done: make(chan struct{})}
 	configure(s)
-	t.Cleanup(func() { close(s.done); _ = ln.Close() })
-	go s.serve()
+	t.Cleanup(func() { close(s.done) })
 	return s
 }
 
-func (s *server) addr() string { return s.ln.Addr().String() }
+func (s *server) addr() string { return "smtp.test:2525" }
 
-func (s *server) serve() {
-	for {
-		c, err := s.ln.Accept()
-		if err != nil {
-			return
-		}
-		s.mu.Lock()
-		s.conns++
-		s.mu.Unlock()
-		go s.handle(c)
-	}
+func (s *server) dial(_ context.Context, _, _ string) (net.Conn, error) {
+	client, srv := net.Pipe()
+	s.mu.Lock()
+	s.conns++
+	s.mu.Unlock()
+	go s.handle(srv)
+	return client, nil
 }
 
 func (s *server) handle(c net.Conn) {
@@ -126,8 +116,8 @@ func (s *server) snapshot() (conns int, cmds []string, data string) {
 
 var now = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
 
-func sender(addr string, mod func(*smtp.Config)) *smtp.Sender {
-	cfg := smtp.Config{Addr: addr, From: "noreply@example.com", Timeout: 2 * time.Second}
+func sender(srv *server, mod func(*smtp.Config)) *smtp.Sender {
+	cfg := smtp.Config{Addr: srv.addr(), From: "noreply@example.com", Timeout: 2 * time.Second, DialContext: srv.dial}
 	if mod != nil {
 		mod(&cfg)
 	}
@@ -138,7 +128,7 @@ func TestSendDeliversAWellFormedMessage(t *testing.T) {
 	t.Parallel()
 	srv := newServer(t, false)
 
-	err := sender(srv.addr(), nil).Send(context.Background(), mail.Message{
+	err := sender(srv, nil).Send(context.Background(), mail.Message{
 		To: "ann@example.com", Subject: "Confirm your email — ünïcode", Text: "Your code: et_abc\r\n.a line that starts with a dot\r\nbye",
 	})
 	if err != nil {
@@ -175,7 +165,7 @@ func TestInjectionAttemptsNeverReachTheNetwork(t *testing.T) {
 		"subject":   {To: "a@example.com", Subject: "Hi\r\nBcc: evil@example.com", Text: "x"},
 		"recipient": {To: "a@example.com\r\nRCPT TO:<evil@example.com>", Subject: "Hi", Text: "x"},
 	} {
-		if err := sender(srv.addr(), nil).Send(context.Background(), m); !errors.Is(err, mail.ErrInvalidMessage) {
+		if err := sender(srv, nil).Send(context.Background(), m); !errors.Is(err, mail.ErrInvalidMessage) {
 			t.Errorf("%s: err = %v, want ErrInvalidMessage", name, err)
 		}
 	}
@@ -188,7 +178,7 @@ func TestRequireTLSRefusesAnUnencryptedServer(t *testing.T) {
 	t.Parallel()
 	srv := newServer(t, false)
 
-	err := sender(srv.addr(), func(c *smtp.Config) { c.RequireTLS = true }).Send(context.Background(),
+	err := sender(srv, func(c *smtp.Config) { c.RequireTLS = true }).Send(context.Background(),
 		mail.Message{To: "a@example.com", Subject: "Hi", Text: "x"})
 
 	if err == nil || !strings.Contains(err.Error(), "STARTTLS") {
@@ -203,7 +193,7 @@ func TestCredentialsAreNeverSentInTheClear(t *testing.T) {
 	t.Parallel()
 	srv := newServer(t, false)
 
-	err := sender(srv.addr(), func(c *smtp.Config) { c.Username, c.Password = "user", "hunter2-secret" }).Send(context.Background(),
+	err := sender(srv, func(c *smtp.Config) { c.Username, c.Password = "user", "hunter2-secret" }).Send(context.Background(),
 		mail.Message{To: "a@example.com", Subject: "Hi", Text: "x"})
 
 	if err == nil || !strings.Contains(err.Error(), "credentials") {
@@ -220,7 +210,7 @@ func TestAStalledServerCannotPinAWorker(t *testing.T) {
 	srv := newServer(t, true)
 
 	start := time.Now()
-	err := sender(srv.addr(), func(c *smtp.Config) { c.Timeout = 300 * time.Millisecond }).Send(context.Background(),
+	err := sender(srv, func(c *smtp.Config) { c.Timeout = 300 * time.Millisecond }).Send(context.Background(),
 		mail.Message{To: "a@example.com", Subject: "Hi", Text: "x"})
 
 	if err == nil {
@@ -250,7 +240,7 @@ func TestAFailingQuitAfterAnAcceptedMessageIsNotAnError(t *testing.T) {
 	t.Parallel()
 	srv := newServerWith(t, func(s *server) { s.dropOnQuit = true })
 
-	err := sender(srv.addr(), nil).Send(context.Background(), mail.Message{To: "a@example.com", Subject: "Hi", Text: "x"})
+	err := sender(srv, nil).Send(context.Background(), mail.Message{To: "a@example.com", Subject: "Hi", Text: "x"})
 	if err != nil {
 		t.Fatalf("err = %v: the message was accepted", err)
 	}
@@ -260,7 +250,7 @@ func TestRejectedRecipientsDoNotLeakIntoTheError(t *testing.T) {
 	t.Parallel()
 	srv := newServerWith(t, func(s *server) { s.rejectRcpt = true })
 
-	err := sender(srv.addr(), nil).Send(context.Background(), mail.Message{To: "private.person@example.com", Subject: "Hi", Text: "x"})
+	err := sender(srv, nil).Send(context.Background(), mail.Message{To: "private.person@example.com", Subject: "Hi", Text: "x"})
 
 	if err == nil || strings.Contains(strings.ToLower(err.Error()), "private.person") {
 		t.Fatalf("err = %v: want a failure without the address", err)
@@ -272,7 +262,7 @@ func TestASenderThatIsNotAPlainAddressIsRefusedBeforeDialing(t *testing.T) {
 	srv := newServer(t, false)
 
 	for _, from := range []string{"App <noreply@example.com>", "noreply@example.com\r\nBcc: x@y.z", ""} {
-		err := sender(srv.addr(), func(c *smtp.Config) { c.From = from }).Send(context.Background(), mail.Message{To: "a@example.com", Subject: "Hi", Text: "x"})
+		err := sender(srv, func(c *smtp.Config) { c.From = from }).Send(context.Background(), mail.Message{To: "a@example.com", Subject: "Hi", Text: "x"})
 		if err == nil {
 			t.Errorf("From %q accepted", from)
 		}

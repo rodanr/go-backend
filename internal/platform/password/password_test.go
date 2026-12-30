@@ -76,6 +76,8 @@ func TestVerifyRejectsMalformedAndHostileHashes(t *testing.T) {
 		"bad base64":      "$argon2id$v=19$m=64,t=1,p=1$!!!$???",
 		"truncated":       "$argon2id$v=19$m=64,t=1,p=1$c2FsdHNhbHQ",
 		"short key":       "$argon2id$v=19$m=64,t=1,p=1$c2FsdHNhbHQ$YQ",
+		"trailing params": "$argon2id$v=19$m=64,t=1,p=1junk$c2FsdHNhbHQ$a2V5a2V5a2V5a2V5a2V5",
+		"trailing ver":    "$argon2id$v=19x$m=64,t=1,p=1$c2FsdHNhbHQ$a2V5a2V5a2V5a2V5a2V5",
 	} {
 		if _, _, err := h.Verify(context.Background(), "x", enc); !errors.Is(err, password.ErrInvalidHash) {
 			t.Errorf("%s: err = %v, want ErrInvalidHash", name, err)

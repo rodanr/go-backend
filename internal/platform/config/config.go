@@ -101,6 +101,10 @@ type Config struct {
 	// can reach. Empty means no metrics endpoint.
 	MetricsAddr string `env:"METRICS_ADDR"`
 
+	// DebugPprof, when true alongside MetricsAddr, mounts net/http/pprof handlers
+	// on the internal-only METRICS_ADDR listener (never on HTTP_ADDR).
+	DebugPprof bool `env:"DEBUG_PPROF" envDefault:"false"`
+
 	// JobWorkers is how many background jobs this process runs at once (worker
 	// and all roles).
 	JobWorkers int `env:"JOB_WORKERS" envDefault:"5"`
@@ -214,6 +218,8 @@ func (c Config) Validate() error {
 		} else if c.MetricsAddr == c.HTTPAddr {
 			errs = append(errs, errors.New("METRICS_ADDR must differ from HTTP_ADDR: metrics are never served on the public listener"))
 		}
+	} else if c.DebugPprof {
+		errs = append(errs, errors.New("DEBUG_PPROF requires METRICS_ADDR (pprof is never served on HTTP_ADDR)"))
 	}
 	if c.APIRateLimit < 1 {
 		errs = append(errs, errors.New("API_RATE_LIMIT must be at least 1"))
@@ -273,6 +279,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Int("auth_rate_limit", c.AuthRateLimit),
 		slog.Int("api_rate_limit", c.APIRateLimit),
 		slog.String("metrics_addr", c.MetricsAddr),
+		slog.Bool("debug_pprof", c.DebugPprof),
 		slog.Int("db_max_conns", c.DBMaxConns),
 		slog.Int("job_workers", c.JobWorkers),
 		slog.String("smtp_addr", c.SMTPAddr),

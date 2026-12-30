@@ -64,6 +64,9 @@ func (h *VerifyEmailHandler) Handle(ctx context.Context, cmd ports.VerifyEmailCo
 		if err != nil {
 			return err
 		}
+		if u.Deleted() {
+			return domain.ErrInvalidToken
+		}
 		if u.PasswordHash() != verifiedHash {
 			return domain.ErrPasswordMismatch
 		}

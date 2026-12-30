@@ -36,6 +36,7 @@ SET title = @title,
     updated_at = @updated_at,
     version = version + 1
 WHERE id = @id
+  AND version = @version
 RETURNING *;
 
 -- name: DeleteNotesOfOwner :execrows

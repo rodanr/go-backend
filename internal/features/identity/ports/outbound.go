@@ -132,7 +132,8 @@ type SessionReader interface {
 	ListSessions(ctx context.Context, userID ids.ID, now, oldestSession time.Time, limit int) ([]SessionInfo, error)
 }
 
-// TokenAuthenticator resolves an access token hash to (userID, sessionID).
+// TokenAuthenticator resolves an access token hash to (userID, sessionID),
+// enforcing both token expiry and the absolute session age ceiling (oldestSession).
 type TokenAuthenticator interface {
-	Authenticate(ctx context.Context, accessHash []byte, now time.Time) (userID, sessionID ids.ID, err error)
+	Authenticate(ctx context.Context, accessHash []byte, now, oldestSession time.Time) (userID, sessionID ids.ID, err error)
 }

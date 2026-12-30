@@ -323,4 +323,10 @@ func TestMetricsAddress(t *testing.T) {
 			t.Errorf("METRICS_ADDR=%q: err = %v, want ok=%v", addr, err, ok)
 		}
 	}
+	if _, err := config.LoadFrom(map[string]string{"APP_ENV": "development", "DATABASE_URL": dbURL, "DEBUG_PPROF": "true"}); err == nil {
+		t.Fatal("DEBUG_PPROF=true without METRICS_ADDR must fail")
+	}
+	if _, err := config.LoadFrom(map[string]string{"APP_ENV": "development", "DATABASE_URL": dbURL, "METRICS_ADDR": "127.0.0.1:9090", "DEBUG_PPROF": "true"}); err != nil {
+		t.Fatalf("DEBUG_PPROF=true with METRICS_ADDR failed: %v", err)
+	}
 }

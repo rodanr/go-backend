@@ -56,9 +56,9 @@ An order and its lines are one aggregate: they must be consistent together, so t
 
 - The aggregate root keeps its **child collection unexported**. Nothing outside `domain` can reach in and set `o.lines[0].qty`; the architecture test also rejects writes to an entity's (or its children's) exported fields outside `domain`.
 - Children change only through methods on the root, which enforce the aggregate's rules (a closed order takes no new lines).
-- One `Repository.Update` covers one aggregate per transaction. The lines are saved in `postgres/` in the same transaction as the order.
+- One `tx.Manager.WithinTx` covers one aggregate per transaction. The lines are saved in `adapters/postgres/` in the same transaction as the order.
 - Other aggregates are referenced **by id**, never by holding the other struct.
-- `postgres/mapping.go` rebuilds the aggregate from rows with a `Load` function that lives in the entity file (so it can set the unexported fields) and is mechanical: no validation, rows are trusted.
+- `adapters/postgres/mapping.go` rebuilds the aggregate from rows with a `Rehydrate<Entity>(<Entity>Snapshot)` function that lives in the entity file (so it can set the unexported fields) and is mechanical: no validation, rows are trusted.
 
 ```go
 // internal/orders/domain/order.go
@@ -110,7 +110,7 @@ If two things need to change in one transaction but are different aggregates, as
 func ShippingFee(o *Order, z Zone) Money { /* pure arithmetic */ }
 ```
 
-If it needs the database or another feature, it is not a domain service: it is a use case in `service/` with a port.
+If it needs the database or another feature, it is not a domain service: it is a command or query handler in `app/` with a port in `ports/outbound.go`.
 
 ## Policies
 

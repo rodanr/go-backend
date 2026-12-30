@@ -54,5 +54,6 @@ func updateUserParams(u *domain.User) identitydb.UpdateUserParams {
 		LockedUntil:     u.LockedUntil(),
 		DeletedAt:       u.DeletedAt(),
 		UpdatedAt:       u.UpdatedAt(),
+		Version:         int64(u.Version()),
 	}
 }

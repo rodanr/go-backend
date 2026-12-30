@@ -51,7 +51,7 @@ linters:
           files: ["$all", "!**/postgres/mapping.go", "!$test"]
           deny:
             - pkg: github.com/jackc/pgx/v5/pgtype
-              desc: pgtype types must not leak out of <feature>/postgres/mapping.go
+              desc: pgtype types must not leak out of adapters/postgres/mapping.go
         platform-tech-agnostic:
           list-mode: lax
           files: ["**/internal/platform/**/*.go", "!$test"]
@@ -64,12 +64,19 @@ linters:
               desc: internal/platform must stay tech-agnostic; put OpenTelemetry SDK setup in internal/infra/otel
         pgx-in-repository-only:
           list-mode: lax
-          files: ["**/internal/features/*/domain/*.go", "**/internal/features/*/ports/*.go", "**/internal/features/*/app/**/*.go", "!$test"]
+          files:
+            - "**/internal/features/*/domain/*.go"
+            - "**/internal/features/*/ports/*.go"
+            - "**/internal/features/*/app/**/*.go"
+            - "**/internal/features/*/adapters/httpapi/*.go"
+            - "**/internal/features/*/adapters/worker/*.go"
+            - "**/internal/features/*/events/*.go"
+            - "!$test"
           deny:
             - pkg: github.com/jackc/pgx
-              desc: domain, ports and app packages must not use pgx; database access belongs to adapters/postgres behind outbound ports
+              desc: domain, ports, app, httpapi, worker and events must not use pgx; database access belongs to adapters/postgres behind outbound ports
             - pkg: github.com/riverqueue/river
-              desc: domain, ports and app packages must not use river; job execution belongs to internal/infra/river behind platform/jobs ports
+              desc: domain, ports, app, httpapi, worker and events must not use river; job execution belongs to internal/infra/river behind platform/jobs ports
     exhaustive:
       default-signifies-exhaustive: true
     forbidigo:

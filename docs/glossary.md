@@ -6,9 +6,9 @@ Short explanations of terms used across these docs. Skim it once; come back when
 
 **ADR (architecture decision record).** A short note in [`decisions/`](decisions/README.md) that records one decision and why it was made. To change a decision, you add a new ADR that replaces the old one.
 
-**Aggregate.** A group of objects that must always be consistent together, changed as one unit. In this template it is what one `Repository.Update` locks and saves in a transaction: usually one entity, such as a `Note`, sometimes an entity with children.
+**Aggregate.** A group of objects that must always be consistent together, changed as one unit. In this template it is what one `tx.Manager.WithinTx` locks and saves in a transaction: usually one entity, such as a `Note`, sometimes an entity with children.
 
-**Bounded context.** A part of the system with its own words and rules. Here it is a feature (`internal/<m>`). Features talk through events and small interfaces, never by sharing code.
+**Bounded context.** A part of the system with its own words and rules. Here it is a feature (`internal/features/<m>`). Features talk through events and small interfaces, never by sharing code.
 
 **Composition root.** The single place that creates every part of the program and connects them. Here it is `internal/bootstrap`. Nothing else needs to know how the parts are assembled.
 
@@ -26,7 +26,7 @@ Short explanations of terms used across these docs. Skim it once; come back when
 
 **Outbox (transactional outbox).** A pattern where an event or job is saved in the same database transaction as the change that caused it. The change and its follow-up work are committed together or not at all. Here River's job table plays this role.
 
-**Port.** A small interface that the code using it owns (for example "send an email", or "is this user verified?" asked of another feature). It lives in `internal/<m>/service/ports.go`; the matching adapter is wired in `internal/bootstrap`. This keeps third parties and other features at the edge.
+**Port.** A small interface that the code using it owns (for example "send an email", or "is this user verified?" asked of another feature). Feature ports live in `internal/features/<m>/ports/`; shared platform ports live in `internal/platform/`; the matching adapter is wired in `internal/bootstrap`. This keeps third parties and other features at the edge.
 
 **Problem response (RFC 9457).** The standard JSON shape for HTTP errors: `type`, `title`, `status`, `detail`, plus a stable `code` in this template.
 
@@ -40,6 +40,6 @@ Short explanations of terms used across these docs. Skim it once; come back when
 
 **Ubiquitous language.** The same words for the same things in the code, the API, the docs and conversation. Each feature's `README.md` has a short glossary.
 
-**Use case.** One thing the system can do, such as "update a note". It lives in one file in `internal/<m>/service` and describes the steps, while the rules live in the entity in `internal/<m>/domain`.
+**Use case.** One thing the system can do, such as "update a note". Write use cases live in `internal/features/<m>/app/command` and read use cases in `internal/features/<m>/app/query`, while business rules live in the aggregate in `internal/features/<m>/domain`.
 
 **Value object.** A small immutable type defined by its value, with a constructor that validates it (money, a quantity, a status that can only move forward). See ADR 0016.

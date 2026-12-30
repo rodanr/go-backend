@@ -19,6 +19,7 @@ type JobsMetrics struct {
 	mu      sync.Mutex
 	fetched time.Time
 	states  []jobState
+	queues  []queueState
 	dropped int64
 	err     error
 }
@@ -29,6 +30,12 @@ type jobState struct {
 	state string
 	count int64
 	age   float64
+}
+
+type queueState struct {
+	queue string
+	state string
+	count int64
 }
 
 // NewJobsMetrics returns a collector reading river_job through db.
@@ -47,7 +54,7 @@ func (j *JobsMetrics) refresh(ctx context.Context) {
 		return
 	}
 	j.fetched = now
-	j.states, j.dropped, j.err = nil, 0, nil
+	j.states, j.queues, j.dropped, j.err = nil, nil, 0, nil
 	rows, err := j.db.Query(ctx, `
 		SELECT state::text, count(*), coalesce(extract(epoch FROM now() - min(scheduled_at)), 0)::float8
 		FROM river_job WHERE state IN ('available', 'running', 'retryable', 'scheduled') GROUP BY state`)
@@ -65,6 +72,25 @@ func (j *JobsMetrics) refresh(ctx context.Context) {
 		j.states = append(j.states, s)
 	}
 	if j.err = rows.Err(); j.err != nil {
+		return
+	}
+	qRows, err := j.db.Query(ctx, `
+		SELECT queue, state::text, count(*)
+		FROM river_job WHERE state IN ('available', 'running', 'retryable', 'scheduled') GROUP BY queue, state ORDER BY queue, state`)
+	if err != nil {
+		j.err = err
+		return
+	}
+	defer qRows.Close()
+	for qRows.Next() {
+		var q queueState
+		if err := qRows.Scan(&q.queue, &q.state, &q.count); err != nil {
+			j.err = err
+			return
+		}
+		j.queues = append(j.queues, q)
+	}
+	if j.err = qRows.Err(); j.err != nil {
 		return
 	}
 	j.err = j.db.QueryRow(ctx, `SELECT count(*) FROM river_job WHERE state = 'discarded' AND finalized_at > now() - interval '1 hour'`).Scan(&j.dropped)
@@ -91,6 +117,9 @@ func (j *JobsMetrics) Collect(ctx context.Context, w *metrics.Writer) {
 			w.Gauge("jobs", "Jobs waiting or running, by state.", 0, "state", state)
 			w.Gauge("jobs_oldest_age_seconds", "Age of the oldest job in the state, counted from when it was due.", 0, "state", state)
 		}
+	}
+	for _, q := range j.queues {
+		w.Gauge("jobs_queue", "Jobs waiting or running, by queue and state.", float64(q.count), "queue", q.queue, "state", q.state)
 	}
 	w.Gauge("jobs_discarded_last_hour", "Jobs that failed for good (no retries left) in the last hour: an email or event that will not be delivered.", float64(j.dropped))
 }

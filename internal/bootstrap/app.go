@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/http/pprof"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -21,6 +22,9 @@ import (
 	"example.com/go-backend/internal/gen/api"
 	infraotel "example.com/go-backend/internal/infra/otel"
 	"example.com/go-backend/internal/infra/postgres"
+	pgidempotency "example.com/go-backend/internal/infra/postgres/idempotency"
+	pgratelimit "example.com/go-backend/internal/infra/postgres/ratelimit"
+	pgwebhook "example.com/go-backend/internal/infra/postgres/webhook"
 	"example.com/go-backend/internal/infra/river"
 	"example.com/go-backend/internal/platform/authctx"
 	"example.com/go-backend/internal/platform/clock"
@@ -166,7 +170,7 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	jobReg := jobs.NewRegistry()
 	jobClient := river.NewClient()
 	txMgr := postgres.NewTxManager(pool)
-	webhookStore := postgres.NewWebhookStore(pool)
+	webhookStore := pgwebhook.New(pool)
 	if o.publisher == nil {
 		o.publisher = events.NewOutbox(evReg, jobClient)
 	}
@@ -178,10 +182,10 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	}
 
 	// One limiter and idempotency store, shared by every instance through Postgres.
-	limiter := postgres.NewRateLimiter(pool, o.clock)
-	postgres.RegisterRateLimitJobs(jobReg, pool, o.clock)
-	idempotencyStore := postgres.NewIdempotencyStore(pool)
-	postgres.RegisterIdempotencyJobs(jobReg, idempotencyStore, o.clock)
+	limiter := pgratelimit.New(pool, o.clock)
+	pgratelimit.RegisterJobs(jobReg, pool, o.clock)
+	idempotencyStore := pgidempotency.New(pool)
+	pgidempotency.RegisterJobs(jobReg, idempotencyStore, o.clock)
 
 	// Features: one wire_<feature>.go each, called here explicitly.
 	d := deps{
@@ -237,9 +241,7 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 
 	trust := httpx.ProxyTrust{Header: cfg.TrustedProxyHeader, Hops: cfg.TrustedProxyHops}
 
-	idempotentRoutes := map[string]bool{
-		"POST /v1/notes": true,
-	}
+	idempotentRoutes := httpx.IdempotentRoutesFromSpec(spec)
 	idempotentAPI := httpx.Idempotency(idempotencyStore, o.clock, cfg.RequestTimeout+30*time.Second, idempotentRoutes, resp)(apiMux)
 
 	mux := http.NewServeMux()
@@ -248,9 +250,10 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		httpx.RouteFrom(apiMux),           // so the access log names the real route, also for requests rejected below
 		httpx.Timeout(cfg.RequestTimeout), // outermost: bounds every step below, including the database calls
 		// Cheapest checks first: throttle per client IP before any token lookup or
-		// body parsing, tighter for the credential endpoints.
+		// body parsing, tighter for the credential endpoints. The global API limiter
+		// checks an in-memory guard first so a single-IP flood cannot exhaust DB_MAX_CONNS.
 		httpx.OnPrefix("/v1/auth/", httpx.RateLimit(limiter, "auth", cfg.AuthRateLimit, time.Minute, trust, resp)),
-		httpx.RateLimit(limiter, "api", cfg.APIRateLimit, time.Minute, trust, resp),
+		httpx.RateLimit(ratelimit.NewTiered(ratelimit.NewMemory(o.clock), limiter), "api", cfg.APIRateLimit, time.Minute, trust, resp),
 		authctx.Middleware(), // installs the principal holder before validation and authentication
 		httpx.ValidateAndAuthenticate(spec, o.authn, resp), // security first, then the contract, then idempotency
 	))
@@ -261,6 +264,14 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 		o.webhooks.Mount(hooks, txMgr, webhookStore, jobClient, resp, log)
 		hooks.HandleFunc("/", resp.NotFound)
 		mux.Handle("/webhooks/", httpx.Chain(hooks, httpx.RouteFrom(hooks), httpx.Timeout(cfg.RequestTimeout)))
+	}
+	if !cfg.IsProduction() {
+		if rawSpec, err := spec.MarshalJSON(); err == nil {
+			mux.HandleFunc("GET /openapi.json", func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json; charset=utf-8")
+				_, _ = w.Write(rawSpec)
+			})
+		}
 	}
 	mux.HandleFunc("/", resp.NotFound) // lowest priority: anything unmatched
 
@@ -316,17 +327,30 @@ func (a *App) Run(ctx context.Context) error {
 		// Started first, so it stops last: the metrics of a draining instance stay visible.
 		mux := http.NewServeMux()
 		mux.Handle("GET /metrics", a.metrics)
-		services = append(services, lifecycle.HTTPServer("metrics", httpx.NewServer(a.cfg.MetricsAddr, mux, a.log)))
+		if a.cfg.DebugPprof {
+			mux.HandleFunc("/debug/pprof/", pprof.Index)
+			mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+			mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+			mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+			mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+		}
+		metricsSvc := lifecycle.HTTPServer("metrics", httpx.NewServer(a.cfg.MetricsAddr, mux, a.log))
+		metricsSvc.StopBudget = 2 * time.Second
+		services = append(services, metricsSvc)
 	}
 	if a.cfg.RunsWorkers() {
 		services = append(services, a.runner.Service())
 	}
 	if a.cfg.RunsAPI() {
 		srv := httpx.NewServer(a.cfg.HTTPAddr, a.handler, a.log)
-		services = append(services, lifecycle.HTTPServer("http", srv))
+		httpSvc := lifecycle.HTTPServer("http", srv)
+		httpSvc.StopBudget = a.cfg.RequestTimeout
+		services = append(services, httpSvc)
 	} else {
 		srv := httpx.NewServer(a.cfg.HTTPAddr, a.probes, a.log)
-		services = append(services, lifecycle.HTTPServer("probes", srv))
+		probeSvc := lifecycle.HTTPServer("probes", srv)
+		probeSvc.StopBudget = 2 * time.Second
+		services = append(services, probeSvc)
 	}
 
 	a.log.InfoContext(ctx, "starting", "config", a.cfg)

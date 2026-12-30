@@ -24,6 +24,11 @@ type Service struct {
 	Start func(ctx context.Context) error
 	// Stop asks the service to finish within ctx's deadline.
 	Stop func(ctx context.Context) error
+	// StopBudget optionally caps how much of the remaining shutdown grace this
+	// service may consume (for example, REQUEST_TIMEOUT for HTTP or 2s for
+	// metrics). Zero means an equal share of what remains after reserving
+	// explicit budgets for services stopped later.
+	StopBudget time.Duration
 }
 
 // Options tune Run.
@@ -93,9 +98,23 @@ func Run(ctx context.Context, opts Options, services ...Service) error {
 
 	var stopErrs []error
 	for i, s := range slices.Backward(services) {
-		// An equal share of what is left for this and every service after it.
-		share := time.Until(deadlineOf(shutCtx)) / time.Duration(i+1)
-		stopCtx, cancelStop := context.WithTimeout(shutCtx, max(share, 0))
+		remaining := max(time.Until(deadlineOf(shutCtx)), 0)
+		var budget time.Duration
+		if s.StopBudget > 0 {
+			budget = min(s.StopBudget, remaining)
+		} else {
+			var reserved time.Duration
+			unbudgeted := 1
+			for j := range i {
+				if services[j].StopBudget > 0 {
+					reserved += services[j].StopBudget
+				} else {
+					unbudgeted++
+				}
+			}
+			budget = max(remaining-reserved, 0) / time.Duration(unbudgeted)
+		}
+		stopCtx, cancelStop := context.WithTimeout(shutCtx, budget)
 		if err := s.Stop(stopCtx); err != nil {
 			stopErrs = append(stopErrs, fmt.Errorf("stop %s: %w", s.Name, err))
 		}

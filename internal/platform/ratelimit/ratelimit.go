@@ -63,12 +63,26 @@ type memWindow struct {
 // NewMemory returns a Memory limiter.
 func NewMemory(clk clock.Clock) *Memory { return &Memory{clock: clk, hits: map[string]memWindow{}} }
 
-// Allow implements Limiter.
+const maxMemoryKeys = 16_384
+
+// Allow implements Limiter. When the in-memory table reaches maxMemoryKeys,
+// expired windows are swept (and if still full, cleared) so a spoofed-IP flood
+// cannot grow memory without bound.
 func (m *Memory) Allow(_ context.Context, key string, limit int, window time.Duration) (bool, time.Duration, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.clock.Now()
 	start := now.Truncate(window)
+	if len(m.hits) >= maxMemoryKeys {
+		for k, v := range m.hits {
+			if v.start.Before(start) {
+				delete(m.hits, k)
+			}
+		}
+		if len(m.hits) >= maxMemoryKeys {
+			clear(m.hits)
+		}
+	}
 	w := m.hits[key]
 	if w.start.Before(start) {
 		w = memWindow{start: start}
@@ -79,4 +93,31 @@ func (m *Memory) Allow(_ context.Context, key string, limit int, window time.Dur
 		return true, 0, nil
 	}
 	return false, max(w.start.Add(window).Sub(now), time.Second), nil
+}
+
+// Tiered checks fast (typically an in-memory limiter) before delegating to
+// backing (typically Postgres). A burst from one IP is rejected in memory
+// without consuming connections from the primary database pool.
+type Tiered struct {
+	fast    Limiter
+	backing Limiter
+}
+
+var _ Limiter = (*Tiered)(nil)
+
+// NewTiered returns a Limiter that short-circuits rejections in fast before
+// calling backing.
+func NewTiered(fast, backing Limiter) *Tiered {
+	return &Tiered{fast: fast, backing: backing}
+}
+
+// Allow implements Limiter.
+func (t *Tiered) Allow(ctx context.Context, key string, limit int, window time.Duration) (bool, time.Duration, error) {
+	if t.fast != nil {
+		allowed, retryAfter, err := t.fast.Allow(ctx, key, limit, window)
+		if err != nil || !allowed {
+			return allowed, retryAfter, err
+		}
+	}
+	return t.backing.Allow(ctx, key, limit, window)
 }

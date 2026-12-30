@@ -195,6 +195,7 @@ SET title = $1,
     updated_at = $4,
     version = version + 1
 WHERE id = $5
+  AND version = $6
 RETURNING id, owner_id, title, body, archived_at, created_at, updated_at, version
 `
 
@@ -204,6 +205,7 @@ type UpdateNoteParams struct {
 	ArchivedAt *time.Time
 	UpdatedAt  time.Time
 	ID         uuid.UUID
+	Version    int64
 }
 
 func (q *Queries) UpdateNote(ctx context.Context, arg UpdateNoteParams) (Note, error) {
@@ -213,6 +215,7 @@ func (q *Queries) UpdateNote(ctx context.Context, arg UpdateNoteParams) (Note, e
 		arg.ArchivedAt,
 		arg.UpdatedAt,
 		arg.ID,
+		arg.Version,
 	)
 	var i Note
 	err := row.Scan(

@@ -82,7 +82,7 @@ func wireIdentity(d deps) (identityports.Commands, authctx.Authenticator, *ident
 		ListSessions: cqrs.DecorateQuery("identity.list_sessions",
 			identityqry.NewListSessionsHandler(repo, d.clock, cfg.MaxSessionAge), d.cqrs),
 		Authenticate: cqrs.DecorateQuery("identity.authenticate",
-			identityqry.NewAuthenticateHandler(repo, d.clock), d.cqrs),
+			identityqry.NewAuthenticateHandler(repo, d.clock, cfg.MaxSessionAge), d.cqrs),
 	}
 
 	identityworker.Register(d.jobReg, d.evReg, cmds)

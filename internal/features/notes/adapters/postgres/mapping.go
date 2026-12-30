@@ -53,5 +53,6 @@ func updateParams(n *domain.Note) notesdb.UpdateNoteParams {
 		Body:       n.Body(),
 		ArchivedAt: n.ArchivedAt(),
 		UpdatedAt:  n.UpdatedAt(),
+		Version:    int64(n.Version()),
 	}
 }

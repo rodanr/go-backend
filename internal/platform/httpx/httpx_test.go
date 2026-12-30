@@ -364,6 +364,9 @@ func TestETagAndIfMatch(t *testing.T) {
 		{"bare number", str("5"), 5, false, false},
 		{"garbage", str(`"abc"`), 0, false, true},
 		{"zero", str(`"0"`), 0, false, true},
+		{"double quoted", str(`""3""`), 0, false, true},
+		{"unbalanced quote", str(`"3`), 0, false, true},
+		{"plus sign", str(`"+3"`), 0, false, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()

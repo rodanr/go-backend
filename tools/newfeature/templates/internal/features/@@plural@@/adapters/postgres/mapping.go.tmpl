@@ -53,5 +53,6 @@ func updateParams(n *domain.@@Singular@@) @@plural@@db.Update@@Singular@@Params 
 		Body:       n.Body(),
 		ArchivedAt: n.ArchivedAt(),
 		UpdatedAt:  n.UpdatedAt(),
+		Version:    int64(n.Version()),
 	}
 }

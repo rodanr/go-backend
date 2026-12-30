@@ -16,8 +16,8 @@ If the thing you need has no recipe, add one here as part of the change.
 | Third-party API (Stripe, LlamaParse, ...) | Port in `internal/features/<m>/ports/`, adapter in `internal/infra/<p>` with timeouts and `fake.go`, wired in `bootstrap` | Never call from inside a transaction; use a job or event |
 | Webhook from a provider | `platform/webhook` (built): add a `Verifier` and handlers to a `webhook.Registry`, pass it with `bootstrap.WithWebhooks` | Handlers are idempotent and re-fetch provider state; see below |
 | Durable workflows / concurrency limits | Inngest behind a `Workflows` port, or River Pro if the project accepts the cost | Not in the template; free River covers jobs and the outbox |
-| OpenTelemetry | `otelhttp` in the middleware chain, `otelpgx` on the pool, `otelriver` on the job client, `trace_id` in the slog context handler | Recipe below |
-| Idempotency keys | `idempotency_keys` table + middleware on opted-in POSTs, 24h retention | Recipe below |
+| OpenTelemetry | `platform/telemetry` + `infra/otel` (built: W3C propagation, `otelhttp`, CQRS spans, `slog` `trace_id`/`span_id`, River metadata) | Recipe below to export spans via OTLP SDK and `otelpgx` |
+| Idempotency keys | `platform/idempotency` + `httpx.Idempotency` + `idempotency_keys` table (built) | Opt in per operation in `api/paths/*.yaml` (see below) |
 | OAuth / social login | `golang.org/x/oauth2` + `go-oidc`, a `user_identities` table, new `identity` use cases | Recipe below |
 | Browser cookies + CSRF | Cookie refresh token mode in `identity`, `http.CrossOriginProtection` | Recipe below |
 | Multi-tenancy | `tenant_id` on every table and query, tenant in `authctx`, an sqlc vet rule; **decide before the first migration** | Recipe below |
@@ -35,9 +35,9 @@ If the thing you need has no recipe, add one here as part of the change.
 
 ## Recipes
 
-### A read model inside one feature (real CQRS, only when it pays off)
+### A read model inside one feature (materialized projection, only when it pays off)
 
-The template has no CQRS bus on purpose. Add a read side to **one** feature only when reads and writes genuinely diverge: a reporting query that joins several tables, a search index, a very different read shape or load. Put it in the feature: a `<m>/service/readmodel.go` interface of query methods (declared where it is used, like a port) the service (or a new `Reader`) uses, implemented in `<m>/postgres/` with its own `.sql` file and, if needed, a table filled by an event subscriber (`events.Subscribe`, idempotent). Keep writes on `Repository.Update`; the read side never changes state. Record the reason in an ADR.
+Every feature already separates `app/query/` (direct DTO projections via `ports/*Reader`) from `app/command/` (write aggregates). Add a dedicated materialized read table inside **one** feature only when reporting queries or search indexes genuinely diverge from the write tables: define a narrow read port in `internal/features/<m>/ports/outbound.go`, implement it in `adapters/postgres/` with its own `.sql` file, and keep the table updated via an idempotent event subscriber in `adapters/worker/`. Keep writes on `tx.Manager.WithinTx`; the read side never changes aggregate state. Record the reason in an ADR.
 
 ### Extracting a feature into its own service
 
@@ -53,11 +53,11 @@ Features interact only through events and small consumer-side interfaces, so a f
 
 ### A new event subscriber
 
-Import the producing feature's public `events` package, then in the feature's `worker` package (ADR 0013): `events.Subscribe(reg, "<feature>.<purpose>", events.TypeX, 1, func(ctx, env, payload events.XV1) error {...})`, called from the worker's `Register`, which `bootstrap` invokes before building the job runner. Handlers must be idempotent (delivery is at least once); use the event id as the idempotency key.
+Import the producing feature's public `events` package, then in the feature's `adapters/worker` package: `events.Subscribe(reg, "<feature>.<purpose>", events.TypeX, 1, func(ctx, env, payload events.XV1) error {...})`, called from `worker.Register`, which `bootstrap` invokes before building the job runner. Handlers must be idempotent (delivery is at least once) and call an inbound command port in `ports.Commands`; use the event id as the idempotency key.
 
 ### A new background job
 
-Define args (ids only) with a stable `Kind()`, implement `jobs.Worker[Args]`, register it with `jobs.Register` (and `jobs.RegisterPeriodic` for housekeeping) in the feature's `worker.Register` (`internal/<m>/worker`, ADR 0013), and enqueue with `Client.InsertTx` inside the transaction that makes the job necessary.
+Define args (ids only) with a stable `Kind()`, implement `jobs.Worker[Args]`, register it with `jobs.Register` (and `jobs.RegisterPeriodic` for housekeeping) in the feature's `adapters/worker` package, and enqueue with `jobs.Enqueuer.EnqueueTx` inside the `tx.Manager.WithinTx` closure that makes the job necessary.
 
 ### Upgrading River
 
@@ -67,17 +67,15 @@ River's SQL is vendored (`db/migrations/00003_river.sql`). To upgrade: bump the 
 
 The SMTP adapter works with any provider's SMTP relay (set `SMTP_ADDR`, `SMTP_USERNAME`, `SMTP_PASSWORD_FILE`, `SMTP_FROM`, `SMTP_REQUIRE_TLS=true`). For an HTTP API provider, add an adapter implementing `mail.Sender` in `internal/infra/<provider>` and pass it with `bootstrap.WithSender`.
 
-### OpenTelemetry tracing
+### OpenTelemetry OTLP export & SQL spans (hooks built in)
 
-Adds traces for HTTP, Postgres and River. Off unless `OTEL_EXPORTER_OTLP_ENDPOINT` is set; everything else uses the standard `OTEL_*` environment variables (service name, sampler, headers).
+W3C TraceContext propagation, `otelhttp` (skipping `/livez` and `/readyz`), CQRS spans, `slog` `trace_id`/`span_id` correlation, and River job metadata propagation are already wired (`internal/infra/otel`, `cmd/app/main.go`, ADR 0024) as a zero-overhead no-op until you install an exporter:
 
-1. Add the OpenTelemetry Go SDK (`go.opentelemetry.io/otel`, `.../sdk`) and the OTLP exporter (`.../exporters/otlp/otlptrace/otlptracehttp`). Put the setup in a small new package `internal/platform/telemetry` (a new platform package needs a short ADR, so write one) with `Setup(ctx) (shutdown func(context.Context) error, err error)`. When the endpoint variable is empty it installs nothing and returns a no-op shutdown.
-2. In `cmd/app/main.go` call `Setup` in `serve` before `pg.Connect`, and stop it as a `lifecycle.Service` (or in the same shutdown path) so spans flush after the HTTP server drains.
-3. HTTP: add `otelhttp.NewMiddleware("http")` (`go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp`) to the root `httpx.Chain` in `internal/bootstrap/app.go`, right after `httpx.RequestIDMiddleware()`. `Chain` lists the outermost first, so the span then covers access log, recovery and everything inside, and the request id exists for the log line. Skip health probes with `otelhttp.WithFilter` returning false for `/livez` and `/readyz`.
-4. Postgres: in `internal/infra/postgres` set `cfg.ConnConfig.Tracer = otelpgx.NewTracer()` (`github.com/exaring/otelpgx`) on the pool config before creating the pool.
-5. Jobs: pass the `otelriver` middleware (`github.com/riverqueue/rivercontrib/otelriver`) in the River client config in `internal/platform/jobs`.
-6. Logs: in `internal/platform/logging` wrap the handler (next to `contextHandler`) so `Handle` adds `trace_id` and `span_id` from `trace.SpanContextFromContext(ctx)` when valid.
-7. Test: use the SDK's in-memory span recorder to assert a request produces a span named by the route and no span for `/livez`; assert the no-op path when the endpoint is unset. Run `make check`.
+1. Add the OpenTelemetry Go SDK (`go.opentelemetry.io/otel/sdk`) and OTLP exporter (`go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp`), plus `github.com/exaring/otelpgx` for SQL query spans.
+2. In `internal/infra/otel`, add an `InitExporter(ctx) (shutdown func(context.Context) error, err error)` that reads `OTEL_EXPORTER_OTLP_ENDPOINT` (returning a no-op when empty), builds a `sdktrace.TracerProvider`, and passes it to `infraotel.Setup(provider)`.
+3. In `cmd/app/main.go`, call `InitExporter` in `serve` before `postgres.Connect` and flush it during shutdown so spans drain after HTTP and workers stop.
+4. For SQL spans, set `cfg.ConnConfig.Tracer = otelpgx.NewTracer()` in `internal/infra/postgres` before creating the pool.
+5. Test with the SDK's in-memory span recorder that an API request produces HTTP, CQRS, and SQL spans (and no span for `/livez`). Run `make check`.
 
 ### Metrics
 
@@ -96,16 +94,13 @@ Only needed when a browser client on another origin calls the API. Off by defaul
 5. This template is Bearer-only, so credentials mode (`Allow-Credentials`) is not needed; do not add it. It is not CSRF protection: that is `http.CrossOriginProtection` for cookie sessions (see the cookie recipe).
 6. Test: table test for allowed origin, unknown origin, preflight, and no `Origin`.
 
-### Idempotency keys
+### Idempotency keys (built in)
 
-Lets clients retry a POST safely. Opt in per operation.
+Built in since ADR 0024 (`platform/idempotency`, `httpx.Idempotency`, `idempotency_keys` table in `00002_platform.sql`, hourly 24h purge). To opt a write endpoint in:
 
-1. New migration (`make migration name=idempotency_keys`, follow `.claude/rules/migrations.md` and the `add-migration` skill): table `idempotency_keys` with `principal_id`, `key`, `request_hash`, `status` (`in_progress` or `done`), `response_status`, `response_body`, `created_at`, primary key `(principal_id, key)`. Grant the runtime role only what it needs.
-2. In `api/`, add an `Idempotency-Key` header parameter to each opted-in POST operation, then `make gen`.
-3. Middleware in `internal/platform/httpx` (or a small `internal/platform/idempotency` package, with an ADR), applied only to the opted-in operations and placed after authentication so the principal is known. It hashes method, path and body, then inserts the `in_progress` row (`ON CONFLICT DO NOTHING`).
-4. Outcomes: same key and same hash with a `done` row replays the stored status and body; same key and a different hash returns a 422 problem; a row still `in_progress` returns 409. A handler cannot share a transaction with the middleware, so the row is written first as `in_progress` and updated to `done` with the response afterwards. If the handler fails with a 5xx, delete the row so the client may retry.
-5. Cleanup: a periodic job deleting rows older than 24 hours, with a `RegisterJobs(jr, db, clk)` function registered in `internal/bootstrap/app.go` like `ratelimit.RegisterJobs`.
-6. Test against real Postgres: first call, replay, mismatched body, concurrent in-flight call, and the purge.
+1. Declare the `Idempotency-Key` header parameter on the operation in `api/paths/<m>.yaml` (see `CreateNote` in `api/paths/notes.yaml`), then run `make gen`.
+2. Ensure the route is enabled in `internal/bootstrap/app.go` (or derived from the OpenAPI spec).
+3. Test first call, replay, mismatched payload (422), concurrent in-flight call (409), and 5xx release.
 
 ### Tenancy (multi-tenancy)
 
@@ -153,7 +148,7 @@ The template locks an account after repeated failures (`identity/user.go`). That
 
 1. **Throttle per account and client IP instead of per account.** Key the limiter on a hash of the address plus the client IP (a `ratelimit.KeyForEmailIP` next to `KeyForEmail`), and stop refusing the correct password on the account lock. A stranger then exhausts only their own budget. The cost: a botnet gets that budget per address it controls, which makes credential stuffing easier. To get the client IP into the service, set it from `httpx.ClientIP` in a middleware, read it in the handler and pass it in `LoginInput`; the service must not import `httpx`.
 2. **Set `TRUSTED_PROXY_HEADER` behind a proxy.** Without it every client shares the proxy's address, so any per-IP key collapses into one shared budget.
-3. **Add a step-up check instead of a hard refusal.** After repeated failures require a CAPTCHA or an emailed code rather than refusing outright. This needs a small provider port in `service/ports.go` (see the third-party recipe).
+3. **Add a step-up check instead of a hard refusal.** After repeated failures require a CAPTCHA or an emailed code rather than refusing outright. This needs a small provider port in `ports/outbound.go` (see the third-party recipe).
 4. **Screen new passwords against a breached-password list** (for example a k-anonymity range lookup) in the use cases (`Signup`, `ChangePassword`, `ConfirmPasswordReset`) through a port, because the entity does no I/O. This raises the cost of stuffing without touching availability.
 5. **Multi-factor authentication** (recipe below) is the strongest answer to stuffing and makes the lockout less necessary.
 6. Whichever you pick: keep the password-reset recovery path working and tested, keep identical failure responses and the dummy hashing, and add tests for an attacker who knows only the email address and for a botnet using many addresses. Record an ADR.

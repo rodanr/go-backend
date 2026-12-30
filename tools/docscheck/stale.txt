@@ -46,3 +46,10 @@ at its root	say domain/, ports/ or app/
 
 # --- the ten migrations were squashed into five once (ADR 0018) ---
 (00002_notes|00003_identity|00004_notes_owner_fkey|00005_river|00006_auth_audit_log|00007_webhook_events|00008_sessions_cleanup_indexes|00009_auth_audit_log_append_only|00010_rate_limits)	that migration file no longer exists: see db/migrations (ADR 0018)
+
+# --- ADR 0022 & ADR 0023: Hexagonal features under internal/features/<m> and tech-agnostic platform ---
+internal/(<m>|<plural>|notes|identity)/(domain|service|postgres|httpapi|worker)\b	features live under internal/features/<m>/{domain,ports,app,adapters} (ADR 0022)
+domain/repository\.go	outbound persistence interfaces live in ports/outbound.go (ADR 0022)
+Repository\.Update	write commands orchestrate tx.Manager.WithinTx + GetForUpdate + Save (ADR 0022)
+platform/pg\b	use internal/infra/postgres and internal/platform/tx (ADR 0023)
+\bintegrations/	infrastructure and third-party adapters live in internal/infra/ (ADR 0023)

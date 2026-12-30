@@ -87,3 +87,35 @@ func TestKeyForIPGroupsIPv6ByPrefixAndUnmapsIPv4(t *testing.T) {
 		t.Error("unparseable values must not collapse into one key")
 	}
 }
+
+type countingLimiter struct {
+	calls int
+}
+
+func (c *countingLimiter) Allow(context.Context, string, int, time.Duration) (bool, time.Duration, error) {
+	c.calls++
+	return true, 0, nil
+}
+
+func TestTieredShortCircuitsRejectionsWithoutCallingBacking(t *testing.T) {
+	t.Parallel()
+	clk := clock.NewManual(t0)
+	backing := &countingLimiter{}
+	tiered := ratelimit.NewTiered(ratelimit.NewMemory(clk), backing)
+	ctx := context.Background()
+
+	for range 2 {
+		if ok, _, err := tiered.Allow(ctx, "ip:1", 2, time.Minute); err != nil || !ok {
+			t.Fatalf("expected allow, got ok=%v err=%v", ok, err)
+		}
+	}
+	if backing.calls != 2 {
+		t.Fatalf("backing calls = %d, want 2", backing.calls)
+	}
+	if ok, _, err := tiered.Allow(ctx, "ip:1", 2, time.Minute); err != nil || ok {
+		t.Fatalf("3rd hit must be rejected in memory: ok=%v err=%v", ok, err)
+	}
+	if backing.calls != 2 {
+		t.Fatalf("backing was called on a fast-rejected request: calls=%d, want 2", backing.calls)
+	}
+}

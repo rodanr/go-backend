@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"example.com/go-backend/internal/bootstrap"
+	infraotel "example.com/go-backend/internal/infra/otel"
 	"example.com/go-backend/internal/infra/postgres"
 	"example.com/go-backend/internal/platform/config"
 	"example.com/go-backend/internal/platform/logging"
@@ -69,6 +70,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 func serve(ctx context.Context, stderr io.Writer) error {
+	infraotel.Setup(nil)
+
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -150,5 +153,6 @@ func newLogger(levelName string, json bool, w io.Writer) (*slog.Logger, error) {
 	if err != nil {
 		return nil, err
 	}
-	return logging.New(w, logging.Options{Level: level, JSON: json}), nil
+	base := logging.New(w, logging.Options{Level: level, JSON: json})
+	return slog.New(infraotel.LogHandler(base.Handler())), nil
 }

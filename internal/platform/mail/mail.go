@@ -83,7 +83,7 @@ func (q *Queue) Send(ctx context.Context, m Message) error {
 	if err := Validate(m); err != nil {
 		return err
 	}
-	return q.enqueuer.Enqueue(ctx, SendArgs{Message: m}, &jobs.InsertOpts{MaxAttempts: sendAttempts})
+	return q.enqueuer.Enqueue(ctx, SendArgs{Message: m}, &jobs.InsertOpts{Queue: jobs.QueueCritical, MaxAttempts: sendAttempts})
 }
 
 // SendTx validates and enqueues the message strictly inside the active
@@ -92,7 +92,7 @@ func (q *Queue) SendTx(ctx context.Context, m Message) error {
 	if err := Validate(m); err != nil {
 		return err
 	}
-	return q.enqueuer.EnqueueTx(ctx, SendArgs{Message: m}, &jobs.InsertOpts{MaxAttempts: sendAttempts})
+	return q.enqueuer.EnqueueTx(ctx, SendArgs{Message: m}, &jobs.InsertOpts{Queue: jobs.QueueCritical, MaxAttempts: sendAttempts})
 }
 
 type worker struct{ sender Sender }

@@ -28,6 +28,7 @@ SET email = @email,
     updated_at = @updated_at,
     version = version + 1
 WHERE id = @id
+  AND version = @version
 RETURNING *;
 
 -- ------------------------------------------------------------- sessions
@@ -70,7 +71,8 @@ FROM access_tokens t
 JOIN sessions s ON s.id = t.session_id
 WHERE t.token_hash = @token_hash
   AND t.expires_at > @now
-  AND s.revoked_at IS NULL;
+  AND s.revoked_at IS NULL
+  AND s.created_at > @oldest_session;
 
 -- name: UseRefreshToken :one
 UPDATE refresh_tokens r

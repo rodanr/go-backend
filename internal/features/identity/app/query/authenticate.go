@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"time"
 
 	"example.com/go-backend/internal/features/identity/domain"
 	"example.com/go-backend/internal/features/identity/ports"
@@ -13,13 +14,14 @@ import (
 
 // AuthenticateHandler resolves a bearer access token to an authctx.Principal.
 type AuthenticateHandler struct {
-	auth  ports.TokenAuthenticator
-	clock clock.Clock
+	auth          ports.TokenAuthenticator
+	clock         clock.Clock
+	maxSessionAge time.Duration
 }
 
 // NewAuthenticateHandler returns an AuthenticateHandler.
-func NewAuthenticateHandler(auth ports.TokenAuthenticator, clk clock.Clock) *AuthenticateHandler {
-	return &AuthenticateHandler{auth: auth, clock: clk}
+func NewAuthenticateHandler(auth ports.TokenAuthenticator, clk clock.Clock, maxSessionAge time.Duration) *AuthenticateHandler {
+	return &AuthenticateHandler{auth: auth, clock: clk, maxSessionAge: maxSessionAge}
 }
 
 // Handle implements cqrs.QueryHandler[ports.AuthenticateQuery, authctx.Principal].
@@ -27,7 +29,8 @@ func (h *AuthenticateHandler) Handle(ctx context.Context, q ports.AuthenticateQu
 	if !token.WellFormed(q.AccessToken, domain.TokenPrefixAccess) {
 		return authctx.Principal{}, errs.ErrUnauthenticated
 	}
-	userID, sessionID, err := h.auth.Authenticate(ctx, token.Hash(q.AccessToken), h.clock.Now())
+	now := h.clock.Now()
+	userID, sessionID, err := h.auth.Authenticate(ctx, token.Hash(q.AccessToken), now, now.Add(-h.maxSessionAge))
 	if err != nil {
 		return authctx.Principal{}, err
 	}

@@ -1,0 +1,64 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+  packages: write
+  id-token: write
+  attestations: write
+
+jobs:
+  build-and-publish:
+    name: release image & OpenAPI spec
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      REGISTRY: ${{ vars.CONTAINER_REGISTRY || 'ghcr.io' }}
+      IMAGE_NAME: ${{ vars.IMAGE_NAME || github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify fmt, vet, lint, unit tests, spec and docs
+        run: |
+          make tools
+          make fmt-check vet lint test-unit gen-check docs-check
+
+      - name: Log in to container registry
+        env:
+          REGISTRY_USER: ${{ vars.REGISTRY_USERNAME || github.actor }}
+          REGISTRY_PASS: ${{ secrets.REGISTRY_PASSWORD || secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_PASS" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
+
+      - name: Build and push container image
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          IMAGE_LOWER="$(printf '%s' "$IMAGE_NAME" | tr '[:upper:]' '[:lower:]')"
+          docker buildx build \
+            --push \
+            --provenance=mode=max \
+            --sbom=true \
+            --build-arg "VERSION=${TAG}" \
+            -t "${REGISTRY}/${IMAGE_LOWER}:${TAG}" \
+            .
+
+      - name: Upload bundled OpenAPI spec to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp api/bundled.yaml bundled.yaml
+          gh release create "${{ github.ref_name }}" bundled.yaml \
+            --title "${{ github.ref_name }}" \
+            --generate-notes

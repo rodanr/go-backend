@@ -112,7 +112,7 @@ func (h *RequestPasswordResetHandler) Handle(ctx context.Context, cmd ports.Requ
 	if !allowed {
 		return nil
 	}
-	return h.jobs.Enqueue(ctx, ports.PasswordResetJobArgs{Email: email.String()}, nil)
+	return h.jobs.Enqueue(ctx, ports.PasswordResetJobArgs{Email: email.String()}, &jobs.InsertOpts{Queue: jobs.QueueCritical})
 }
 
 // HandlePasswordResetHandler executes the queued password reset job.
@@ -153,7 +153,19 @@ func (h *HandlePasswordResetHandler) Handle(ctx context.Context, cmd ports.Handl
 	}
 	now := h.clock.Now()
 	return h.txMgr.WithinTx(ctx, func(txCtx context.Context) error {
-		if err := h.tokens.CreateEmailToken(txCtx, user.ID(), ports.PurposeResetPassword, hash, now.Add(h.cfg.ResetTTL), now); err != nil {
+		// User row first, token row second: preserves lock ordering with account
+		// deletion and prevents minting a reset link for a tombstoned account.
+		u, err := h.users.GetByIDForUpdate(txCtx, user.ID())
+		if errors.Is(err, errs.ErrNotFound) || errs.Is(err, errs.CodeNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if u.Deleted() {
+			return nil
+		}
+		if err := h.tokens.CreateEmailToken(txCtx, u.ID(), ports.PurposeResetPassword, hash, now.Add(h.cfg.ResetTTL), now); err != nil {
 			return err
 		}
 		return h.mail.SendTx(txCtx, passwordResetMail(h.cfg.PublicURL, email, plain))
@@ -205,6 +217,9 @@ func (h *ConfirmPasswordResetHandler) Handle(ctx context.Context, cmd ports.Conf
 		u, err := h.users.GetByIDForUpdate(txCtx, userID)
 		if err != nil {
 			return err
+		}
+		if u.Deleted() {
+			return domain.ErrInvalidToken
 		}
 		if err := domain.ValidatePassword(cmd.NewPassword, u.Email()); err != nil {
 			return err

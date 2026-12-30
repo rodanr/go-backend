@@ -81,9 +81,14 @@ func (r *Repository) RotateRefresh(ctx context.Context, presentedHash []byte, ne
 	return res, nil
 }
 
-// Authenticate resolves an access token hash to its user and session.
-func (r *Repository) Authenticate(ctx context.Context, accessHash []byte, now time.Time) (userID, sessionID ids.ID, err error) {
-	row, err := r.queries(ctx).AuthenticateAccessToken(ctx, accessHash, now)
+// Authenticate resolves an access token hash to its user and session, enforcing
+// both token expiry and the session's absolute lifetime ceiling (oldestSession).
+func (r *Repository) Authenticate(ctx context.Context, accessHash []byte, now, oldestSession time.Time) (userID, sessionID ids.ID, err error) {
+	row, err := r.queries(ctx).AuthenticateAccessToken(ctx, identitydb.AuthenticateAccessTokenParams{
+		TokenHash:     accessHash,
+		Now:           now,
+		OldestSession: oldestSession,
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ids.Nil(), ids.Nil(), errs.ErrUnauthenticated
 	}

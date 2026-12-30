@@ -69,4 +69,4 @@ A guarantee here ends with a bracketed list that starts with `tests:` and names 
 
 ## Reporting
 
-Private project: report issues to the maintainers directly.
+Please report security vulnerabilities privately via GitHub Security Advisories as described in [SECURITY.md](../SECURITY.md).

@@ -14,18 +14,30 @@ type routeKey struct{}
 // copies the request, so the request AccessLog holds only knows the prefix.
 type routeHolder struct{ pattern string }
 
-// RouteFrom reports to AccessLog which route of mux the request will hit,
-// decided before any handler runs, so requests rejected early (401, 400) are
-// logged with their real route too. Put it where it sees the request first.
+// RouteFrom reports which route of mux the request will hit, decided before any
+// handler runs, so AccessLog names the real route on early rejections (401, 400)
+// and inner middleware (such as Idempotency) can read it via RoutePattern.
 func RouteFrom(mux *http.ServeMux) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if h, ok := r.Context().Value(routeKey{}).(*routeHolder); ok {
-				_, h.pattern = mux.Handler(r)
+			h, ok := r.Context().Value(routeKey{}).(*routeHolder)
+			if !ok {
+				h = &routeHolder{}
+				r = r.WithContext(context.WithValue(r.Context(), routeKey{}, h))
 			}
+			_, h.pattern = mux.Handler(r)
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// RoutePattern returns the route pattern resolved by RouteFrom (for example
+// "POST /v1/notes" or "PUT /v1/notes/{id}"), or "" when unset.
+func RoutePattern(ctx context.Context) string {
+	if h, ok := ctx.Value(routeKey{}).(*routeHolder); ok {
+		return h.pattern
+	}
+	return ""
 }
 
 // Observer is told about every finished request (route pattern, method, status,

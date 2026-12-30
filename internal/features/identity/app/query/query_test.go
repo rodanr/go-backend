@@ -36,7 +36,7 @@ type stubTokenAuth struct {
 	err      error
 }
 
-func (s stubTokenAuth) Authenticate(context.Context, []byte, time.Time) (ids.ID, ids.ID, error) {
+func (s stubTokenAuth) Authenticate(context.Context, []byte, time.Time, time.Time) (ids.ID, ids.ID, error) {
 	return s.uid, s.sid, s.err
 }
 
@@ -60,7 +60,7 @@ func TestIdentityQueriesWithoutDocker(t *testing.T) {
 		t.Fatalf("ListSessions = (%+v, %v)", sessions, err)
 	}
 
-	authH := query.NewAuthenticateHandler(stubTokenAuth{uid: uid, sid: s1}, clock.Fixed(now))
+	authH := query.NewAuthenticateHandler(stubTokenAuth{uid: uid, sid: s1}, clock.Fixed(now), 90*24*time.Hour)
 	if _, err := authH.Handle(context.Background(), ports.AuthenticateQuery{AccessToken: "bad"}); !errs.Is(err, errs.CodeUnauthenticated) {
 		t.Fatalf("malformed token err = %v, want unauthenticated", err)
 	}

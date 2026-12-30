@@ -19,15 +19,22 @@ JOIN sessions s ON s.id = t.session_id
 WHERE t.token_hash = $1
   AND t.expires_at > $2
   AND s.revoked_at IS NULL
+  AND s.created_at > $3
 `
+
+type AuthenticateAccessTokenParams struct {
+	TokenHash     []byte
+	Now           time.Time
+	OldestSession time.Time
+}
 
 type AuthenticateAccessTokenRow struct {
 	UserID    uuid.UUID
 	SessionID uuid.UUID
 }
 
-func (q *Queries) AuthenticateAccessToken(ctx context.Context, tokenHash []byte, now time.Time) (AuthenticateAccessTokenRow, error) {
-	row := q.db.QueryRow(ctx, authenticateAccessToken, tokenHash, now)
+func (q *Queries) AuthenticateAccessToken(ctx context.Context, arg AuthenticateAccessTokenParams) (AuthenticateAccessTokenRow, error) {
+	row := q.db.QueryRow(ctx, authenticateAccessToken, arg.TokenHash, arg.Now, arg.OldestSession)
 	var i AuthenticateAccessTokenRow
 	err := row.Scan(&i.UserID, &i.SessionID)
 	return i, err
@@ -587,6 +594,7 @@ SET email = $1,
     updated_at = $7,
     version = version + 1
 WHERE id = $8
+  AND version = $9
 RETURNING id, email, password_hash, email_verified_at, failed_logins, locked_until, deleted_at, created_at, updated_at, version
 `
 
@@ -599,6 +607,7 @@ type UpdateUserParams struct {
 	DeletedAt       *time.Time
 	UpdatedAt       time.Time
 	ID              uuid.UUID
+	Version         int64
 }
 
 func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, error) {
@@ -611,6 +620,7 @@ func (q *Queries) UpdateUser(ctx context.Context, arg UpdateUserParams) (User, e
 		arg.DeletedAt,
 		arg.UpdatedAt,
 		arg.ID,
+		arg.Version,
 	)
 	var i User
 	err := row.Scan(

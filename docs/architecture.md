@@ -84,14 +84,14 @@ Each feature's handlers live in `internal/features/<m>/adapters/httpapi/` and on
 
 `internal/archtest` fails the build on a wrong import and prints how to fix it. It checks that:
 
-- `domain` imports only the standard library, `errs`, `ids` and its own `events`: no clock, no database, no HTTP, no third-party library;
-- `ports` imports only pure domain/platform types (zero adapter or infrastructure imports);
-- `app/command` and `app/query` import no `net/http`, SQL, `internal/infra`, or generated code, and `app/query` does not import `domain` or write repositories;
+- `domain` imports only the standard library, `errs` and `ids`: no clock, no database, no HTTP, no third-party library;
+- `ports` imports only pure domain/events/platform types (zero adapter or infrastructure imports, zero implementations);
+- `app/command` and `app/query` import no `net/http`, SQL, `internal/infra`, or generated code, and `app/query` never hydrates write aggregates or imports write repositories;
 - `adapters/postgres` is the only importer of `internal/gen/db/<m>`, and `adapters/httpapi` is the only importer of `internal/gen/api`;
 - `adapters/postgres`, `adapters/httpapi` and `adapters/worker` never import each other, and no feature imports another feature's code except its `events`;
 - `internal/platform` is 100% technology-agnostic (zero `pgx`, `river`, `smtp`, or `otel/sdk` imports — [ADR 0023](decisions/0023-tech-agnostic-platform-and-infra-separation.md)) and never imports a feature or `internal/infra`;
 - only `cmd/` imports `internal/bootstrap`;
-- aggregates are encapsulated: nobody mutates an entity's fields from outside `domain` or builds one with a struct literal instead of `New<Entity>` / `Rehydrate<Entity>`.
+- aggregates are encapsulated: state fields in `domain` are unexported, and nobody constructs an aggregate with a struct literal or overwrites it outside `domain` (use `New<Entity>` / `Rehydrate<Entity>`).
 
 What imports cannot see (for example business rules creeping into `adapters/httpapi` or SQL) is covered by the `architecture-reviewer` agent.
 

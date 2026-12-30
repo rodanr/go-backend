@@ -13,6 +13,7 @@ import (
 	pg "example.com/go-backend/internal/infra/postgres"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
+	"example.com/go-backend/internal/platform/tx"
 	"example.com/go-backend/internal/testutil"
 )
 
@@ -169,5 +170,41 @@ func TestEraseOwnerDeletesOnlyThatUsers@@Plural@@AndCanRunAgain(t *testing.T) {
 	}
 	if _, err := repo.Get(ctx, bob@@Singular@@.ID(), bob); err != nil {
 		t.Fatalf("bob's @@singular@@ was deleted: %v", err)
+	}
+}
+
+func TestGetForUpdateFailsClosedOutsideWithinTxAndSaveChecksVersion(t *testing.T) {
+	t.Parallel()
+	pool := testutil.NewDB(t)
+	repo := postgres.New(pool)
+	txMgr := pg.NewTxManager(pool)
+	ctx := context.Background()
+	owner := testutil.InsertUser(t, pool)
+	n, _ := domain.New@@Singular@@(ids.New(), owner, "Initial", "", now)
+	if err := repo.Create(ctx, n); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := repo.GetForUpdate(ctx, n.ID()); !errors.Is(err, tx.ErrNoActiveTransaction) {
+		t.Fatalf("GetForUpdate outside tx err = %v, want ErrNoActiveTransaction", err)
+	}
+
+	// Bump the row to version 2, then attempt to save the stale version 1 snapshot.
+	if err := txMgr.WithinTx(ctx, func(txCtx context.Context) error {
+		locked, err := repo.GetForUpdate(txCtx, n.ID())
+		if err != nil {
+			return err
+		}
+		if err := locked.Edit(owner, "Updated", "", now.Add(time.Minute), 1); err != nil {
+			return err
+		}
+		_, err = repo.Save(txCtx, locked)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := repo.Save(ctx, n); !errs.Is(err, errs.CodeVersionMismatch) {
+		t.Fatalf("stale Save err = %v, want version_mismatch", err)
 	}
 }

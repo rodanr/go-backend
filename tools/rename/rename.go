@@ -115,12 +115,19 @@ func Plan(o Options) ([]Change, error) {
 	return changes, nil
 }
 
-// replace rewrites the module path first, then the bare project name. Placeholders
-// stop the second pass from touching text the first pass just wrote.
+// replace rewrites the module path (and template GitHub repository URL when
+// NewModule is a github.com/<owner>/<repo> path) first, then the bare project
+// name. Placeholders stop the second pass from touching text the first pass
+// just wrote.
 func replace(data []byte, o Options) ([]byte, int) {
 	const placeholder = "\x00MODULE\x00"
+	const templateRepo = "github.com/rodanr/go-backend"
 	mod := bytes.Count(data, []byte(o.OldModule))
 	out := bytes.ReplaceAll(data, []byte(o.OldModule), []byte(placeholder))
+	if strings.HasPrefix(o.NewModule, "github.com/") {
+		mod += bytes.Count(out, []byte(templateRepo))
+		out = bytes.ReplaceAll(out, []byte(templateRepo), []byte(placeholder))
+	}
 	name := bytes.Count(out, []byte(o.OldName))
 	out = bytes.ReplaceAll(out, []byte(o.OldName), []byte(o.NewName))
 	out = bytes.ReplaceAll(out, []byte(placeholder), []byte(o.NewModule))

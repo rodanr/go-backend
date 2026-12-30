@@ -25,8 +25,18 @@ type Worker[A Args] interface {
 	Work(ctx context.Context, args A) error
 }
 
+// Queue names partition background work so slow relays or maintenance purges
+// cannot head-of-line block time-sensitive jobs such as transactional email.
+const (
+	QueueDefault     = "default"
+	QueueCritical    = "critical"
+	QueueMaintenance = "maintenance"
+)
+
 // InsertOpts tune one enqueued job.
 type InsertOpts struct {
+	// Queue selects the queue for this job (empty = QueueDefault).
+	Queue string
 	// UniqueByArgs makes inserting identical args a no-op while a matching job
 	// is pending.
 	UniqueByArgs bool
@@ -107,6 +117,7 @@ type WorkerSpec struct {
 // PeriodicSpec describes one recurring job registered on a Registry.
 type PeriodicSpec struct {
 	Every time.Duration
+	Queue string
 	Args  func() Args
 }
 
@@ -147,10 +158,12 @@ func Register[A Args](r *Registry, w Worker[A]) {
 	})
 }
 
-// RegisterPeriodic schedules a job of type A every interval (and once at startup).
+// RegisterPeriodic schedules a recurring housekeeping job of type A every
+// interval (and once at startup) on QueueMaintenance.
 func RegisterPeriodic[A Args](r *Registry, every time.Duration, args func() A) {
 	r.periodic = append(r.periodic, PeriodicSpec{
 		Every: every,
+		Queue: QueueMaintenance,
 		Args:  func() Args { return args() },
 	})
 }

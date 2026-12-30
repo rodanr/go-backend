@@ -186,3 +186,21 @@ func TestCurrentModule(t *testing.T) {
 		t.Fatalf("got %q %q %v", mod, name, err)
 	}
 }
+
+func TestApplyRewritesTemplateGitHubRepoURL(t *testing.T) {
+	t.Parallel()
+	root := fixture(t)
+	write(t, root, "README.md", "[![CI](https://github.com/rodanr/go-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/rodanr/go-backend)\n")
+
+	changes, err := Plan(opts(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Apply(root, changes); err != nil {
+		t.Fatal(err)
+	}
+	got := read(t, root, "README.md")
+	if strings.Contains(got, "rodanr") || !strings.Contains(got, "https://github.com/acme/acme-api/actions/workflows/ci.yml/badge.svg") {
+		t.Fatalf("README.md = %q", got)
+	}
+}

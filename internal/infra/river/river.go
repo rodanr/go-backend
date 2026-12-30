@@ -15,6 +15,8 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivertype"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 
 	"example.com/go-backend/internal/infra/postgres"
 	"example.com/go-backend/internal/platform/jobs"
@@ -34,11 +36,12 @@ type dynamicWorker struct {
 }
 
 func (w *dynamicWorker) Work(ctx context.Context, job *river.Job[dynamicArgs]) error {
-	var meta struct {
-		RequestID string `json:"request_id"`
-	}
-	if json.Unmarshal(job.Metadata, &meta) == nil && meta.RequestID != "" {
-		ctx = logging.With(ctx, slog.String("request_id", meta.RequestID))
+	var meta map[string]string
+	if json.Unmarshal(job.Metadata, &meta) == nil && len(meta) > 0 {
+		if id := meta["request_id"]; id != "" {
+			ctx = logging.With(ctx, slog.String("request_id", id))
+		}
+		ctx = otel.GetTextMapPropagator().Extract(ctx, propagation.MapCarrier(meta))
 	}
 	err := w.work(ctx, job.EncodedArgs)
 	if err != nil && jobs.IsCancelled(err) {
@@ -50,13 +53,19 @@ func (w *dynamicWorker) Work(ctx context.Context, job *river.Job[dynamicArgs]) e
 func toRiverOpts(ctx context.Context, o *jobs.InsertOpts) *river.InsertOpts {
 	ro := &river.InsertOpts{}
 	if o != nil {
+		ro.Queue = o.Queue
 		ro.MaxAttempts = o.MaxAttempts
 		if o.UniqueByArgs {
 			ro.UniqueOpts = river.UniqueOpts{ByArgs: true}
 		}
 	}
+	meta := map[string]string{}
 	if id, ok := logging.Attr(ctx, "request_id"); ok {
-		if b, err := json.Marshal(map[string]string{"request_id": id}); err == nil {
+		meta["request_id"] = id
+	}
+	otel.GetTextMapPropagator().Inject(ctx, propagation.MapCarrier(meta))
+	if len(meta) > 0 {
+		if b, err := json.Marshal(meta); err == nil {
 			ro.Metadata = b
 		}
 	}
@@ -165,13 +174,26 @@ func New(pool *pgxpool.Pool, client *Client, reg *jobs.Registry, cfg Config) (*R
 		var periodic []*river.PeriodicJob
 		for _, p := range reg.Periodic() {
 			argsFn := p.Args
+			queue := p.Queue
 			periodic = append(periodic, river.NewPeriodicJob(
 				river.PeriodicInterval(p.Every),
-				func() (river.JobArgs, *river.InsertOpts) { return argsFn(), nil },
+				func() (river.JobArgs, *river.InsertOpts) {
+					var opts *river.InsertOpts
+					if queue != "" {
+						opts = &river.InsertOpts{Queue: queue}
+					}
+					return argsFn(), opts
+				},
 				&river.PeriodicJobOpts{RunOnStart: true},
 			))
 		}
-		rc.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}}
+		criticalWorkers := max(1, cfg.Workers/2)
+		defaultWorkers := max(1, cfg.Workers-criticalWorkers-1)
+		rc.Queues = map[string]river.QueueConfig{
+			jobs.QueueCritical:    {MaxWorkers: criticalWorkers},
+			jobs.QueueDefault:     {MaxWorkers: defaultWorkers},
+			jobs.QueueMaintenance: {MaxWorkers: 1},
+		}
 		rc.Workers = workers
 		rc.PeriodicJobs = periodic
 		rc.FetchPollInterval = cfg.PollInterval

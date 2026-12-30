@@ -19,6 +19,7 @@ import (
 	"example.com/go-backend/internal/platform/jobs"
 	"example.com/go-backend/internal/platform/mail"
 	"example.com/go-backend/internal/platform/token"
+	"example.com/go-backend/internal/platform/tx"
 	"example.com/go-backend/internal/testutil"
 )
 
@@ -102,14 +103,14 @@ func TestSessionLifecycleAndImmediateRevocation(t *testing.T) {
 	if err := s.StartSession(ctx, u.ID(), sid, pair.tokens, now); err != nil {
 		t.Fatal(err)
 	}
-	gotU, gotS, err := s.Authenticate(ctx, token.Hash(pair.access), now.Add(time.Minute))
+	gotU, gotS, err := s.Authenticate(ctx, token.Hash(pair.access), now.Add(time.Minute), now.Add(-time.Hour))
 	if err != nil || gotU != u.ID() || gotS != sid {
 		t.Fatalf("Authenticate = (%v, %v, %v)", gotU, gotS, err)
 	}
 	if err := s.RevokeSession(ctx, sid, now.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.Authenticate(ctx, token.Hash(pair.access), now.Add(2*time.Minute)); !errs.Is(err, errs.CodeUnauthenticated) {
+	if _, _, err := s.Authenticate(ctx, token.Hash(pair.access), now.Add(2*time.Minute), now.Add(-time.Hour)); !errs.Is(err, errs.CodeUnauthenticated) {
 		t.Fatalf("revoked session still authenticated: %v", err)
 	}
 }
@@ -236,7 +237,7 @@ func TestReusingARefreshTokenRevokesTheWholeSession(t *testing.T) {
 	if err != nil || replay.Outcome != ports.Reused {
 		t.Fatalf("replay = (%+v, %v), want Reused", replay, err)
 	}
-	if _, _, err := s.Authenticate(ctx, token.Hash(second.access), now.Add(2*time.Minute)); !errs.Is(err, errs.CodeUnauthenticated) {
+	if _, _, err := s.Authenticate(ctx, token.Hash(second.access), now.Add(2*time.Minute), now.Add(-time.Hour)); !errs.Is(err, errs.CodeUnauthenticated) {
 		t.Fatalf("revoked session's access token still worked: %v", err)
 	}
 }
@@ -404,5 +405,27 @@ func TestQueuedMailCommitsAndRollsBackWithItsTransaction(t *testing.T) {
 	}
 	if n := queued(); n != 1 {
 		t.Fatalf("%d mail jobs after commit, want 1", n)
+	}
+}
+
+func TestGetByIDForUpdateFailsClosedAndAuthenticateEnforcesMaxSessionAge(t *testing.T) {
+	t.Parallel()
+	s, _, _ := newStore(t)
+	ctx := context.Background()
+	u := mustUser(t, s, "cap@example.com", true)
+
+	if _, err := s.GetByIDForUpdate(ctx, u.ID()); !errors.Is(err, tx.ErrNoActiveTransaction) {
+		t.Fatalf("GetByIDForUpdate outside tx = %v, want ErrNoActiveTransaction", err)
+	}
+
+	sid := ids.New()
+	pair := issue(t, time.Hour, 24*time.Hour)
+	if err := s.StartSession(ctx, u.ID(), sid, pair.tokens, now); err != nil {
+		t.Fatal(err)
+	}
+	// Token is still unexpired at now+5m, but oldestSession = now+time.Second puts
+	// the session outside the absolute age ceiling -> must be rejected.
+	if _, _, err := s.Authenticate(ctx, token.Hash(pair.access), now.Add(5*time.Minute), now.Add(time.Second)); !errs.Is(err, errs.CodeUnauthenticated) {
+		t.Fatalf("Authenticate on session older than ceiling = %v, want unauthenticated", err)
 	}
 }

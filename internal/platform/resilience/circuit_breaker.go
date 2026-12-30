@@ -84,13 +84,24 @@ func (cb *CircuitBreaker) State() State {
 	return cb.state
 }
 
+var errPanicked = errors.New("resilience: protected call panicked")
+
 // Execute runs fn if the circuit allows it, updating breaker state on return.
+// A panic inside fn releases any half-open probe slot and re-opens the circuit
+// before propagating the panic.
 func (cb *CircuitBreaker) Execute(ctx context.Context, fn func(context.Context) error) error {
 	probe, err := cb.beforeCall()
 	if err != nil {
 		return err
 	}
+	returned := false
+	defer func() {
+		if !returned {
+			cb.afterCall(probe, errPanicked)
+		}
+	}()
 	callErr := fn(ctx)
+	returned = true
 	cb.afterCall(probe, callErr)
 	return callErr
 }

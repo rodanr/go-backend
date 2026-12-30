@@ -17,6 +17,7 @@ import (
 	pg "example.com/go-backend/internal/infra/postgres"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
+	"example.com/go-backend/internal/platform/tx"
 )
 
 // DB is what Repository needs from the pool. *pgxpool.Pool satisfies it.
@@ -68,7 +69,11 @@ func (r *Repository) Create(ctx context.Context, u *domain.User) error {
 }
 
 // GetByIDForUpdate loads and locks a user row inside the active transaction.
+// It fails closed with tx.ErrNoActiveTransaction if called outside tx.Manager.WithinTx.
 func (r *Repository) GetByIDForUpdate(ctx context.Context, id ids.ID) (*domain.User, error) {
+	if _, ok := pg.TxFromContext(ctx); !ok {
+		return nil, tx.ErrNoActiveTransaction
+	}
 	row, err := r.queries(ctx).GetUserForUpdate(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errs.ErrNotFound
@@ -79,11 +84,12 @@ func (r *Repository) GetByIDForUpdate(ctx context.Context, id ids.ID) (*domain.U
 	return userFromRow(row), nil
 }
 
-// Save updates a user row and returns the refreshed aggregate with bumped version.
+// Save updates a user row using an optimistic version check and returns the
+// refreshed aggregate with bumped version.
 func (r *Repository) Save(ctx context.Context, u *domain.User) (*domain.User, error) {
 	saved, err := r.queries(ctx).UpdateUser(ctx, updateUserParams(u))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, errs.ErrNotFound
+		return nil, errs.ErrVersionMismatch
 	}
 	if err != nil {
 		return nil, fmt.Errorf("update user %s: %w", u.ID(), err)

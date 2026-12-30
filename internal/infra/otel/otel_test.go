@@ -63,3 +63,28 @@ func TestTracerAndHTTPMiddlewareWorkWithNoopProvider(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPMiddlewareExtractsW3CTraceparentIntoLogs(t *testing.T) {
+	infraotel.Setup(nil)
+
+	var buf bytes.Buffer
+	log := slog.New(infraotel.LogHandler(slog.NewJSONHandler(&buf, nil)))
+
+	mw := infraotel.HTTPMiddleware("http")
+	handler := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		log.InfoContext(r.Context(), "inside handler")
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v1/notes", nil)
+	req.Header.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if out := buf.String(); !strings.Contains(out, `"trace_id":"4bf92f3577b34da6a3ce929d0e0e4736"`) {
+		t.Fatalf("expected trace_id extracted from traceparent in logs:\n%s", out)
+	}
+}

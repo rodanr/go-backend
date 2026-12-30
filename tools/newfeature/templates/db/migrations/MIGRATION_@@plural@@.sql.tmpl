@@ -21,8 +21,10 @@ CREATE TABLE @@plural@@ (
     CONSTRAINT @@plural@@_version_check CHECK (version >= 1)
 );
 
--- Serves "list my @@plural@@, newest first" with keyset pagination on id (UUIDv7).
+-- Serves "list my @@plural@@, newest first" with keyset pagination on id (UUIDv7),
+-- plus a partial index for the default active-only list (archived_at IS NULL).
 CREATE INDEX @@plural@@_owner_id_id_idx ON @@plural@@ (owner_id, id DESC);
+CREATE INDEX @@plural@@_owner_id_id_active_idx ON @@plural@@ (owner_id, id DESC) WHERE archived_at IS NULL;
 
 COMMENT ON TABLE @@plural@@ IS 'Reference feature: personal @@plural@@ owned by one user.';
 -- +goose StatementEnd

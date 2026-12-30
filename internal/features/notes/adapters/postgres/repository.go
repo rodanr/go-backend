@@ -17,6 +17,7 @@ import (
 	pg "example.com/go-backend/internal/infra/postgres"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/ids"
+	"example.com/go-backend/internal/platform/tx"
 )
 
 // Repository implements the notes persistence ports over PostgreSQL.
@@ -46,7 +47,11 @@ func (r *Repository) Create(ctx context.Context, n *domain.Note) error {
 }
 
 // GetForUpdate loads and locks the note row for update inside the active transaction.
+// It fails closed with tx.ErrNoActiveTransaction if called outside tx.Manager.WithinTx.
 func (r *Repository) GetForUpdate(ctx context.Context, id ids.ID) (*domain.Note, error) {
+	if _, ok := pg.TxFromContext(ctx); !ok {
+		return nil, tx.ErrNoActiveTransaction
+	}
 	row, err := r.queries(ctx).GetNoteForUpdate(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errs.ErrNotFound
@@ -57,11 +62,12 @@ func (r *Repository) GetForUpdate(ctx context.Context, id ids.ID) (*domain.Note,
 	return noteFromRow(row), nil
 }
 
-// Save updates the note row and returns the refreshed aggregate with bumped version.
+// Save updates the note row using an optimistic version check and returns the
+// refreshed aggregate with bumped version.
 func (r *Repository) Save(ctx context.Context, n *domain.Note) (*domain.Note, error) {
 	saved, err := r.queries(ctx).UpdateNote(ctx, updateParams(n))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, errs.ErrNotFound
+		return nil, errs.ErrVersionMismatch
 	}
 	if err != nil {
 		return nil, fmt.Errorf("update note %s: %w", n.ID(), err)

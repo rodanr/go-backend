@@ -190,3 +190,46 @@ func TestEachServiceGetsItsOwnSliceOfTheGracePeriod(t *testing.T) {
 		t.Fatalf("the service stopped after a stuck one had only %v left", laterBudget)
 	}
 }
+
+func TestStopBudgetGivesHTTPFullRequestTimeoutWhilePreservingWorkerAndMetricsHeadroom(t *testing.T) {
+	t.Parallel()
+
+	var httpBudget, jobsBudget, metricsBudget time.Duration
+	capture := func(name string, budget time.Duration, dst *time.Duration) lifecycle.Service {
+		return lifecycle.Service{
+			Name:       name,
+			StopBudget: budget,
+			Start:      func(ctx context.Context) error { <-ctx.Done(); return nil },
+			Stop: func(ctx context.Context) error {
+				d, ok := ctx.Deadline()
+				if !ok {
+					return errors.New("missing stop deadline")
+				}
+				*dst = time.Until(d)
+				return nil
+			},
+		}
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	// Total grace 1s: metrics reserves 100ms, http gets 600ms, jobs gets the remainder.
+	err := lifecycle.Run(ctx, lifecycle.Options{Log: quiet(), Grace: time.Second},
+		capture("metrics", 100*time.Millisecond, &metricsBudget),
+		capture("jobs", 0, &jobsBudget),
+		capture("http", 600*time.Millisecond, &httpBudget),
+	)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if httpBudget < 500*time.Millisecond {
+		t.Fatalf("http got %v, want ~600ms (its explicit StopBudget, not 1/3 of grace)", httpBudget)
+	}
+	if jobsBudget < 750*time.Millisecond {
+		t.Fatalf("jobs got %v, want ~900ms (remaining grace minus metrics reserve)", jobsBudget)
+	}
+	if metricsBudget < 50*time.Millisecond || metricsBudget > 150*time.Millisecond {
+		t.Fatalf("metrics got %v, want ~100ms", metricsBudget)
+	}
+}

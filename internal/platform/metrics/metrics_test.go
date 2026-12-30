@@ -82,3 +82,21 @@ func TestCQRSCollectorReportsExecutionsAndDurations(t *testing.T) {
 		}
 	}
 }
+
+func TestHTTPMetricsNormalizesUnknownMethodsToOther(t *testing.T) {
+	t.Parallel()
+	h := metrics.NewHTTP()
+	h.Observe("unmatched", "FOO", 405, time.Millisecond)
+	h.Observe("unmatched", "BAR", 405, time.Millisecond)
+	h.Observe("unmatched", "GET", 404, time.Millisecond)
+	r := metrics.NewRegistry()
+	r.Register(h)
+
+	out := scrape(t, r)
+	if !strings.Contains(out, `http_requests_total{route="unmatched",method="OTHER",status="405"} 2`) {
+		t.Fatalf("expected arbitrary methods collapsed into OTHER:\n%s", out)
+	}
+	if strings.Contains(out, `method="FOO"`) || strings.Contains(out, `method="BAR"`) {
+		t.Fatalf("raw non-standard method leaked into metrics:\n%s", out)
+	}
+}

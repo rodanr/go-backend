@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"runtime"
+	rtmetrics "runtime/metrics"
 	"slices"
 	"sort"
 	"strconv"
@@ -154,8 +155,11 @@ func NewHTTP() *HTTP {
 	return &HTTP{requests: map[requestKey]uint64{}, latency: map[string]*histogram{}}
 }
 
-// Observe records one finished request.
+// Observe records one finished request. Non-standard HTTP methods are collapsed
+// to "OTHER" so arbitrary attacker-controlled verbs cannot cause unbounded
+// metric cardinality.
 func (h *HTTP) Observe(route, method string, status int, d time.Duration) {
+	method = normalizeMethod(method)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.requests[requestKey{route, method, status}]++
@@ -207,11 +211,24 @@ type Runtime struct{ started time.Time }
 // NewRuntime returns a Runtime collector whose uptime starts at started.
 func NewRuntime(started time.Time) *Runtime { return &Runtime{started: started} }
 
-// Collect implements Collector.
+// Collect implements Collector without triggering a stop-the-world ReadMemStats pause.
 func (r *Runtime) Collect(_ context.Context, w *Writer) {
-	var m runtime.MemStats
-	runtime.ReadMemStats(&m)
+	samples := []rtmetrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+	rtmetrics.Read(samples)
+	var allocBytes float64
+	if samples[0].Value.Kind() == rtmetrics.KindUint64 {
+		allocBytes = float64(samples[0].Value.Uint64())
+	}
 	w.Gauge("process_uptime_seconds", "Seconds since the process started.", time.Since(r.started).Seconds())
 	w.Gauge("go_goroutines", "Number of goroutines.", float64(runtime.NumGoroutine()))
-	w.Gauge("go_memstats_alloc_bytes", "Bytes of allocated heap objects.", float64(m.Alloc))
+	w.Gauge("go_memstats_alloc_bytes", "Bytes of allocated heap objects.", allocBytes)
+}
+
+func normalizeMethod(m string) string {
+	switch m {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodOptions:
+		return m
+	default:
+		return "OTHER"
+	}
 }

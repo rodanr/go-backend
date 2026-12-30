@@ -21,9 +21,12 @@ func ParseIfMatch(header *string) (*int, error) {
 	}
 	// If-Match compares strongly (RFC 9110 §13.1.1): a weak tag never matches, and
 	// the wildcard is not supported because every write here needs a version.
-	raw := strings.Trim(strings.TrimSpace(*header), `"`)
+	raw := strings.TrimSpace(*header)
+	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
+		raw = raw[1 : len(raw)-1]
+	}
 	v, err := strconv.Atoi(raw)
-	if err != nil || v < 1 {
+	if err != nil || v < 1 || strconv.Itoa(v) != raw {
 		return nil, errs.Invalid(errs.CodeInvalidRequest, "If-Match must be an ETag returned by this API",
 			errs.FieldError{Field: "If-Match", Code: "invalid", Message: "not a valid ETag"})
 	}

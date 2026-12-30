@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability
+    url: https://github.com/rodanr/go-backend/security/advisories/new
+    about: Please report security issues privately through GitHub Security Advisories.
+  - name: Documentation & ADRs
+    url: https://github.com/rodanr/go-backend/tree/main/docs
+    about: Architecture guides, extending recipes, and design decisions.

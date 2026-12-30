@@ -1,0 +1,23 @@
+name: Feature / Improvement Proposal
+description: Suggest an improvement to the template or a new recipe in docs/extending.md.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or motivation
+      description: What problem does this solve, and why does it belong in the template core (or docs/extending.md)?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed approach
+      description: Describe the design or recipe you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Any trade-offs or alternatives you considered.

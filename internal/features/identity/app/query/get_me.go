@@ -24,23 +24,21 @@ type GetMe struct {
 	UserID ids.ID
 }
 
-// GetMeHandlerContract is the decorated handler contract for GetMe.
-type GetMeHandlerContract = cqrs.QueryHandler[GetMe, AccountView]
+// GetMeHandler is the decorated handler contract for GetMe.
+type GetMeHandler = cqrs.QueryHandler[GetMe, AccountView]
 
 // AccountReader reads AccountView directly without loading PasswordHash.
 type AccountReader interface {
 	GetAccount(ctx context.Context, userID ids.ID) (AccountView, error)
 }
 
-// GetMeHandler returns the caller's AccountView without ever loading credentials.
-type GetMeHandler struct {
+type getMeHandler struct {
 	reader AccountReader
 }
 
 // NewGetMeHandler returns a GetMeHandler.
-func NewGetMeHandler(reader AccountReader) *GetMeHandler { return &GetMeHandler{reader: reader} }
+func NewGetMeHandler(reader AccountReader) GetMeHandler { return &getMeHandler{reader: reader} }
 
-// Handle implements GetMeHandlerContract.
-func (h *GetMeHandler) Handle(ctx context.Context, q GetMe) (AccountView, error) {
+func (h *getMeHandler) Handle(ctx context.Context, q GetMe) (AccountView, error) {
 	return h.reader.GetAccount(ctx, q.UserID)
 }

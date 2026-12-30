@@ -29,21 +29,19 @@ type @@Singular@@Updater interface {
 	Save(ctx context.Context, n *domain.@@Singular@@) (*domain.@@Singular@@, error)
 }
 
-// UpdateHandler replaces a @@singular@@'s title and body under optimistic concurrency.
-type UpdateHandler struct {
+type update@@Singular@@Handler struct {
 	writer @@Singular@@Updater
 	txMgr  tx.Manager
 	events events.Publisher
 	clock  clock.Clock
 }
 
-// NewUpdateHandler returns an UpdateHandler.
-func NewUpdateHandler(writer @@Singular@@Updater, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *UpdateHandler {
-	return &UpdateHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
+// NewUpdateHandler returns an Update@@Singular@@Handler.
+func NewUpdateHandler(writer @@Singular@@Updater, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) Update@@Singular@@Handler {
+	return &update@@Singular@@Handler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements Update@@Singular@@Handler.
-func (h *UpdateHandler) Handle(ctx context.Context, cmd Update@@Singular@@) (@@Singular@@View, error) {
+func (h *update@@Singular@@Handler) Handle(ctx context.Context, cmd Update@@Singular@@) (@@Singular@@View, error) {
 	now := h.clock.Now()
 	var view @@Singular@@View
 	err := h.txMgr.WithinTx(ctx, func(txCtx context.Context) error {

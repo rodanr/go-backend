@@ -13,22 +13,20 @@ type Logout struct {
 	SessionID ids.ID
 }
 
-// LogoutHandlerContract is the decorated handler contract for Logout.
-type LogoutHandlerContract = cqrs.CommandHandler[Logout]
+// LogoutHandler is the decorated handler contract for Logout.
+type LogoutHandler = cqrs.CommandHandler[Logout]
 
-// LogoutHandler ends the caller's current session.
-type LogoutHandler struct {
+type logoutHandler struct {
 	sessions SessionStore
 	clock    clock.Clock
 }
 
 // NewLogoutHandler returns a LogoutHandler.
-func NewLogoutHandler(sessions SessionStore, clk clock.Clock) *LogoutHandler {
-	return &LogoutHandler{sessions: sessions, clock: clk}
+func NewLogoutHandler(sessions SessionStore, clk clock.Clock) LogoutHandler {
+	return &logoutHandler{sessions: sessions, clock: clk}
 }
 
-// Handle implements LogoutHandlerContract.
-func (h *LogoutHandler) Handle(ctx context.Context, cmd Logout) error {
+func (h *logoutHandler) Handle(ctx context.Context, cmd Logout) error {
 	return h.sessions.RevokeSession(ctx, cmd.SessionID, h.clock.Now())
 }
 
@@ -37,22 +35,20 @@ type LogoutAll struct {
 	UserID ids.ID
 }
 
-// LogoutAllHandlerContract is the decorated handler contract for LogoutAll.
-type LogoutAllHandlerContract = cqrs.CommandHandler[LogoutAll]
+// LogoutAllHandler is the decorated handler contract for LogoutAll.
+type LogoutAllHandler = cqrs.CommandHandler[LogoutAll]
 
-// LogoutAllHandler ends every session of a user.
-type LogoutAllHandler struct {
+type logoutAllHandler struct {
 	sessions SessionStore
 	clock    clock.Clock
 }
 
 // NewLogoutAllHandler returns a LogoutAllHandler.
-func NewLogoutAllHandler(sessions SessionStore, clk clock.Clock) *LogoutAllHandler {
-	return &LogoutAllHandler{sessions: sessions, clock: clk}
+func NewLogoutAllHandler(sessions SessionStore, clk clock.Clock) LogoutAllHandler {
+	return &logoutAllHandler{sessions: sessions, clock: clk}
 }
 
-// Handle implements LogoutAllHandlerContract.
-func (h *LogoutAllHandler) Handle(ctx context.Context, cmd LogoutAll) error {
+func (h *logoutAllHandler) Handle(ctx context.Context, cmd LogoutAll) error {
 	return h.sessions.RevokeAllSessions(ctx, cmd.UserID, h.clock.Now())
 }
 
@@ -62,21 +58,19 @@ type RevokeSession struct {
 	SessionID ids.ID
 }
 
-// RevokeSessionHandlerContract is the decorated handler contract for RevokeSession.
-type RevokeSessionHandlerContract = cqrs.CommandHandler[RevokeSession]
+// RevokeSessionHandler is the decorated handler contract for RevokeSession.
+type RevokeSessionHandler = cqrs.CommandHandler[RevokeSession]
 
-// RevokeSessionHandler ends one session owned by the caller.
-type RevokeSessionHandler struct {
+type revokeSessionHandler struct {
 	sessions SessionStore
 	clock    clock.Clock
 }
 
 // NewRevokeSessionHandler returns a RevokeSessionHandler.
-func NewRevokeSessionHandler(sessions SessionStore, clk clock.Clock) *RevokeSessionHandler {
-	return &RevokeSessionHandler{sessions: sessions, clock: clk}
+func NewRevokeSessionHandler(sessions SessionStore, clk clock.Clock) RevokeSessionHandler {
+	return &revokeSessionHandler{sessions: sessions, clock: clk}
 }
 
-// Handle implements RevokeSessionHandlerContract.
-func (h *RevokeSessionHandler) Handle(ctx context.Context, cmd RevokeSession) error {
+func (h *revokeSessionHandler) Handle(ctx context.Context, cmd RevokeSession) error {
 	return h.sessions.RevokeUserSession(ctx, cmd.UserID, cmd.SessionID, h.clock.Now())
 }

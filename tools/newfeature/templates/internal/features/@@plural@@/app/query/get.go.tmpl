@@ -38,15 +38,13 @@ type @@Singular@@Getter interface {
 	Get(ctx context.Context, id, ownerID ids.ID) (@@Singular@@View, error)
 }
 
-// GetHandler returns a single @@singular@@ owned by the caller.
-type GetHandler struct {
+type get@@Singular@@Handler struct {
 	reader @@Singular@@Getter
 }
 
-// NewGetHandler returns a GetHandler.
-func NewGetHandler(reader @@Singular@@Getter) *GetHandler { return &GetHandler{reader: reader} }
+// NewGetHandler returns a Get@@Singular@@Handler.
+func NewGetHandler(reader @@Singular@@Getter) Get@@Singular@@Handler { return &get@@Singular@@Handler{reader: reader} }
 
-// Handle implements Get@@Singular@@Handler.
-func (h *GetHandler) Handle(ctx context.Context, q Get@@Singular@@) (@@Singular@@View, error) {
+func (h *get@@Singular@@Handler) Handle(ctx context.Context, q Get@@Singular@@) (@@Singular@@View, error) {
 	return h.reader.Get(ctx, q.@@Singular@@ID, q.OwnerID)
 }

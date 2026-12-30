@@ -21,29 +21,29 @@ type Application struct {
 
 // Commands holds all inbound write command handlers of the identity feature.
 type Commands struct {
-	Signup               command.SignupHandlerContract
-	VerifyEmail          command.VerifyEmailHandlerContract
-	Login                command.LoginHandlerContract
-	Refresh              command.RefreshHandlerContract
-	Logout               command.LogoutHandlerContract
-	LogoutAll            command.LogoutAllHandlerContract
-	RevokeSession        command.RevokeSessionHandlerContract
-	ChangePassword       command.ChangePasswordHandlerContract
-	RequestPasswordReset command.RequestPasswordResetHandlerContract
-	HandlePasswordReset  command.HandlePasswordResetHandlerContract
-	ConfirmPasswordReset command.ConfirmPasswordResetHandlerContract
-	DeleteAccount        command.DeleteAccountHandlerContract
-	AdminCreateInvite    command.AdminCreateInviteHandlerContract
-	AdminCreateUser      command.AdminCreateUserHandlerContract
-	AdminRevokeSessions  command.AdminRevokeSessionsHandlerContract
-	AdminDeleteAccount   command.AdminDeleteAccountHandlerContract
-	Cleanup              command.CleanupHandlerContract
-	RecordAudit          command.RecordAuditHandlerContract
+	Signup               command.SignupHandler
+	VerifyEmail          command.VerifyEmailHandler
+	Login                command.LoginHandler
+	Refresh              command.RefreshHandler
+	Logout               command.LogoutHandler
+	LogoutAll            command.LogoutAllHandler
+	RevokeSession        command.RevokeSessionHandler
+	ChangePassword       command.ChangePasswordHandler
+	RequestPasswordReset command.RequestPasswordResetHandler
+	HandlePasswordReset  command.HandlePasswordResetHandler
+	ConfirmPasswordReset command.ConfirmPasswordResetHandler
+	DeleteAccount        command.DeleteAccountHandler
+	AdminCreateInvite    command.AdminCreateInviteHandler
+	AdminCreateUser      command.AdminCreateUserHandler
+	AdminRevokeSessions  command.AdminRevokeSessionsHandler
+	AdminDeleteAccount   command.AdminDeleteAccountHandler
+	Cleanup              command.CleanupHandler
+	RecordAudit          command.RecordAuditHandler
 }
 
 // Queries holds all inbound read query handlers of the identity feature.
 type Queries struct {
-	GetMe        query.GetMeHandlerContract
-	ListSessions query.ListSessionsHandlerContract
-	Authenticate query.AuthenticateHandlerContract
+	GetMe        query.GetMeHandler
+	ListSessions query.ListSessionsHandler
+	Authenticate query.AuthenticateHandler
 }

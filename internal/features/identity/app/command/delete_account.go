@@ -18,11 +18,10 @@ type DeleteAccount struct {
 	Password string
 }
 
-// DeleteAccountHandlerContract is the decorated handler contract for DeleteAccount.
-type DeleteAccountHandlerContract = cqrs.CommandHandler[DeleteAccount]
+// DeleteAccountHandler is the decorated handler contract for DeleteAccount.
+type DeleteAccountHandler = cqrs.CommandHandler[DeleteAccount]
 
-// DeleteAccountHandler erases the caller's account after verifying their password.
-type DeleteAccountHandler struct {
+type deleteAccountHandler struct {
 	users    UserRepository
 	sessions SessionStore
 	tokens   EmailTokenStore
@@ -36,15 +35,14 @@ type DeleteAccountHandler struct {
 func NewDeleteAccountHandler(
 	users UserRepository, sessions SessionStore, tokens EmailTokenStore,
 	hasher PasswordHasher, txMgr tx.Manager, pub events.Publisher, clk clock.Clock,
-) *DeleteAccountHandler {
-	return &DeleteAccountHandler{
+) DeleteAccountHandler {
+	return &deleteAccountHandler{
 		users: users, sessions: sessions, tokens: tokens,
 		hasher: hasher, txMgr: txMgr, events: pub, clock: clk,
 	}
 }
 
-// Handle implements DeleteAccountHandlerContract.
-func (h *DeleteAccountHandler) Handle(ctx context.Context, cmd DeleteAccount) error {
+func (h *deleteAccountHandler) Handle(ctx context.Context, cmd DeleteAccount) error {
 	user, err := h.users.FindByID(ctx, cmd.UserID)
 	if err != nil {
 		return err
@@ -69,11 +67,10 @@ type AdminDeleteAccount struct {
 	Email string
 }
 
-// AdminDeleteAccountHandlerContract is the decorated handler contract for AdminDeleteAccount.
-type AdminDeleteAccountHandlerContract = cqrs.CommandHandler[AdminDeleteAccount]
+// AdminDeleteAccountHandler is the decorated handler contract for AdminDeleteAccount.
+type AdminDeleteAccountHandler = cqrs.CommandHandler[AdminDeleteAccount]
 
-// AdminDeleteAccountHandler erases an account on behalf of an operator (no password).
-type AdminDeleteAccountHandler struct {
+type adminDeleteAccountHandler struct {
 	users    UserRepository
 	sessions SessionStore
 	tokens   EmailTokenStore
@@ -86,15 +83,14 @@ type AdminDeleteAccountHandler struct {
 func NewAdminDeleteAccountHandler(
 	users UserRepository, sessions SessionStore, tokens EmailTokenStore,
 	txMgr tx.Manager, pub events.Publisher, clk clock.Clock,
-) *AdminDeleteAccountHandler {
-	return &AdminDeleteAccountHandler{
+) AdminDeleteAccountHandler {
+	return &adminDeleteAccountHandler{
 		users: users, sessions: sessions, tokens: tokens,
 		txMgr: txMgr, events: pub, clock: clk,
 	}
 }
 
-// Handle implements AdminDeleteAccountHandlerContract.
-func (h *AdminDeleteAccountHandler) Handle(ctx context.Context, cmd AdminDeleteAccount) error {
+func (h *adminDeleteAccountHandler) Handle(ctx context.Context, cmd AdminDeleteAccount) error {
 	email, err := domain.ParseEmail(cmd.Email)
 	if err != nil {
 		return err

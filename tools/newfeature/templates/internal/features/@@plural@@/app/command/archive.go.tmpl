@@ -19,21 +19,19 @@ type Archive@@Singular@@ struct {
 // Archive@@Singular@@Handler is the decorated handler contract for Archive@@Singular@@.
 type Archive@@Singular@@Handler = cqrs.CommandHandler[Archive@@Singular@@]
 
-// ArchiveHandler archives a @@singular@@ and publishes @@Singular@@Archived in one transaction.
-type ArchiveHandler struct {
+type archive@@Singular@@Handler struct {
 	writer @@Singular@@Updater
 	txMgr  tx.Manager
 	events events.Publisher
 	clock  clock.Clock
 }
 
-// NewArchiveHandler returns an ArchiveHandler.
-func NewArchiveHandler(writer @@Singular@@Updater, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *ArchiveHandler {
-	return &ArchiveHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
+// NewArchiveHandler returns an Archive@@Singular@@Handler.
+func NewArchiveHandler(writer @@Singular@@Updater, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) Archive@@Singular@@Handler {
+	return &archive@@Singular@@Handler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements Archive@@Singular@@Handler.
-func (h *ArchiveHandler) Handle(ctx context.Context, cmd Archive@@Singular@@) error {
+func (h *archive@@Singular@@Handler) Handle(ctx context.Context, cmd Archive@@Singular@@) error {
 	now := h.clock.Now()
 	return h.txMgr.WithinTx(ctx, func(txCtx context.Context) error {
 		n, err := h.writer.GetForUpdate(txCtx, cmd.@@Singular@@ID)

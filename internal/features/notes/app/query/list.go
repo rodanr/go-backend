@@ -43,16 +43,14 @@ type NoteLister interface {
 	List(ctx context.Context, p ListParams) ([]NoteView, error)
 }
 
-// ListHandler returns a keyset-paginated page of the caller's notes.
-type ListHandler struct {
+type listNotesHandler struct {
 	reader NoteLister
 }
 
-// NewListHandler returns a ListHandler.
-func NewListHandler(reader NoteLister) *ListHandler { return &ListHandler{reader: reader} }
+// NewListHandler returns a ListNotesHandler.
+func NewListHandler(reader NoteLister) ListNotesHandler { return &listNotesHandler{reader: reader} }
 
-// Handle implements ListNotesHandler.
-func (h *ListHandler) Handle(ctx context.Context, q ListNotes) (NotePage, error) {
+func (h *listNotesHandler) Handle(ctx context.Context, q ListNotes) (NotePage, error) {
 	var after *ids.ID
 	if q.Cursor != "" {
 		id, err := page.Decode(q.Cursor)

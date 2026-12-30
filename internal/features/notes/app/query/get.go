@@ -38,15 +38,13 @@ type NoteGetter interface {
 	Get(ctx context.Context, id, ownerID ids.ID) (NoteView, error)
 }
 
-// GetHandler returns a single note owned by the caller.
-type GetHandler struct {
+type getNoteHandler struct {
 	reader NoteGetter
 }
 
-// NewGetHandler returns a GetHandler.
-func NewGetHandler(reader NoteGetter) *GetHandler { return &GetHandler{reader: reader} }
+// NewGetHandler returns a GetNoteHandler.
+func NewGetHandler(reader NoteGetter) GetNoteHandler { return &getNoteHandler{reader: reader} }
 
-// Handle implements GetNoteHandler.
-func (h *GetHandler) Handle(ctx context.Context, q GetNote) (NoteView, error) {
+func (h *getNoteHandler) Handle(ctx context.Context, q GetNote) (NoteView, error) {
 	return h.reader.Get(ctx, q.NoteID, q.OwnerID)
 }

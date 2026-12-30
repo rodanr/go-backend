@@ -18,7 +18,7 @@ import (
 )
 
 type queryAuthenticator struct {
-	q identityqry.AuthenticateHandlerContract
+	q identityqry.AuthenticateHandler
 }
 
 func (a queryAuthenticator) Authenticate(ctx context.Context, accessToken string) (authctx.Principal, error) {

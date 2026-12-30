@@ -20,21 +20,24 @@ type RecordAudit struct {
 	Details    map[string]any
 }
 
-// RecordAuditHandlerContract is the decorated handler contract for RecordAudit.
-type RecordAuditHandlerContract = cqrs.CommandHandler[RecordAudit]
+// RecordAuditHandler is the decorated handler contract for RecordAudit.
+type RecordAuditHandler = cqrs.CommandHandler[RecordAudit]
 
-// RecordAuditHandler appends one idempotent auth audit log row.
-type RecordAuditHandler struct {
+// AuditRecorder appends idempotent audit entries.
+type AuditRecorder interface {
+	RecordAudit(ctx context.Context, e domain.AuditEntry) error
+}
+
+type recordAuditHandler struct {
 	audit AuditRecorder
 }
 
 // NewRecordAuditHandler returns a RecordAuditHandler.
-func NewRecordAuditHandler(audit AuditRecorder) *RecordAuditHandler {
-	return &RecordAuditHandler{audit: audit}
+func NewRecordAuditHandler(audit AuditRecorder) RecordAuditHandler {
+	return &recordAuditHandler{audit: audit}
 }
 
-// Handle implements RecordAuditHandlerContract.
-func (h *RecordAuditHandler) Handle(ctx context.Context, cmd RecordAudit) error {
+func (h *recordAuditHandler) Handle(ctx context.Context, cmd RecordAudit) error {
 	var raw []byte
 	if cmd.Details != nil {
 		var err error

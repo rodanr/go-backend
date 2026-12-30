@@ -26,11 +26,10 @@ type Login struct {
 	Password string
 }
 
-// LoginHandlerContract is the decorated handler contract for Login.
-type LoginHandlerContract = cqrs.CommandResultHandler[Login, SessionTokens]
+// LoginHandler is the decorated handler contract for Login.
+type LoginHandler = cqrs.CommandResultHandler[Login, SessionTokens]
 
-// LoginHandler verifies credentials and starts a session.
-type LoginHandler struct {
+type loginHandler struct {
 	users    UserRepository
 	sessions SessionStore
 	hasher   PasswordHasher
@@ -45,15 +44,14 @@ type LoginHandler struct {
 func NewLoginHandler(
 	users UserRepository, sessions SessionStore, hasher PasswordHasher,
 	limits ratelimit.Limiter, txMgr tx.Manager, pub events.Publisher, clk clock.Clock, cfg Config,
-) *LoginHandler {
-	return &LoginHandler{
+) LoginHandler {
+	return &loginHandler{
 		users: users, sessions: sessions, hasher: hasher, limits: limits,
 		txMgr: txMgr, events: pub, clock: clk, cfg: cfg,
 	}
 }
 
-// Handle implements LoginHandlerContract.
-func (h *LoginHandler) Handle(ctx context.Context, cmd Login) (SessionTokens, error) {
+func (h *loginHandler) Handle(ctx context.Context, cmd Login) (SessionTokens, error) {
 	email, parseErr := domain.ParseEmail(cmd.Email)
 	limitKey := "malformed"
 	if parseErr == nil {

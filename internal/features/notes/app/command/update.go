@@ -29,21 +29,19 @@ type NoteUpdater interface {
 	Save(ctx context.Context, n *domain.Note) (*domain.Note, error)
 }
 
-// UpdateHandler replaces a note's title and body under optimistic concurrency.
-type UpdateHandler struct {
+type updateNoteHandler struct {
 	writer NoteUpdater
 	txMgr  tx.Manager
 	events events.Publisher
 	clock  clock.Clock
 }
 
-// NewUpdateHandler returns an UpdateHandler.
-func NewUpdateHandler(writer NoteUpdater, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *UpdateHandler {
-	return &UpdateHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
+// NewUpdateHandler returns an UpdateNoteHandler.
+func NewUpdateHandler(writer NoteUpdater, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) UpdateNoteHandler {
+	return &updateNoteHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements UpdateNoteHandler.
-func (h *UpdateHandler) Handle(ctx context.Context, cmd UpdateNote) (NoteView, error) {
+func (h *updateNoteHandler) Handle(ctx context.Context, cmd UpdateNote) (NoteView, error) {
 	now := h.clock.Now()
 	var view NoteView
 	err := h.txMgr.WithinTx(ctx, func(txCtx context.Context) error {

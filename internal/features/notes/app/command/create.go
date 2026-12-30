@@ -26,21 +26,19 @@ type NoteCreator interface {
 	Create(ctx context.Context, n *domain.Note) error
 }
 
-// CreateHandler creates a new note and publishes NoteCreated in one transaction.
-type CreateHandler struct {
+type createNoteHandler struct {
 	writer NoteCreator
 	txMgr  tx.Manager
 	events events.Publisher
 	clock  clock.Clock
 }
 
-// NewCreateHandler returns a CreateHandler.
-func NewCreateHandler(writer NoteCreator, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *CreateHandler {
-	return &CreateHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
+// NewCreateHandler returns a CreateNoteHandler.
+func NewCreateHandler(writer NoteCreator, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) CreateNoteHandler {
+	return &createNoteHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements CreateNoteHandler.
-func (h *CreateHandler) Handle(ctx context.Context, cmd CreateNote) (NoteView, error) {
+func (h *createNoteHandler) Handle(ctx context.Context, cmd CreateNote) (NoteView, error) {
 	now := h.clock.Now()
 	id := ids.New()
 	var view NoteView

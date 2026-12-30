@@ -26,21 +26,19 @@ type @@Singular@@Creator interface {
 	Create(ctx context.Context, n *domain.@@Singular@@) error
 }
 
-// CreateHandler creates a new @@singular@@ and publishes @@Singular@@Created in one transaction.
-type CreateHandler struct {
+type create@@Singular@@Handler struct {
 	writer @@Singular@@Creator
 	txMgr  tx.Manager
 	events events.Publisher
 	clock  clock.Clock
 }
 
-// NewCreateHandler returns a CreateHandler.
-func NewCreateHandler(writer @@Singular@@Creator, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *CreateHandler {
-	return &CreateHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
+// NewCreateHandler returns a Create@@Singular@@Handler.
+func NewCreateHandler(writer @@Singular@@Creator, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) Create@@Singular@@Handler {
+	return &create@@Singular@@Handler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements Create@@Singular@@Handler.
-func (h *CreateHandler) Handle(ctx context.Context, cmd Create@@Singular@@) (@@Singular@@View, error) {
+func (h *create@@Singular@@Handler) Handle(ctx context.Context, cmd Create@@Singular@@) (@@Singular@@View, error) {
 	now := h.clock.Now()
 	id := ids.New()
 	var view @@Singular@@View

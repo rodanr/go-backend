@@ -22,18 +22,16 @@ type Owner@@Singular@@Deleter interface {
 	DeleteByOwner(ctx context.Context, ownerID ids.ID, limit int) (int, error)
 }
 
-// EraseOwnerHandler deletes every @@singular@@ of a deleted user in bounded batches.
-type EraseOwnerHandler struct {
+type eraseOwner@@Plural@@Handler struct {
 	deleter Owner@@Singular@@Deleter
 }
 
-// NewEraseOwnerHandler returns an EraseOwnerHandler.
-func NewEraseOwnerHandler(deleter Owner@@Singular@@Deleter) *EraseOwnerHandler {
-	return &EraseOwnerHandler{deleter: deleter}
+// NewEraseOwnerHandler returns an EraseOwner@@Plural@@Handler.
+func NewEraseOwnerHandler(deleter Owner@@Singular@@Deleter) EraseOwner@@Plural@@Handler {
+	return &eraseOwner@@Plural@@Handler{deleter: deleter}
 }
 
-// Handle implements EraseOwner@@Plural@@Handler.
-func (h *EraseOwnerHandler) Handle(ctx context.Context, cmd EraseOwner@@Plural@@) error {
+func (h *eraseOwner@@Plural@@Handler) Handle(ctx context.Context, cmd EraseOwner@@Plural@@) error {
 	for {
 		n, err := h.deleter.DeleteByOwner(ctx, cmd.OwnerID, eraseBatch)
 		if err != nil {

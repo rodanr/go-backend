@@ -15,11 +15,10 @@ type RefreshSession struct {
 	RefreshToken string
 }
 
-// RefreshHandlerContract is the decorated handler contract for RefreshSession.
-type RefreshHandlerContract = cqrs.CommandResultHandler[RefreshSession, SessionTokens]
+// RefreshHandler is the decorated handler contract for RefreshSession.
+type RefreshHandler = cqrs.CommandResultHandler[RefreshSession, SessionTokens]
 
-// RefreshHandler rotates a single-use refresh token.
-type RefreshHandler struct {
+type refreshHandler struct {
 	sessions SessionStore
 	clock    clock.Clock
 	log      *slog.Logger
@@ -27,12 +26,11 @@ type RefreshHandler struct {
 }
 
 // NewRefreshHandler returns a RefreshHandler.
-func NewRefreshHandler(sessions SessionStore, clk clock.Clock, log *slog.Logger, cfg Config) *RefreshHandler {
-	return &RefreshHandler{sessions: sessions, clock: clk, log: log, cfg: cfg}
+func NewRefreshHandler(sessions SessionStore, clk clock.Clock, log *slog.Logger, cfg Config) RefreshHandler {
+	return &refreshHandler{sessions: sessions, clock: clk, log: log, cfg: cfg}
 }
 
-// Handle implements RefreshHandlerContract.
-func (h *RefreshHandler) Handle(ctx context.Context, cmd RefreshSession) (SessionTokens, error) {
+func (h *refreshHandler) Handle(ctx context.Context, cmd RefreshSession) (SessionTokens, error) {
 	if !token.WellFormed(cmd.RefreshToken, domain.TokenPrefixRefresh) {
 		return SessionTokens{}, domain.ErrInvalidRefresh
 	}

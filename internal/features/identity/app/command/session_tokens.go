@@ -17,6 +17,14 @@ import (
 	"example.com/go-backend/internal/platform/token"
 )
 
+// SessionTokens is a freshly issued access/refresh token pair.
+type SessionTokens struct {
+	AccessToken    string
+	AccessExpires  time.Time
+	RefreshToken   string
+	RefreshExpires time.Time
+}
+
 func publishDomainEvents(ctx context.Context, pub events.Publisher, evs []domain.Event) error {
 	if len(evs) == 0 {
 		return nil

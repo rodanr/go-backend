@@ -18,23 +18,26 @@ const (
 // Cleanup purges expired tokens, invites, revoked sessions and old audit rows.
 type Cleanup struct{}
 
-// CleanupHandlerContract is the decorated handler contract for Cleanup.
-type CleanupHandlerContract = cqrs.CommandHandler[Cleanup]
+// CleanupHandler is the decorated handler contract for Cleanup.
+type CleanupHandler = cqrs.CommandHandler[Cleanup]
 
-// CleanupHandler deletes expired tokens, invites, revoked sessions and old audit entries.
-type CleanupHandler struct {
+// Cleaner deletes expired tokens, invites, revoked sessions and old audit entries.
+type Cleaner interface {
+	Cleanup(ctx context.Context, c domain.CleanupCutoffs) (domain.CleanupResult, error)
+}
+
+type cleanupHandler struct {
 	cleaner Cleaner
 	clock   clock.Clock
 	log     *slog.Logger
 }
 
 // NewCleanupHandler returns a CleanupHandler.
-func NewCleanupHandler(cleaner Cleaner, clk clock.Clock, log *slog.Logger) *CleanupHandler {
-	return &CleanupHandler{cleaner: cleaner, clock: clk, log: log}
+func NewCleanupHandler(cleaner Cleaner, clk clock.Clock, log *slog.Logger) CleanupHandler {
+	return &cleanupHandler{cleaner: cleaner, clock: clk, log: log}
 }
 
-// Handle implements CleanupHandlerContract.
-func (h *CleanupHandler) Handle(ctx context.Context, _ Cleanup) error {
+func (h *cleanupHandler) Handle(ctx context.Context, _ Cleanup) error {
 	now := h.clock.Now()
 	res, err := h.cleaner.Cleanup(ctx, domain.CleanupCutoffs{
 		Tokens:  now.Add(-tokenRetention),

@@ -31,28 +31,26 @@ type ListSessions struct {
 	CurrentSessionID ids.ID
 }
 
-// ListSessionsHandlerContract is the decorated handler contract for ListSessions.
-type ListSessionsHandlerContract = cqrs.QueryHandler[ListSessions, []SessionView]
+// ListSessionsHandler is the decorated handler contract for ListSessions.
+type ListSessionsHandler = cqrs.QueryHandler[ListSessions, []SessionView]
 
 // SessionReader lists active sessions of a user.
 type SessionReader interface {
 	ListSessions(ctx context.Context, userID ids.ID, now, oldestSession time.Time, limit int) ([]SessionInfo, error)
 }
 
-// ListSessionsHandler lists the caller's active refreshable sessions.
-type ListSessionsHandler struct {
+type listSessionsHandler struct {
 	reader        SessionReader
 	clock         clock.Clock
 	maxSessionAge time.Duration
 }
 
 // NewListSessionsHandler returns a ListSessionsHandler.
-func NewListSessionsHandler(reader SessionReader, clk clock.Clock, maxSessionAge time.Duration) *ListSessionsHandler {
-	return &ListSessionsHandler{reader: reader, clock: clk, maxSessionAge: maxSessionAge}
+func NewListSessionsHandler(reader SessionReader, clk clock.Clock, maxSessionAge time.Duration) ListSessionsHandler {
+	return &listSessionsHandler{reader: reader, clock: clk, maxSessionAge: maxSessionAge}
 }
 
-// Handle implements ListSessionsHandlerContract.
-func (h *ListSessionsHandler) Handle(ctx context.Context, q ListSessions) ([]SessionView, error) {
+func (h *listSessionsHandler) Handle(ctx context.Context, q ListSessions) ([]SessionView, error) {
 	now := h.clock.Now()
 	rows, err := h.reader.ListSessions(ctx, q.UserID, now, now.Add(-h.maxSessionAge), maxListedSessions)
 	if err != nil {

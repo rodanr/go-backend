@@ -30,11 +30,10 @@ type Signup struct {
 	InviteCode string
 }
 
-// SignupHandlerContract is the decorated handler contract for Signup.
-type SignupHandlerContract = cqrs.CommandHandler[Signup]
+// SignupHandler is the decorated handler contract for Signup.
+type SignupHandler = cqrs.CommandHandler[Signup]
 
-// SignupHandler registers an account with anti-enumeration guarantees.
-type SignupHandler struct {
+type signupHandler struct {
 	users   UserRepository
 	invites InviteStore
 	tokens  EmailTokenStore
@@ -53,15 +52,14 @@ func NewSignupHandler(
 	users UserRepository, invites InviteStore, tokens EmailTokenStore,
 	hasher PasswordHasher, limits ratelimit.Limiter, txMgr tx.Manager,
 	pub events.Publisher, mailer mail.Enqueuer, clk clock.Clock, log *slog.Logger, cfg Config,
-) *SignupHandler {
-	return &SignupHandler{
+) SignupHandler {
+	return &signupHandler{
 		users: users, invites: invites, tokens: tokens, hasher: hasher,
 		limits: limits, txMgr: txMgr, events: pub, mail: mailer, clock: clk, log: log, cfg: cfg,
 	}
 }
 
-// Handle implements SignupHandlerContract.
-func (h *SignupHandler) Handle(ctx context.Context, cmd Signup) error {
+func (h *signupHandler) Handle(ctx context.Context, cmd Signup) error {
 	email, err := domain.ParseEmail(cmd.Email)
 	if err != nil {
 		return err
@@ -145,7 +143,7 @@ func (h *SignupHandler) Handle(ctx context.Context, cmd Signup) error {
 
 var errAlreadyVerified = errors.New("account is already verified")
 
-func (h *SignupHandler) refreshPendingSignup(ctx context.Context, email domain.Email, hash string, now time.Time) {
+func (h *signupHandler) refreshPendingSignup(ctx context.Context, email domain.Email, hash string, now time.Time) {
 	existing, err := h.users.FindByEmail(ctx, email)
 	if err != nil {
 		h.log.WarnContext(ctx, "repeat signup: lookup failed", "error", err)
@@ -181,7 +179,7 @@ func (h *SignupHandler) refreshPendingSignup(ctx context.Context, email domain.E
 	}
 }
 
-func (h *SignupHandler) completePendingAccount(ctx context.Context, userID ids.ID, inviteHash []byte, hash string, now time.Time) error {
+func (h *signupHandler) completePendingAccount(ctx context.Context, userID ids.ID, inviteHash []byte, hash string, now time.Time) error {
 	u, err := h.users.GetByIDForUpdate(ctx, userID)
 	if err != nil {
 		return err

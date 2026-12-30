@@ -2,6 +2,7 @@ package command
 
 import (
 	"context"
+	"time"
 
 	"example.com/go-backend/internal/features/identity/domain"
 	"example.com/go-backend/internal/platform/clock"
@@ -12,28 +13,32 @@ import (
 	"example.com/go-backend/internal/platform/tx"
 )
 
+// InviteResult is the plaintext invitation code returned once to an operator.
+type InviteResult struct {
+	Code    string
+	Expires time.Time
+}
+
 // AdminCreateInvite issues a single-use invitation code.
 type AdminCreateInvite struct {
 	Email string
 }
 
-// AdminCreateInviteHandlerContract is the decorated handler contract for AdminCreateInvite.
-type AdminCreateInviteHandlerContract = cqrs.CommandResultHandler[AdminCreateInvite, InviteResult]
+// AdminCreateInviteHandler is the decorated handler contract for AdminCreateInvite.
+type AdminCreateInviteHandler = cqrs.CommandResultHandler[AdminCreateInvite, InviteResult]
 
-// AdminCreateInviteHandler issues a single-use invitation code.
-type AdminCreateInviteHandler struct {
+type adminCreateInviteHandler struct {
 	invites InviteStore
 	clock   clock.Clock
 	cfg     Config
 }
 
 // NewAdminCreateInviteHandler returns an AdminCreateInviteHandler.
-func NewAdminCreateInviteHandler(invites InviteStore, clk clock.Clock, cfg Config) *AdminCreateInviteHandler {
-	return &AdminCreateInviteHandler{invites: invites, clock: clk, cfg: cfg}
+func NewAdminCreateInviteHandler(invites InviteStore, clk clock.Clock, cfg Config) AdminCreateInviteHandler {
+	return &adminCreateInviteHandler{invites: invites, clock: clk, cfg: cfg}
 }
 
-// Handle implements AdminCreateInviteHandlerContract.
-func (h *AdminCreateInviteHandler) Handle(ctx context.Context, cmd AdminCreateInvite) (InviteResult, error) {
+func (h *adminCreateInviteHandler) Handle(ctx context.Context, cmd AdminCreateInvite) (InviteResult, error) {
 	email, err := domain.ParseEmail(cmd.Email)
 	if err != nil {
 		return InviteResult{}, err
@@ -56,11 +61,10 @@ type AdminCreateUser struct {
 	Password string
 }
 
-// AdminCreateUserHandlerContract is the decorated handler contract for AdminCreateUser.
-type AdminCreateUserHandlerContract = cqrs.CommandResultHandler[AdminCreateUser, ids.ID]
+// AdminCreateUserHandler is the decorated handler contract for AdminCreateUser.
+type AdminCreateUserHandler = cqrs.CommandResultHandler[AdminCreateUser, ids.ID]
 
-// AdminCreateUserHandler creates a verified account directly.
-type AdminCreateUserHandler struct {
+type adminCreateUserHandler struct {
 	users  UserRepository
 	hasher PasswordHasher
 	txMgr  tx.Manager
@@ -72,12 +76,11 @@ type AdminCreateUserHandler struct {
 func NewAdminCreateUserHandler(
 	users UserRepository, hasher PasswordHasher, txMgr tx.Manager,
 	pub events.Publisher, clk clock.Clock,
-) *AdminCreateUserHandler {
-	return &AdminCreateUserHandler{users: users, hasher: hasher, txMgr: txMgr, events: pub, clock: clk}
+) AdminCreateUserHandler {
+	return &adminCreateUserHandler{users: users, hasher: hasher, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements AdminCreateUserHandlerContract.
-func (h *AdminCreateUserHandler) Handle(ctx context.Context, cmd AdminCreateUser) (ids.ID, error) {
+func (h *adminCreateUserHandler) Handle(ctx context.Context, cmd AdminCreateUser) (ids.ID, error) {
 	email, err := domain.ParseEmail(cmd.Email)
 	if err != nil {
 		return ids.Nil(), err
@@ -109,23 +112,21 @@ type AdminRevokeSessions struct {
 	Email string
 }
 
-// AdminRevokeSessionsHandlerContract is the decorated handler contract for AdminRevokeSessions.
-type AdminRevokeSessionsHandlerContract = cqrs.CommandHandler[AdminRevokeSessions]
+// AdminRevokeSessionsHandler is the decorated handler contract for AdminRevokeSessions.
+type AdminRevokeSessionsHandler = cqrs.CommandHandler[AdminRevokeSessions]
 
-// AdminRevokeSessionsHandler ends every session of the account with Email.
-type AdminRevokeSessionsHandler struct {
+type adminRevokeSessionsHandler struct {
 	users    UserRepository
 	sessions SessionStore
 	clock    clock.Clock
 }
 
 // NewAdminRevokeSessionsHandler returns an AdminRevokeSessionsHandler.
-func NewAdminRevokeSessionsHandler(users UserRepository, sessions SessionStore, clk clock.Clock) *AdminRevokeSessionsHandler {
-	return &AdminRevokeSessionsHandler{users: users, sessions: sessions, clock: clk}
+func NewAdminRevokeSessionsHandler(users UserRepository, sessions SessionStore, clk clock.Clock) AdminRevokeSessionsHandler {
+	return &adminRevokeSessionsHandler{users: users, sessions: sessions, clock: clk}
 }
 
-// Handle implements AdminRevokeSessionsHandlerContract.
-func (h *AdminRevokeSessionsHandler) Handle(ctx context.Context, cmd AdminRevokeSessions) error {
+func (h *adminRevokeSessionsHandler) Handle(ctx context.Context, cmd AdminRevokeSessions) error {
 	email, err := domain.ParseEmail(cmd.Email)
 	if err != nil {
 		return err

@@ -17,12 +17,10 @@ type VerifyEmail struct {
 	Password string
 }
 
-// VerifyEmailHandlerContract is the decorated handler contract for VerifyEmail.
-type VerifyEmailHandlerContract = cqrs.CommandHandler[VerifyEmail]
+// VerifyEmailHandler is the decorated handler contract for VerifyEmail.
+type VerifyEmailHandler = cqrs.CommandHandler[VerifyEmail]
 
-// VerifyEmailHandler confirms an email address using the emailed token and the
-// signup password.
-type VerifyEmailHandler struct {
+type verifyEmailHandler struct {
 	users  UserRepository
 	tokens EmailTokenStore
 	hasher PasswordHasher
@@ -35,12 +33,11 @@ type VerifyEmailHandler struct {
 func NewVerifyEmailHandler(
 	users UserRepository, tokens EmailTokenStore, hasher PasswordHasher,
 	txMgr tx.Manager, pub events.Publisher, clk clock.Clock,
-) *VerifyEmailHandler {
-	return &VerifyEmailHandler{users: users, tokens: tokens, hasher: hasher, txMgr: txMgr, events: pub, clock: clk}
+) VerifyEmailHandler {
+	return &verifyEmailHandler{users: users, tokens: tokens, hasher: hasher, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements VerifyEmailHandlerContract.
-func (h *VerifyEmailHandler) Handle(ctx context.Context, cmd VerifyEmail) error {
+func (h *verifyEmailHandler) Handle(ctx context.Context, cmd VerifyEmail) error {
 	if !token.WellFormed(cmd.Token, domain.TokenPrefixEmail) {
 		return domain.ErrInvalidToken
 	}

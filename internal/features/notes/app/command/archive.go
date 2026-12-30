@@ -19,21 +19,19 @@ type ArchiveNote struct {
 // ArchiveNoteHandler is the decorated handler contract for ArchiveNote.
 type ArchiveNoteHandler = cqrs.CommandHandler[ArchiveNote]
 
-// ArchiveHandler archives a note and publishes NoteArchived in one transaction.
-type ArchiveHandler struct {
+type archiveNoteHandler struct {
 	writer NoteUpdater
 	txMgr  tx.Manager
 	events events.Publisher
 	clock  clock.Clock
 }
 
-// NewArchiveHandler returns an ArchiveHandler.
-func NewArchiveHandler(writer NoteUpdater, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) *ArchiveHandler {
-	return &ArchiveHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
+// NewArchiveHandler returns an ArchiveNoteHandler.
+func NewArchiveHandler(writer NoteUpdater, txMgr tx.Manager, pub events.Publisher, clk clock.Clock) ArchiveNoteHandler {
+	return &archiveNoteHandler{writer: writer, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements ArchiveNoteHandler.
-func (h *ArchiveHandler) Handle(ctx context.Context, cmd ArchiveNote) error {
+func (h *archiveNoteHandler) Handle(ctx context.Context, cmd ArchiveNote) error {
 	now := h.clock.Now()
 	return h.txMgr.WithinTx(ctx, func(txCtx context.Context) error {
 		n, err := h.writer.GetForUpdate(txCtx, cmd.NoteID)

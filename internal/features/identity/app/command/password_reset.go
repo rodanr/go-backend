@@ -30,11 +30,10 @@ type ChangePassword struct {
 	NewPassword     string
 }
 
-// ChangePasswordHandlerContract is the decorated handler contract for ChangePassword.
-type ChangePasswordHandlerContract = cqrs.CommandHandler[ChangePassword]
+// ChangePasswordHandler is the decorated handler contract for ChangePassword.
+type ChangePasswordHandler = cqrs.CommandHandler[ChangePassword]
 
-// ChangePasswordHandler replaces the caller's password and revokes all sessions.
-type ChangePasswordHandler struct {
+type changePasswordHandler struct {
 	users    UserRepository
 	sessions SessionStore
 	hasher   PasswordHasher
@@ -47,12 +46,11 @@ type ChangePasswordHandler struct {
 func NewChangePasswordHandler(
 	users UserRepository, sessions SessionStore, hasher PasswordHasher,
 	txMgr tx.Manager, pub events.Publisher, clk clock.Clock,
-) *ChangePasswordHandler {
-	return &ChangePasswordHandler{users: users, sessions: sessions, hasher: hasher, txMgr: txMgr, events: pub, clock: clk}
+) ChangePasswordHandler {
+	return &changePasswordHandler{users: users, sessions: sessions, hasher: hasher, txMgr: txMgr, events: pub, clock: clk}
 }
 
-// Handle implements ChangePasswordHandlerContract.
-func (h *ChangePasswordHandler) Handle(ctx context.Context, cmd ChangePassword) error {
+func (h *changePasswordHandler) Handle(ctx context.Context, cmd ChangePassword) error {
 	user, err := h.users.FindByID(ctx, cmd.UserID)
 	if err != nil {
 		return err
@@ -99,27 +97,33 @@ func (h *ChangePasswordHandler) Handle(ctx context.Context, cmd ChangePassword) 
 	})
 }
 
+// PasswordResetJobArgs is the background job payload for password reset requests.
+type PasswordResetJobArgs struct {
+	Email string `json:"email"`
+}
+
+// Kind implements jobs.Args.
+func (PasswordResetJobArgs) Kind() string { return "identity.password_reset" }
+
 // RequestPasswordReset queues a password reset job.
 type RequestPasswordReset struct {
 	Email string
 }
 
-// RequestPasswordResetHandlerContract is the decorated handler contract for RequestPasswordReset.
-type RequestPasswordResetHandlerContract = cqrs.CommandHandler[RequestPasswordReset]
+// RequestPasswordResetHandler is the decorated handler contract for RequestPasswordReset.
+type RequestPasswordResetHandler = cqrs.CommandHandler[RequestPasswordReset]
 
-// RequestPasswordResetHandler accepts a password reset request and enqueues a worker job.
-type RequestPasswordResetHandler struct {
+type requestPasswordResetHandler struct {
 	limits ratelimit.Limiter
 	jobs   jobs.Enqueuer
 }
 
 // NewRequestPasswordResetHandler returns a RequestPasswordResetHandler.
-func NewRequestPasswordResetHandler(limits ratelimit.Limiter, enqueuer jobs.Enqueuer) *RequestPasswordResetHandler {
-	return &RequestPasswordResetHandler{limits: limits, jobs: enqueuer}
+func NewRequestPasswordResetHandler(limits ratelimit.Limiter, enqueuer jobs.Enqueuer) RequestPasswordResetHandler {
+	return &requestPasswordResetHandler{limits: limits, jobs: enqueuer}
 }
 
-// Handle implements RequestPasswordResetHandlerContract.
-func (h *RequestPasswordResetHandler) Handle(ctx context.Context, cmd RequestPasswordReset) error {
+func (h *requestPasswordResetHandler) Handle(ctx context.Context, cmd RequestPasswordReset) error {
 	email, err := domain.ParseEmail(cmd.Email)
 	if err != nil {
 		return nil //nolint:nilerr // anti-enumeration: malformed looks identical to unknown
@@ -139,11 +143,10 @@ type HandlePasswordReset struct {
 	Email string
 }
 
-// HandlePasswordResetHandlerContract is the decorated handler contract for HandlePasswordReset.
-type HandlePasswordResetHandlerContract = cqrs.CommandHandler[HandlePasswordReset]
+// HandlePasswordResetHandler is the decorated handler contract for HandlePasswordReset.
+type HandlePasswordResetHandler = cqrs.CommandHandler[HandlePasswordReset]
 
-// HandlePasswordResetHandler executes the queued password reset job.
-type HandlePasswordResetHandler struct {
+type handlePasswordResetHandler struct {
 	users  UserRepository
 	tokens EmailTokenStore
 	txMgr  tx.Manager
@@ -156,12 +159,11 @@ type HandlePasswordResetHandler struct {
 func NewHandlePasswordResetHandler(
 	users UserRepository, tokens EmailTokenStore, txMgr tx.Manager,
 	mailer mail.Enqueuer, clk clock.Clock, cfg Config,
-) *HandlePasswordResetHandler {
-	return &HandlePasswordResetHandler{users: users, tokens: tokens, txMgr: txMgr, mail: mailer, clock: clk, cfg: cfg}
+) HandlePasswordResetHandler {
+	return &handlePasswordResetHandler{users: users, tokens: tokens, txMgr: txMgr, mail: mailer, clock: clk, cfg: cfg}
 }
 
-// Handle implements HandlePasswordResetHandlerContract.
-func (h *HandlePasswordResetHandler) Handle(ctx context.Context, cmd HandlePasswordReset) error {
+func (h *handlePasswordResetHandler) Handle(ctx context.Context, cmd HandlePasswordReset) error {
 	email, err := domain.ParseEmail(cmd.Email)
 	if err != nil {
 		return jobs.Cancel(err)
@@ -205,11 +207,10 @@ type ConfirmPasswordReset struct {
 	NewPassword string
 }
 
-// ConfirmPasswordResetHandlerContract is the decorated handler contract for ConfirmPasswordReset.
-type ConfirmPasswordResetHandlerContract = cqrs.CommandHandler[ConfirmPasswordReset]
+// ConfirmPasswordResetHandler is the decorated handler contract for ConfirmPasswordReset.
+type ConfirmPasswordResetHandler = cqrs.CommandHandler[ConfirmPasswordReset]
 
-// ConfirmPasswordResetHandler applies a password reset token and revokes all sessions.
-type ConfirmPasswordResetHandler struct {
+type confirmPasswordResetHandler struct {
 	users    UserRepository
 	tokens   EmailTokenStore
 	sessions SessionStore
@@ -223,15 +224,14 @@ type ConfirmPasswordResetHandler struct {
 func NewConfirmPasswordResetHandler(
 	users UserRepository, tokens EmailTokenStore, sessions SessionStore,
 	hasher PasswordHasher, txMgr tx.Manager, pub events.Publisher, clk clock.Clock,
-) *ConfirmPasswordResetHandler {
-	return &ConfirmPasswordResetHandler{
+) ConfirmPasswordResetHandler {
+	return &confirmPasswordResetHandler{
 		users: users, tokens: tokens, sessions: sessions,
 		hasher: hasher, txMgr: txMgr, events: pub, clock: clk,
 	}
 }
 
-// Handle implements ConfirmPasswordResetHandlerContract.
-func (h *ConfirmPasswordResetHandler) Handle(ctx context.Context, cmd ConfirmPasswordReset) error {
+func (h *confirmPasswordResetHandler) Handle(ctx context.Context, cmd ConfirmPasswordReset) error {
 	if !token.WellFormed(cmd.Token, domain.TokenPrefixEmail) {
 		return domain.ErrInvalidToken
 	}

@@ -43,16 +43,14 @@ type @@Singular@@Lister interface {
 	List(ctx context.Context, p ListParams) ([]@@Singular@@View, error)
 }
 
-// ListHandler returns a keyset-paginated page of the caller's @@plural@@.
-type ListHandler struct {
+type list@@Plural@@Handler struct {
 	reader @@Singular@@Lister
 }
 
-// NewListHandler returns a ListHandler.
-func NewListHandler(reader @@Singular@@Lister) *ListHandler { return &ListHandler{reader: reader} }
+// NewListHandler returns a List@@Plural@@Handler.
+func NewListHandler(reader @@Singular@@Lister) List@@Plural@@Handler { return &list@@Plural@@Handler{reader: reader} }
 
-// Handle implements List@@Plural@@Handler.
-func (h *ListHandler) Handle(ctx context.Context, q List@@Plural@@) (@@Singular@@Page, error) {
+func (h *list@@Plural@@Handler) Handle(ctx context.Context, q List@@Plural@@) (@@Singular@@Page, error) {
 	var after *ids.ID
 	if q.Cursor != "" {
 		id, err := page.Decode(q.Cursor)

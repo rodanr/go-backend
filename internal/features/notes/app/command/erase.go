@@ -22,18 +22,16 @@ type OwnerNoteDeleter interface {
 	DeleteByOwner(ctx context.Context, ownerID ids.ID, limit int) (int, error)
 }
 
-// EraseOwnerHandler deletes every note of a deleted user in bounded batches.
-type EraseOwnerHandler struct {
+type eraseOwnerNotesHandler struct {
 	deleter OwnerNoteDeleter
 }
 
-// NewEraseOwnerHandler returns an EraseOwnerHandler.
-func NewEraseOwnerHandler(deleter OwnerNoteDeleter) *EraseOwnerHandler {
-	return &EraseOwnerHandler{deleter: deleter}
+// NewEraseOwnerHandler returns an EraseOwnerNotesHandler.
+func NewEraseOwnerHandler(deleter OwnerNoteDeleter) EraseOwnerNotesHandler {
+	return &eraseOwnerNotesHandler{deleter: deleter}
 }
 
-// Handle implements EraseOwnerNotesHandler.
-func (h *EraseOwnerHandler) Handle(ctx context.Context, cmd EraseOwnerNotes) error {
+func (h *eraseOwnerNotesHandler) Handle(ctx context.Context, cmd EraseOwnerNotes) error {
 	for {
 		n, err := h.deleter.DeleteByOwner(ctx, cmd.OwnerID, eraseBatch)
 		if err != nil {

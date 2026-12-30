@@ -13,6 +13,7 @@ import (
 	"example.com/go-backend/internal/platform/cqrs"
 	"example.com/go-backend/internal/platform/errs"
 	"example.com/go-backend/internal/platform/logging"
+	"example.com/go-backend/internal/platform/telemetry"
 )
 
 type spyMetrics struct {
@@ -77,5 +78,45 @@ func TestDecorateQueryAndCommandResult(t *testing.T) {
 	}), cqrs.Decorators{Metrics: m})
 	if _, err := c.Handle(context.Background(), "x"); !errors.Is(err, boom) || m.outcome != "error" {
 		t.Fatalf("command result err=%v metrics=%+v", err, m)
+	}
+}
+
+type spySpan struct {
+	recorded []error
+}
+
+func (s *spySpan) End()                            {}
+func (s *spySpan) RecordError(err error)           { s.recorded = append(s.recorded, err) }
+func (s *spySpan) SetAttributes(...telemetry.Attr) {}
+
+type spyTracer struct {
+	last *spySpan
+}
+
+func (t *spyTracer) Start(ctx context.Context, _ string, _ ...telemetry.Attr) (context.Context, telemetry.Span) {
+	t.last = &spySpan{}
+	return ctx, t.last
+}
+
+func TestInternalErrsErrorIsLoggedAtErrorAndRecordedOnSpan(t *testing.T) {
+	t.Parallel()
+
+	var buf bytes.Buffer
+	log := logging.New(&buf, logging.Options{Level: slog.LevelDebug, JSON: true})
+	tracer := &spyTracer{}
+
+	h := cqrs.DecorateCommand("notes.broken", cqrs.CommandFunc[struct{}](func(context.Context, struct{}) error {
+		return &errs.Error{Kind: errs.KindInternal, Code: "notes.corrupt", Message: "boom"}
+	}), cqrs.Decorators{Log: log, Tracer: tracer})
+
+	if err := h.Handle(context.Background(), struct{}{}); err == nil {
+		t.Fatal("expected error")
+	}
+	if len(tracer.last.recorded) != 1 {
+		t.Fatalf("expected internal *errs.Error to be recorded on span, got %d", len(tracer.last.recorded))
+	}
+	logged := buf.String()
+	if !strings.Contains(logged, `"level":"ERROR"`) || !strings.Contains(logged, `"error_code":"notes.corrupt"`) {
+		t.Fatalf("expected ERROR log with error_code, got:\n%s", logged)
 	}
 }

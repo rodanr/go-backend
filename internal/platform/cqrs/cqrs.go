@@ -129,11 +129,17 @@ func run(ctx context.Context, kind, name string, d Decorators, fn func(context.C
 
 	outcome := "ok"
 	code := ""
+	domainErr := false
 	if err != nil {
 		outcome = "error"
 		if appErr, ok := errors.AsType[*errs.Error](err); ok {
 			code = appErr.Code
 			span.SetAttributes(telemetry.String("error.code", code))
+			if appErr.Kind != errs.KindInternal && appErr.Kind != errs.KindUnavailable && appErr.Kind != errs.KindTimeout {
+				domainErr = true
+			} else {
+				span.RecordError(err)
+			}
 		} else {
 			span.RecordError(err)
 		}
@@ -145,12 +151,12 @@ func run(ctx context.Context, kind, name string, d Decorators, fn func(context.C
 	}
 
 	if err != nil {
-		if code != "" {
+		if domainErr {
 			d.Log.DebugContext(ctx, "cqrs handled with domain error",
 				"kind", kind, "name", name, "outcome", outcome, "error_code", code, "duration_ms", dur.Milliseconds())
 		} else {
 			d.Log.ErrorContext(ctx, "cqrs failed",
-				"kind", kind, "name", name, "outcome", outcome, "duration_ms", dur.Milliseconds(), "error", err)
+				"kind", kind, "name", name, "outcome", outcome, "error_code", code, "duration_ms", dur.Milliseconds(), "error", err)
 		}
 	} else {
 		d.Log.DebugContext(ctx, "cqrs handled",

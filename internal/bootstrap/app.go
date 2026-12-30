@@ -244,16 +244,17 @@ func New(cfg config.Config, log *slog.Logger, pool *pgxpool.Pool, opts ...Option
 	idempotentRoutes := httpx.IdempotentRoutesFromSpec(spec)
 	idempotentAPI := httpx.Idempotency(idempotencyStore, o.clock, cfg.RequestTimeout+30*time.Second, idempotentRoutes, resp)(apiMux)
 
+	tieredLimiter := ratelimit.NewTiered(ratelimit.NewMemory(o.clock), limiter)
 	mux := http.NewServeMux()
 	hh.Register(mux)
 	mux.Handle("/v1/", httpx.Chain(idempotentAPI,
 		httpx.RouteFrom(apiMux),           // so the access log names the real route, also for requests rejected below
 		httpx.Timeout(cfg.RequestTimeout), // outermost: bounds every step below, including the database calls
 		// Cheapest checks first: throttle per client IP before any token lookup or
-		// body parsing, tighter for the credential endpoints. The global API limiter
-		// checks an in-memory guard first so a single-IP flood cannot exhaust DB_MAX_CONNS.
-		httpx.OnPrefix("/v1/auth/", httpx.RateLimit(limiter, "auth", cfg.AuthRateLimit, time.Minute, trust, resp)),
-		httpx.RateLimit(ratelimit.NewTiered(ratelimit.NewMemory(o.clock), limiter), "api", cfg.APIRateLimit, time.Minute, trust, resp),
+		// body parsing, tighter for the credential endpoints. Both limiters check
+		// an in-memory guard first so a single-IP flood cannot exhaust DB_MAX_CONNS.
+		httpx.OnPrefix("/v1/auth/", httpx.RateLimit(tieredLimiter, "auth", cfg.AuthRateLimit, time.Minute, trust, resp)),
+		httpx.RateLimit(tieredLimiter, "api", cfg.APIRateLimit, time.Minute, trust, resp),
 		authctx.Middleware(), // installs the principal holder before validation and authentication
 		httpx.ValidateAndAuthenticate(spec, o.authn, resp), // security first, then the contract, then idempotency
 	))

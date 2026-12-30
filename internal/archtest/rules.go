@@ -434,7 +434,7 @@ func CheckRequired(modulePath string, pkgs []Package) []Violation {
 				out = append(out, Violation{
 					Package: modulePath + "/internal/" + l.feature,
 					Import:  "(top-level internal/" + l.feature + ")",
-					Rule:    "business features live under internal/features/<name>/ and infrastructure under internal/infra/<tech>/ (ADR 0022, ADR 0023)",
+					Rule:    "business features live under internal/features/<name>/ and infrastructure under internal/infra/<tech>/ (ADR 0023, ADR 0025)",
 					Fix:     "move this package into internal/features/" + l.feature + "/ (or internal/infra/" + l.feature + "/ if it is an infrastructure adapter)",
 				})
 			}

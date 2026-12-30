@@ -5,7 +5,7 @@ paths:
 
 # Domain package rules (`internal/features/<m>/domain`)
 
-The pure business rules of a feature: encapsulated aggregates, value objects, domain events, and error codes. No I/O, no clock, no database, no HTTP. Contracts and DTOs live in `ports/`; write use cases in `app/command/`; read use cases in `app/query/`; persistence in `adapters/postgres/`; HTTP in `ports/httpapi/` (ADR 0022).
+The pure business rules of a feature: encapsulated aggregates, value objects, domain events, and error codes. No I/O, no clock, no database, no HTTP. Use cases and consumer-side interfaces live in `app/{command,query}/` (grouped in `app/app.go`); inbound entry points in `ports/{httpapi,worker}/`; persistence in `adapters/postgres/` (ADR 0025).
 
 **Where do I write what?** A business rule is a method on the aggregate (`<entity>.go`). A write orchestration is a file in `app/command/`; a read projection in `app/query/`. SQL, saving and locking belong to `adapters/postgres/`; JSON and HTTP mapping to `ports/httpapi/`.
 

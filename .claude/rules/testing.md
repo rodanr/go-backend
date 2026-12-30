@@ -6,7 +6,7 @@ paths:
 # Testing rules
 
 - Table-driven tests with `t.Parallel()` (subtests too). Name cases by behaviour ("not found when owned by someone else").
-- **Hexagonal testing pyramid (ADR 0022):**
+- **Hexagonal testing pyramid (ADR 0025):**
   - Pure `domain/` unit tests (`internal/features/<m>/domain/*_test.go`, package `domain_test`, no Docker) test aggregate invariants and value objects.
   - Fast Docker-free `app/command/` and `app/query/` unit tests use narrow in-memory fakes of outbound `ports/` interfaces to verify orchestration and error handling.
   - Real-Postgres adapter tests (`internal/features/<m>/adapters/postgres/*_test.go`) use `testutil.NewDB(t)` (fresh migrated database per test, runtime role) to verify SQL, row locking, constraints, and transactional outbox behavior. Test DDL goes through `testutil.OwnerExec`.

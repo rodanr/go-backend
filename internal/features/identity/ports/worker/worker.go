@@ -1,4 +1,4 @@
-// Package worker is the inbound async adapter of the identity feature: it
+// Package worker is the inbound async port of the identity feature: it
 // registers periodic housekeeping, password-reset job workers, and audit log
 // event subscribers against app.Commands.
 package worker

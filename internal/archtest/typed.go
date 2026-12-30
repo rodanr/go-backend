@@ -14,7 +14,7 @@ import (
 // CheckEntityFieldWrites enforces aggregate encapsulation across every feature
 // under internal/features/<m>/, using Go type information.
 //
-// In ADR 0022, aggregates in domain/ keep their state fields unexported and are
+// In ADR 0025, aggregates in domain/ keep their state fields unexported and are
 // created only via New<Entity> or Rehydrate<Entity>(<Entity>Snapshot). This
 // check guarantees that:
 //   - aggregate structs in domain/ do not expose exported state fields (except
@@ -88,7 +88,7 @@ func CheckEntityFieldWrites(root string) ([]Violation, int, error) {
 								out = append(out, Violation{
 									Package: filepath.ToSlash(rel),
 									Import:  ts.Name.Name + "." + name.Name,
-									Rule:    "domain aggregate fields must be unexported so state changes only through aggregate methods (ADR 0022)",
+									Rule:    "domain aggregate fields must be unexported so state changes only through aggregate methods (ADR 0025)",
 									Fix:     "make " + name.Name + " unexported, expose a getter if needed, and use " + ts.Name.Name + "Snapshot + Rehydrate" + ts.Name.Name + " for persistence",
 								})
 							}

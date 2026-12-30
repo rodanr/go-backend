@@ -1,6 +1,6 @@
 # Modelling guide: practical domain-driven design
 
-This page is for when a feature's logic stops fitting in one small entity. It names the few patterns that help, says when to reach for each, and says what we deliberately do not use ([ADR 0016](decisions/0016-practical-ddd-patterns.md)). The folder layout does not change: the rules below live in `internal/features/<m>/domain`, contracts in `ports/`, and the use cases that call them in `app/{command,query}` ([ADR 0022](decisions/0022-hexagonal-ports-and-cqrs-feature-layout.md)).
+This page is for when a feature's logic stops fitting in one small entity. It names the few patterns that help, says when to reach for each, and says what we deliberately do not use ([ADR 0016](decisions/0016-practical-ddd-patterns.md)). The folder layout does not change: the rules below live in `internal/features/<m>/domain`, the use cases and consumer-side interfaces in `app/{command,query}` (grouped in `app/app.go`), inbound entry points in `ports/{httpapi,worker}`, and outbound persistence in `adapters/postgres` ([ADR 0025](decisions/0025-application-facade-and-colocated-cqrs.md)).
 
 ## The words, and where they already are
 

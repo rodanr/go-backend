@@ -1,4 +1,4 @@
-// Package httpapi is the inbound HTTP adapter of the notes feature. It maps
+// Package httpapi is the inbound HTTP port of the notes feature. It maps
 // OpenAPI strict-server requests and responses onto app.Application.
 // It never imports domain or adapters/postgres.
 package httpapi

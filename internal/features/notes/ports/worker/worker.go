@@ -1,4 +1,4 @@
-// Package worker is the inbound async adapter of the notes feature: it
+// Package worker is the inbound async port of the notes feature: it
 // subscribes to public cross-feature events and invokes app.Commands.
 package worker
 

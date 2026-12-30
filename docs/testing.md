@@ -13,7 +13,7 @@
 ## Principles
 
 - Test behaviour, not implementation; assert on error codes, not messages.
-- **Hexagonal testing pyramid (ADR 0022):** pure `domain/` unit tests and fast Docker-free `app/{command,query}/` tests using narrow in-memory fakes of outbound `ports/`; real-Postgres adapter tests in `adapters/postgres/` via `testutil.NewDB(t)`; full-stack E2E tests in `internal/bootstrap/`. Third-party fakes live in `internal/infra/<tech>/fake.go`, and `testutil.EventRecorder` fakes the outbox. Reflection mocking libraries are banned by `depguard`.
+- **Hexagonal testing pyramid (ADR 0025):** pure `domain/` unit tests and fast Docker-free `app/{command,query}/` tests using narrow in-memory fakes of consumer-side interfaces; real-Postgres adapter tests in `adapters/postgres/` via `testutil.NewDB(t)`; full-stack E2E tests in `internal/bootstrap/`. Third-party fakes live in `internal/infra/<tech>/fake.go`, and `testutil.EventRecorder` fakes the outbox. Reflection mocking libraries are banned by `depguard`.
 - Table-driven with `t.Parallel()`. Tests for concurrency hold a lock deterministically instead of sleeping; waiting for something asynchronous uses `testutil.Eventually` (a condition, never a guess). `time.Sleep` is forbidden by the linter.
 - Write the failing test first, and keep it: every defect found by a review or in production gets a regression test that fails without the fix.
 - Parsers of untrusted input (anything read from a request, a header, a cursor, a stored hash) have a `Fuzz` target next to their tests and a line in `scripts/fuzz.sh`; `make fuzz` runs them and CI runs them weekly. A failure found by the fuzzer lives on as a corpus file under `testdata/fuzz`.
